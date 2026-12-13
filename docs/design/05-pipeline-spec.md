@@ -29,7 +29,7 @@ Thứ tự **cố định**. Preview (GLSL) và export (Rust) đều phải theo
 
 | # | Bước | Không gian | Tham số recipe | Ghi chú |
 |---|---|---|---|---|
-| 0 | Demosaic + black/white level | camera RGB tuyến tính | — | LibRaw. Highlight recovery: blend |
+| 0 | Demosaic + black/white level | camera RGB tuyến tính | `demosaic` (TBD) | LibRaw **chỉ** `unpack` + demosaic; không dùng phần hậu xử lý màu của `dcraw_process` (đơn luồng, ~800 ms/ảnh 24 MP theo spike D1). Đề xuất: PPG cho half-size và xuất thu nhỏ, AHD hoặc tốt hơn cho xuất full-res, chốt sau D3. Highlight recovery: blend |
 | 1 | Camera → XYZ → **Rec.2020 tuyến tính** | scene-linear | `camera_profile` | ma trận LibRaw hoặc profile riêng theo dòng máy |
 | 2 | **White balance** | scene-linear | `normalize.temp/tint` + `basic.temp_offset/tint_offset` | dùng Bradford CAT. Temp/Tint quy đổi qua quỹ tích Planck |
 | 3 | **Exposure** | scene-linear | `normalize.ev` + `basic.exposure` | nhân 2^EV |

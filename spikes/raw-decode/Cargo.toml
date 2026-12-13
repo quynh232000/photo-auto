@@ -1,0 +1,17 @@
+[package]
+name = "raw-decode"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Phase 0 spike D1: LibRaw decode timings (embedded preview, half-size, full-size)"
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+rayon = "1"
+walkdir = "2"
+
+[build-dependencies]
+bindgen = "0.73"
+
+[profile.release]
+debug = 1

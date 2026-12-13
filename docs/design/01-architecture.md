@@ -169,6 +169,8 @@ Moc Studio là một **ứng dụng desktop local-first**. Mọi việc nặng (
   | Kéo thanh trượt | ≥ 50 fps ở canvas 2560 px | |
   | Xuất JPEG full-size, không AI | ≥ 1 ảnh/giây | 45 MP, 8 nhân |
   | Bộ nhớ khi nhập 5.000 ảnh | < 2 GB RSS | |
+ 
+  > Đo spike D1 (2026-12-13, i5-10300H 4 nhân, Sony 24 MP): preview nhúng 0,8 ms; nhập 128 ảnh/s; half-size P95 526 ms (≈ 0,98 s @45 MP); **giải mã full-size bằng `dcraw_process` + AHD chỉ ~0,54 ảnh/s @45 MP → không đạt** nếu giữ nguyên. Hướng xử lý: LibRaw chỉ unpack + demosaic, phần màu do `pa-color` làm song song; demosaic PPG nhanh gấp ~3,4× AHD. Chi tiết: [spikes/raw-decode](../../spikes/raw-decode/README.md).
 
 ## Key technical decisions (ADR-lite)
 
