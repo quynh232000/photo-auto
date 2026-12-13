@@ -7,7 +7,7 @@
   },
   "files": {
     "ignoreUnknown": true,
-    "includes": ["**", "!spikes", "!**/target", "!**/src-tauri/gen", "!docs"]
+    "includes": ["**", "!spikes", "!**/target", "!**/src-tauri/gen", "!docs", "!**/*.md"]
   },
   "formatter": {
     "enabled": true,

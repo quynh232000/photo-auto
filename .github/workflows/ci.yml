@@ -57,6 +57,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
+      # mise-action giải nén bằng `unzip`; runner Windows có sẵn trong Git nhưng không nằm trong PATH.
+      - if: runner.os == 'Windows'
+        shell: bash
+        run: echo "C:\Program Files\Git\usr\bin" >> "$GITHUB_PATH"
       - uses: jdx/mise-action@v3
       - run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
