@@ -110,6 +110,33 @@ impl Raw {
         }
     }
 
+    /// Unpacks the smallest embedded preview whose long edge is >= `min_edge`
+    /// (falls back to the default one). Returns (index, width, height, bytes).
+    pub fn unpack_thumb_at_least(&mut self, min_edge: u16) -> Result<(i32, u16, u16, &[u8]), String> {
+        let list = self.thumb_list();
+        let best = list
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| t.width.max(t.height) >= min_edge)
+            .min_by_key(|(_, t)| t.width as u32 * t.height as u32)
+            .map(|(i, _)| i as i32);
+        unsafe {
+            let r = match best {
+                Some(i) => libraw_unpack_thumb_ex(self.0, i),
+                None => libraw_unpack_thumb(self.0),
+            };
+            if r != 0 {
+                return Err(err(r));
+            }
+            let t = &(*self.0).thumbnail;
+            if t.thumb.is_null() || t.tlength == 0 {
+                return Err("empty thumbnail".into());
+            }
+            let bytes = std::slice::from_raw_parts(t.thumb as *const u8, t.tlength as usize);
+            Ok((best.unwrap_or(-1), t.twidth, t.theight, bytes))
+        }
+    }
+
     /// Unpacks the default (largest) embedded thumbnail and returns its bytes.
     pub fn unpack_thumb(&mut self) -> Result<(u16, u16, &[u8]), String> {
         unsafe {
@@ -130,7 +157,14 @@ impl Raw {
     /// Returns output dimensions. Pixel data is discarded: this spike only times it.
     /// `quality` = LibRaw `user_qual` (-1 default/AHD, 0 linear, 1 VNG, 2 PPG, 3 AHD, 4 DCB, 11 DHT, 12 AAHD).
     /// Returns (unpack_ms, process_ms, (width, height)).
-    pub fn decode_timed(&mut self, half_size: bool, quality: i32) -> Result<(f64, f64, (u32, u32)), String> {
+    /// `minimal_post`: turn off LibRaw post-processing we would do ourselves in `pa-color`
+    /// (camera→sRGB matrix, gamma, auto-brightness) to approximate "unpack + demosaic only".
+    pub fn decode_timed(
+        &mut self,
+        half_size: bool,
+        quality: i32,
+        minimal_post: bool,
+    ) -> Result<(f64, f64, (u32, u32)), String> {
         use std::time::Instant;
         unsafe {
             let p = self.0;
@@ -138,6 +172,12 @@ impl Raw {
             (*p).params.use_camera_wb = 1;
             (*p).params.output_bps = 16;
             (*p).params.user_qual = quality;
+            if minimal_post {
+                (*p).params.output_color = 0; // raw camera color, skip convert_to_rgb matrix
+                (*p).params.no_auto_bright = 1;
+                (*p).params.gamm[0] = 1.0; // linear output
+                (*p).params.gamm[1] = 1.0;
+            }
             let t = Instant::now();
             let r = libraw_unpack(p);
             if r != 0 {

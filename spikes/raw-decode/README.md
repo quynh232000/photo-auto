@@ -41,9 +41,39 @@ Chi tiết: [raw-decode](./results/raw-decode-2026-12-13-win-i5-10300h.md) · [d
 - LibRaw chỉ làm `unpack` + demosaic. Mọi bước sau demosaic (WB, ma trận màu, tone…) do `pa-color` làm, song song và SIMD, đúng ADR-03.
 - Demosaic mặc định: PPG cho preview half-size và xuất thu nhỏ; AHD (hoặc tốt hơn) là tuỳ chọn cho xuất full-res. Chốt sau khi so chất lượng ở D3.
 
+## Kết quả lần 2: đa hãng (2026-12-13)
+
+Bộ mẫu: 24 file CC0 từ raw.pixls.us (16 dòng máy: Canon R5/R6/R6 II/5D IV, Nikon D850/Z6 II/Z7 II, Fujifilm X-T4/X-T5, Sony A7 IV/A7R III/A7R V, Panasonic S5, Leica Q2, Pentax K-1 II, OM-1) + 1 file trong thư mục có dấu tiếng Việt.
+Chi tiết: [raw-decode đa hãng](./results/raw-decode-2026-12-13-multibrand-win-i5-10300h.md) · [CSV](./results/raw-decode-2026-12-13-multibrand-win-i5-10300h.csv).
+
+| Thao tác | Ngân sách | Đo được | Kết quả |
+|---|---|---|---|
+| Đọc được file | mọi dòng máy mẫu | 25/25, kể cả đường dẫn có dấu | ✅ |
+| Embedded preview (open + thumb) | ≤ 50 ms | trung vị 8,6 ms · P95 20,5 ms | ✅ |
+| Nhập, decode ảnh nhúng **lớn nhất** | ≥ 30 ảnh/s | 16,7 ảnh/s | ❌ |
+| Nhập, chọn ảnh nhúng **nhỏ nhất ≥ 320 px** | ≥ 30 ảnh/s | **59,7 ảnh/s** | ✅ |
+| Mở Develop cache nguội (half-size LibRaw) | < 1,2 s @45 MP | P95 1,7 s; Fujifilm 1,7–2,7 s | ❌ |
+| Xuất: giải mã full-size song song (AHD) | ≥ 1 ảnh/s @45 MP | ~0,24 ảnh/s (Fujifilm 17–28 s/ảnh) | ❌ |
+
+**Phát hiện thêm:**
+1. **Nhiều máy nhúng JPEG full-size** (Canon R5 8192 px, Sony A7R V 9504 px, Nikon 8256 px). Decode cả ảnh đó để làm thumbnail là nguyên nhân nhập chậm. Đa số file có thêm ảnh nhúng 640–1620 px; riêng Fujifilm (4416 px), Pentax (7360 px), OM-1 (3200 px) chỉ có ảnh lớn → cần decode JPEG thu nhỏ theo DCT (libjpeg-turbo scale 1/2–1/8). Canon 5D IV: ảnh nhúng 430×284 không phải JPEG → phải lọc theo định dạng.
+2. **Preview 2048 px:** hầu hết máy có ảnh nhúng 1616–1620 px hoặc full-size; rất ít máy có đúng ~2048 px.
+3. **`unpack` (chỉ đọc dữ liệu RAW, đơn luồng) đã là mức sàn đáng kể:** Fujifilm X-T5 3,35 s, X-T4 1,5 s; NEF/CR2 nén ~0,95 s @45 MP; Sony/Canon R 0,17–0,6 s.
+4. **Phần hậu xử lý của LibRaw** vẫn tốn ~680 ms ngay cả với demosaic PPG và tắt ma trận màu/gamma ([so sánh demosaic](./results/demosaic-2026-12-13-win-i5-10300h.md)).
+
+**Hướng xử lý đề xuất** (chờ chủ dự án duyệt, có thể cần spike D1b):
+
+| Vấn đề | Hướng xử lý |
+|---|---|
+| Nhập chậm do ảnh nhúng lớn | Chọn ảnh nhúng JPEG nhỏ nhất đủ kích thước; nếu chỉ có ảnh lớn thì decode thu nhỏ theo DCT. *(Đã chứng minh phần đầu: 59,7 ảnh/s.)* |
+| Mở Develop chậm | Hiện ảnh nhúng ngay (< 150 ms), giải mã RAW chạy nền rồi thay vào. Tạo sẵn ảnh làm việc half-size bằng job nền cho ảnh Pick sau khi lọc, và prefetch ảnh kế tiếp. Ngân sách đổi thành "thấy ảnh < 150 ms, chỉnh được < 1,2 s khi đã cache". |
+| `dcraw_process` đơn luồng, chậm | LibRaw chỉ `unpack`. Demosaic tự viết trong Rust, chia ô chạy song song trong một ảnh (SIMD; GPU sau). Ảnh làm việc half-size dùng gộp 2×2 (Bayer) hoặc siêu điểm 3×3 (X-Trans) thay cho demosaic, nhanh và đủ cho preview. |
+| `unpack` chậm ở RAF/NEF nén | Build LibRaw với OpenMP (một số bộ giải nén, ví dụ Fujifilm compressed, chạy song song theo dải) và đo lại. |
+
 ## Còn thiếu để D1 xong
 
-- [ ] Thêm ≥ 9 dòng máy (Canon CR3/CR2, Nikon NEF, Fujifilm RAF X-Trans, DNG…): kiểm tra đọc được và kích thước JPEG nhúng từng hãng.
-- [ ] 1–2 file trong `D:\dev\raw-samples\thư mục có dấu tiếng Việt\` (đường dẫn Unicode; đã kiểm thủ công ở A10).
-- [ ] Đo "chỉ unpack + demosaic" (dùng `raw2image` + demosaic, không chạy phần màu của LibRaw) để xác nhận ước lượng ở mục 2.
+- [x] Thêm dòng máy khác (16 dòng máy CC0 từ raw.pixls.us).
+- [x] File trong thư mục có dấu tiếng Việt: đọc được.
+- [x] Đo hậu xử lý tối thiểu: còn ~680 ms → xác nhận cần tự làm demosaic.
+- [ ] *(D1b, nếu duyệt)* demosaic Rust song song + gộp 2×2 / 3×3 cho half-size; LibRaw build với OpenMP; decode JPEG thu nhỏ theo DCT.
 - [ ] Đo lại trên Mac M-series (D5).

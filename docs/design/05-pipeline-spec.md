@@ -19,7 +19,7 @@ RAW file (RO)
 | Ảnh trung gian | Kích thước | Định dạng | Dùng cho |
 |---|---|---|---|
 | Thumbnail | cạnh dài 320 px | WebP q80, sRGB | lưới |
-| Preview | cạnh dài 2048 px (tối đa) | JPEG embedded, xoay đúng chiều. **Nếu ảnh nhúng < 2048 px** (vd. Sony A7 III chỉ nhúng 1616×1080): dùng nguyên kích thước nhúng cho lưới/culling; loupe 100% lấy từ giải mã half-size. Ngưỡng cụ thể chốt ở spike D1 | culling, loupe nhanh |
+| Preview | cạnh dài ≤ 2048 px | Chọn ảnh nhúng **JPEG nhỏ nhất đủ kích thước** trong danh sách ảnh nhúng (LibRaw `thumbs_list`); nếu file chỉ có ảnh nhúng lớn (vd. Fujifilm 4416 px, Pentax 7360 px) thì decode thu nhỏ theo DCT (libjpeg-turbo 1/2–1/8). Phải lọc theo định dạng (Canon 5D IV có ảnh nhúng không phải JPEG). Loupe 100% lấy từ ảnh làm việc. Theo spike D1, đa số máy có ảnh nhúng 1616–1620 px hoặc full-size | culling, loupe nhanh |
 | Ảnh làm việc | half-size (vd. 45 MP → ~11 MP) | RGBA f16 tuyến tính Rec.2020, nén zstd | develop, normalize |
 | Full-size | gốc | f32 trong RAM, xử lý theo dải (strip) | export |
 

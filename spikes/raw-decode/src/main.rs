@@ -41,15 +41,19 @@ struct Args {
 
 /// Full-size unpack vs process split for several LibRaw demosaic algorithms.
 fn demosaic_bench(files: &[PathBuf], n: usize, out: &Path, label: &str) {
-    let algos: &[(i32, &str)] = &[(0, "linear"), (1, "VNG"), (2, "PPG"), (3, "AHD (mặc định)"), (4, "DCB"), (11, "DHT"), (12, "AAHD")];
+    let algos: &[(i32, &str, bool)] = &[
+        (0, "linear", false), (1, "VNG", false), (2, "PPG", false), (3, "AHD (mặc định)", false),
+        (4, "DCB", false), (11, "DHT", false), (12, "AAHD", false),
+        (0, "linear · hậu xử lý tối thiểu", true), (2, "PPG · hậu xử lý tối thiểu", true), (3, "AHD · hậu xử lý tối thiểu", true),
+    ];
     let idx = spaced_indices(files.len(), n);
-    let mut s = format!("# Spike D1 — so sánh demosaic full-size · `{label}`\n\n{} file, tuần tự, 16-bit, WB máy. Thời gian là trung vị (ms).\n\n| Thuật toán | unpack | process (demosaic + màu) | Tổng | So với AHD |\n|---|---|---|---|---|\n", idx.len());
+    let mut s = format!("# Spike D1 — so sánh demosaic full-size · `{label}`\n\n{} file, tuần tự, 16-bit, WB máy. Thời gian là trung vị (ms). \"Hậu xử lý tối thiểu\" = tắt ma trận màu, gamma, tự cân sáng của LibRaw (phần `pa-color` sẽ tự làm).\n\n| Thuật toán | unpack | process (demosaic + màu) | Tổng | So với AHD |\n|---|---|---|---|---|\n", idx.len());
     let mut rows = vec![];
-    for &(q, name) in algos {
+    for &(q, name, minimal) in algos {
         let (mut u, mut p) = (vec![], vec![]);
         for &i in &idx {
             if let Ok(mut r) = raw::Raw::open(&files[i]) {
-                if let Ok((um, pm, _)) = r.decode_timed(false, q) {
+                if let Ok((um, pm, _)) = r.decode_timed(false, q, minimal) {
                     u.push(um);
                     p.push(pm);
                 }
@@ -58,7 +62,7 @@ fn demosaic_bench(files: &[PathBuf], n: usize, out: &Path, label: &str) {
         println!("  {name:<16} unpack {:>6.0} ms  process {:>6.0} ms", pct(&u, 50.0), pct(&p, 50.0));
         rows.push((name, pct(&u, 50.0), pct(&p, 50.0)));
     }
-    let ahd = rows.iter().find(|r| r.0.starts_with("AHD")).map(|r| r.1 + r.2).unwrap_or(f64::NAN);
+    let ahd = rows.iter().find(|r| r.0 == "AHD (mặc định)").map(|r| r.1 + r.2).unwrap_or(f64::NAN);
     for (name, u, p) in rows {
         let _ = writeln!(s, "| {name} | {u:.0} | {p:.0} | {:.0} | {:.0}% |", u + p, (u + p) / ahd * 100.0);
     }
@@ -106,6 +110,10 @@ struct Row {
     flip: i32,
     iso: f32,
     thumb_count: usize,
+    thumbs: String,
+    smart_w: u16,
+    smart_h: u16,
+    smart_ms: f64,
     thumb_w: u16,
     thumb_h: u16,
     thumb_kb: f64,
@@ -117,6 +125,7 @@ struct Row {
     half_ms: Option<f64>,
     half_dims: Option<(u32, u32)>,
     full_ms: Option<f64>,
+    unpack_ms: Option<f64>,
     full_dims: Option<(u32, u32)>,
 }
 
@@ -126,6 +135,7 @@ fn ms(t: Instant) -> f64 {
 
 fn find_raws(dir: &Path) -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = walkdir::WalkDir::new(dir)
+        .follow_links(true)
         .into_iter()
         .filter_map(Result::ok)
         .filter(|e| e.file_type().is_file())
@@ -177,7 +187,22 @@ fn pass_preview(path: &Path, root: &Path) -> Row {
     row.height = info.height;
     row.flip = info.flip;
     row.iso = info.iso;
-    row.thumb_count = raw.thumb_list().len();
+    let list = raw.thumb_list();
+    row.thumb_count = list.len();
+    let mut dims: Vec<(u16, u16)> = list.iter().map(|t| (t.width, t.height)).collect();
+    dims.sort_by_key(|d| d.0 as u32 * d.1 as u32);
+    row.thumbs = dims.iter().map(|(w, h)| format!("{w}x{h}")).collect::<Vec<_>>().join(" ");
+    // "Smart" import path: smallest embedded preview >= 320 px, then decode + resize.
+    if let Ok(mut r2) = raw::Raw::open(path) {
+        let t = Instant::now();
+        if let Ok((_, w, h, b)) = r2.unpack_thumb_at_least(THUMB_EDGE as u16) {
+            if is_jpeg(b) && make_thumbnail(b).is_ok() {
+                row.smart_ms = ms(t);
+                row.smart_w = w;
+                row.smart_h = h;
+            }
+        }
+    }
 
     let t = Instant::now();
     let (w, h, bytes) = match raw.unpack_thumb() {
@@ -210,6 +235,12 @@ fn pass_preview(path: &Path, root: &Path) -> Row {
 fn import_one(path: &Path) -> bool {
     let Ok(mut raw) = raw::Raw::open(path) else { return false };
     let Ok((_, _, bytes)) = raw.unpack_thumb() else { return false };
+    is_jpeg(bytes) && make_thumbnail(bytes).is_ok()
+}
+
+fn import_one_smart(path: &Path) -> bool {
+    let Ok(mut raw) = raw::Raw::open(path) else { return false };
+    let Ok((_, _, _, bytes)) = raw.unpack_thumb_at_least(THUMB_EDGE as u16) else { return false };
     is_jpeg(bytes) && make_thumbnail(bytes).is_ok()
 }
 
@@ -276,6 +307,9 @@ fn main() {
     let ok_import = files.par_iter().filter(|p| import_one(p)).count();
     let import_s = t.elapsed().as_secs_f64();
     let import_ips = ok_import as f64 / import_s;
+    let t = Instant::now();
+    let ok_smart = files.par_iter().filter(|p| import_one_smart(p)).count();
+    let smart_ips = ok_smart as f64 / t.elapsed().as_secs_f64();
 
     // Pass 3 & 4
     let half_idx = spaced_indices(files.len(), args.half);
@@ -292,9 +326,10 @@ fn main() {
     let full_idx = spaced_indices(files.len(), args.full);
     println!("[4/4] full-size decode on {} files (sequential, then parallel)...", full_idx.len());
     for &i in &full_idx {
-        match decode_one(&files[i], false) {
-            Ok((t, d)) => {
-                rows[i].full_ms = Some(t);
+        match raw::Raw::open(&files[i]).and_then(|mut r| r.decode_timed(false, -1, false)) {
+            Ok((u, p, d)) => {
+                rows[i].unpack_ms = Some(u);
+                rows[i].full_ms = Some(u + p);
                 rows[i].full_dims = Some(d);
             }
             Err(e) => rows[i].error.get_or_insert(format!("full: {e}")).push_str(""),
@@ -310,7 +345,7 @@ fn main() {
     let csv_path = args.out.join(format!("raw-decode-{}.csv", args.label));
     let md_path = args.out.join(format!("raw-decode-{}.md", args.label));
     std::fs::write(&csv_path, to_csv(&rows)).expect("write csv");
-    let md = to_markdown(&args, &rows, threads, ok_import, import_s, import_ips, &full_par);
+    let md = to_markdown(&args, &rows, threads, ok_import, import_s, import_ips, smart_ips, &full_par);
     std::fs::write(&md_path, &md).expect("write md");
     println!("\n{md}");
     println!("wrote {} and {}", md_path.display(), csv_path.display());
@@ -318,7 +353,7 @@ fn main() {
 
 fn to_csv(rows: &[Row]) -> String {
     let mut s = String::from(
-        "file,model,width,height,flip,iso,thumb_count,thumb_w,thumb_h,thumb_kb,open_ms,thumb_ms,preview_ms,jpeg_ms,resize_ms,half_ms,half_w,half_h,full_ms,full_w,full_h,error\n",
+        "file,model,width,height,flip,iso,thumb_count,thumbs,smart_w,smart_h,smart_ms,thumb_w,thumb_h,thumb_kb,open_ms,thumb_ms,preview_ms,jpeg_ms,resize_ms,half_ms,half_w,half_h,unpack_ms,full_ms,full_w,full_h,error\n",
     );
     let o = |v: Option<f64>| v.map(|x| format!("{x:.1}")).unwrap_or_default();
     for r in rows {
@@ -326,10 +361,10 @@ fn to_csv(rows: &[Row]) -> String {
         let (fw, fh) = r.full_dims.map(|(w, h)| (w.to_string(), h.to_string())).unwrap_or_default();
         let _ = writeln!(
             s,
-            "\"{}\",\"{}\",{},{},{},{},{},{},{},{:.0},{:.1},{:.1},{:.1},{:.1},{:.1},{},{},{},{},{},{},\"{}\"",
-            r.rel.replace('"', "'"), r.model, r.width, r.height, r.flip, r.iso, r.thumb_count, r.thumb_w, r.thumb_h,
+            "\"{}\",\"{}\",{},{},{},{},{},\"{}\",{},{},{:.1},{},{},{:.0},{:.1},{:.1},{:.1},{:.1},{:.1},{},{},{},{},{},{},{},\"{}\"",
+            r.rel.replace('"', "'"), r.model, r.width, r.height, r.flip, r.iso, r.thumb_count, r.thumbs, r.smart_w, r.smart_h, r.smart_ms, r.thumb_w, r.thumb_h,
             r.thumb_kb, r.open_ms, r.thumb_ms, r.open_ms + r.thumb_ms, r.jpeg_ms, r.resize_ms,
-            o(r.half_ms), hw, hh, o(r.full_ms), fw, fh,
+            o(r.half_ms), hw, hh, o(r.unpack_ms), o(r.full_ms), fw, fh,
             r.error.clone().unwrap_or_default().replace('"', "'")
         );
     }
@@ -348,6 +383,7 @@ fn to_markdown(
     ok_import: usize,
     import_s: f64,
     import_ips: f64,
+    smart_ips: f64,
     full_par: &FullPar,
 ) -> String {
     let ok: Vec<&Row> = rows.iter().filter(|r| r.error.is_none()).collect();
@@ -379,6 +415,7 @@ fn to_markdown(
     let p95 = pct(&preview, 95.0);
     let _ = writeln!(s, "| Embedded preview (open + thumb) | ≤ {BUDGET_PREVIEW_MS:.0} ms/ảnh | trung vị {p50:.1} ms · P95 {p95:.1} ms | {} |", verdict(p95 <= BUDGET_PREVIEW_MS));
     let _ = writeln!(s, "| Nhập + thumbnail 320 px (song song) | ≥ {BUDGET_IMPORT_IPS:.0} ảnh/s | **{import_ips:.1} ảnh/s** ({ok_import} ảnh / {import_s:.1} s) | {} |", verdict(import_ips >= BUDGET_IMPORT_IPS));
+    let _ = writeln!(s, "| Nhập + thumbnail, **chọn ảnh nhúng nhỏ nhất ≥ {THUMB_EDGE} px** | ≥ {BUDGET_IMPORT_IPS:.0} ảnh/s | **{smart_ips:.1} ảnh/s** | {} |", verdict(smart_ips >= BUDGET_IMPORT_IPS));
     let hp50 = pct(&half, 50.0);
     let hp95 = pct(&half, 95.0);
     let _ = writeln!(s, "| Mở Develop, cache nguội (≈ giải mã half-size) | < {BUDGET_DEVELOP_COLD_MS:.0} ms (45 MP) | trung vị {hp50:.0} ms · P95 {hp95:.0} ms ({mp:.0} MP) → quy đổi 45 MP ≈ {half_45:.0} ms | {} |", verdict(half_45 < BUDGET_DEVELOP_COLD_MS));
@@ -398,7 +435,7 @@ fn to_markdown(
     }
 
     let _ = writeln!(s, "\n## Theo dòng máy\n");
-    let _ = writeln!(s, "| Dòng máy | Số file | Kích thước | JPEG nhúng | Preview trung vị (ms) | Half-size trung vị (ms) | Full-size trung vị (ms) |\n|---|---|---|---|---|---|---|");
+    let _ = writeln!(s, "| Dòng máy | Số file | Kích thước | Các ảnh nhúng | Thumbnail 320 (ms): lớn nhất → chọn thông minh | Half-size (ms) | Unpack (ms) | Full-size AHD (ms) |\n|---|---|---|---|---|---|---|---|");
     let mut by_model: BTreeMap<&str, Vec<&Row>> = BTreeMap::new();
     for r in rows {
         by_model.entry(if r.model.is_empty() { "(không đọc được)" } else { &r.model }).or_default().push(r);
@@ -408,10 +445,14 @@ fn to_markdown(
         let pv: Vec<f64> = rs.iter().filter(|r| r.error.is_none()).map(|r| r.open_ms + r.thumb_ms).collect();
         let hv: Vec<f64> = rs.iter().filter_map(|r| r.half_ms).collect();
         let fv: Vec<f64> = rs.iter().filter_map(|r| r.full_ms).collect();
+        let uv: Vec<f64> = rs.iter().filter_map(|r| r.unpack_ms).collect();
+        let big: Vec<f64> = rs.iter().filter(|r| r.error.is_none()).map(|r| r.open_ms + r.thumb_ms + r.jpeg_ms + r.resize_ms).collect();
+        let smart: Vec<f64> = rs.iter().filter(|r| r.smart_ms > 0.0).map(|r| r.smart_ms + r.open_ms).collect();
         let _ = writeln!(
             s,
-            "| {m} | {} | {}×{} | {}×{} ({:.0} KB) | {:.1} | {:.0} | {:.0} |",
-            rs.len(), f.width, f.height, f.thumb_w, f.thumb_h, f.thumb_kb, pct(&pv, 50.0), pct(&hv, 50.0), pct(&fv, 50.0)
+            "| {m} | {} | {}×{} | {} | {:.0} → {:.0} ({}×{}) | {:.0} | {:.0} | {:.0} |",
+            rs.len(), f.width, f.height, f.thumbs.replace(' ', ", "), pct(&big, 50.0), pct(&smart, 50.0), f.smart_w, f.smart_h,
+            pct(&hv, 50.0), pct(&uv, 50.0), pct(&fv, 50.0)
         );
     }
 
