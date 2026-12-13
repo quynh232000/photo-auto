@@ -63,7 +63,7 @@ Moc Studio là một **ứng dụng desktop local-first**. Mọi việc nặng (
 
 ### AI worker — `crates/pa-ai-worker` (tiến trình con)
 - **Trách nhiệm:** nạp model ONNX, chạy inference theo lô (phát hiện mặt, landmark, embedding, pose, matting, segmentation da, LaMa). Trả kết quả có cấu trúc (vector, bbox, landmark) hoặc mask (ghi vào file cache, chỉ trả đường dẫn).
-- **Tech:** Rust + `ort` (ONNX Runtime). Chọn EP lúc khởi động: GPU rời (CUDA nếu có, rồi DirectML) → CPU trên Windows; CoreML → CPU trên macOS. GPU tích hợp không dùng mặc định cho AI (D4, xem ADR-02).
+- **Tech:** Rust + `ort` (ONNX Runtime). Chọn EP lúc khởi động: GPU rời qua DirectML → CPU trên Windows (CUDA là gói tải thêm ở giai đoạn sau, xem ADR-02); CoreML → CPU trên macOS. GPU tích hợp không dùng mặc định cho AI (D4, xem ADR-02).
 - **Talks to:** Rust core qua stdin/stdout (khung độ dài + MessagePack). Dữ liệu ảnh truyền qua file tạm hoặc shared memory, không đi qua pipe.
 - **Exposes:** giao thức RPC nội bộ: `load_model`, `infer_batch`, `unload`, `health`.
 - **Vì sao tách tiến trình:** lỗi driver GPU hoặc tràn VRAM chỉ làm sập worker, không sập app. Core tự khởi động lại worker và thử lại job với EP=CPU. VRAM cũng được giải phóng sạch khi worker thoát.
@@ -189,6 +189,7 @@ Moc Studio là một **ứng dụng desktop local-first**. Mọi việc nặng (
   - Có hai loại lỗi EP. *Lỗi mềm* (thiếu thiết bị, thiếu EP): ORT trả lỗi khi mở session, mở lại trên CPU ngay trong worker. *Lỗi cứng* (driver sập): supervisor khởi động lại worker với EP kế tiếp và xếp lại job dở.
   - **Chọn EP:** liệt kê adapter DXGI, ưu tiên GPU rời (DXGI #0 trên laptop Optimus là Intel), bỏ qua Microsoft Basic Render Driver. GPU tích hợp không dùng mặc định cho AI. Lần đầu chạy, probe EP trong tiến trình con với 1 ảnh mẫu so golden; sập hoặc lệch thì đưa `adapter + driver version` vào danh sách chặn.
   - **Số đo:** DirectML GTX 1650 Ti khớp CPU (max |Δ| 2e-5). Pipeline YuNet + CLIP ViT-B/32: 25,5 ảnh/s (GPU rời), 14,4 ảnh/s (chỉ CPU), đạt ngân sách ≥ 10 ảnh/s ngay trên máy dev. Tiền xử lý (resize) là nút cổ chai, phải chạy song song và pipeline với suy luận. Với DirectML, CLIP batch 1 nhanh hơn batch 8. Session mở một lần và giữ lại (DirectML mất 0,3–1,3 s để mở).
+  - **CUDA hoãn lại.** CUDA EP cần CUDA 13 runtime + cuDNN 9 (~1–1,5 GB DLL), không có sẵn trong driver. MVP chỉ đóng gói DirectML (18 MB) + CPU. CUDA được đánh giá lại khi có model nặng (matting, inpainting), dưới dạng gói tải thêm cho máy NVIDIA, giống cách phân phối model retouch.
   - Chi tiết: [spikes/ort-ep](../../spikes/ort-ep/README.md).
 
 ### ADR-03 · Một đặc tả màu, hai bản cài đặt, kiểm thử tương đương

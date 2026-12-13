@@ -30,7 +30,7 @@ $env:CARGO_TARGET_DIR = 'D:\dev\target\ort-ep'
 cargo build --release                         # lần đầu tự tải ONNX Runtime bản DirectML
 & D:\dev\target\ort-ep\release\ort-ep.exe --label <ngày>-<máy> --out results
 # chỉ một số EP:  --eps cpu,dml:1
-# CUDA (sau khi cập nhật driver):  cargo build --release --features cuda   rồi  --eps cpu,cuda
+# CUDA (cần CUDA 13 runtime + cuDNN 9, xem dưới):  cargo build --release --features cuda   rồi  --eps cpu,cuda
 ```
 
 Danh sách EP mặc định:
@@ -46,7 +46,7 @@ Báo cáo: [results/ort-ep-2026-12-13-win-i5-10300h.md](results/ort-ep-2026-12-1
 | CPU | 11,0 | 51,5 | **14,4** | (gốc) |
 | DirectML #1, GTX 1650 Ti | 6,5 | 15,1 | **25,5** | max \|Δ\| 6,7e-6 (YuNet) / 2,0e-5 (CLIP), cosine ≥ 0,999999, 34 → 34 mặt ✅ |
 | DirectML #0, Intel UHD | — | — | **sập tiến trình** | — |
-| CUDA | — | — | hạ cấp CPU (chưa build, chờ driver A8) | — |
+| CUDA | — | — | hạ cấp CPU (thiếu CUDA 13 runtime, xem dưới) | — |
 | DirectML #7 (không tồn tại) | — | — | hạ cấp CPU ✅ | — |
 
 "Thông lượng pipeline" là số đo thật cả chuỗi: tiền xử lý song song (rayon, 8 luồng) đẩy vào hàng đợi, luồng chính chạy YuNet + giải mã + NMS rồi CLIP. Không tính bước đọc preview 2048 px (D1: nhập 59,7 ảnh/s).
@@ -65,12 +65,12 @@ Báo cáo: [results/ort-ep-2026-12-13-win-i5-10300h.md](results/ort-ep-2026-12-1
 - **Thứ tự DXGI:** #0 là GPU tích hợp, #1 là GPU rời, #2 là Microsoft Basic Render Driver (phần mềm). `device_id` mặc định 0 sẽ chọn nhầm Intel trên laptop Optimus. Worker phải liệt kê adapter và **ưu tiên GPU rời** (giống quyết định GPU của ADR-09), đồng thời bỏ qua Basic Render Driver.
 
 **Hệ quả cho thiết kế `pa-ai-worker`:**
-- Chọn EP theo thứ tự: GPU rời (DirectML/CUDA) → CPU. GPU tích hợp Intel **không** dùng mặc định cho AI; chỉ bật khi đã chạy thử thành công.
+- Chọn EP theo thứ tự (MVP): GPU rời qua DirectML → CPU. GPU tích hợp Intel **không** dùng mặc định cho AI; chỉ bật khi đã chạy thử thành công.
 - Chạy thử EP ở lần đầu (probe trong tiến trình con, chạy 1 ảnh mẫu so với golden). Nếu sập hoặc lệch thì ghi vào danh sách chặn theo `adapter + driver version`, lần sau dùng CPU luôn.
 - Supervisor: worker chết bất thường thì khởi động lại với EP kế tiếp, job đang làm dở được xếp lại.
 
 **Còn mở:**
-- CUDA: chờ cập nhật driver NVIDIA (A8), rồi chạy `--features cuda --eps cpu,cuda,dml:1`.
+- **CUDA: hoãn sang giai đoạn tính năng AI nặng (quyết định 2026-12-13).** Đã cập nhật driver NVIDIA Studio 621.47 và build `--features cuda`, nhưng `onnxruntime_providers_cuda.dll` (94 MB) còn cần CUDA 13 runtime: `cublasLt64_13.dll`, cuBLAS, cuDNN 9. Bộ này không có trong driver, nặng ~1–1,5 GB nếu đóng gói kèm app. Model culling nhỏ đã vượt ngân sách bằng DirectML (18 MB), nên MVP không dùng CUDA. CUDA sẽ được đánh giá lại như một gói tải thêm cho máy NVIDIA khi có model nặng (matting, inpainting): cài CUDA Toolkit 13 + cuDNN 9 rồi chạy `--features cuda --eps cpu,cuda,dml:1`.
 - CoreML: đo ở D5 trên Mac.
 - DirectML đang ở chế độ bảo trì: Phase 1+ cần đánh giá Windows ML / OpenVINO EP cho GPU Intel (có thể cứu được trường hợp Intel UHD bị sập ở trên).
 

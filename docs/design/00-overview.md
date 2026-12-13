@@ -37,7 +37,7 @@
 | Database | Local: **SQLite** (sqlx, WAL). Cloud: **PostgreSQL** |
 | Hạ tầng / hosting | Cloud API trên 1 VPS nhỏ (Docker) · **Cloudflare R2** cho bộ cài, model pack, preset · Cloudflare CDN |
 | Xử lý ảnh | LibRaw (giải mã RAW) · pipeline màu tự viết (Rust SIMD / wgpu) · libvips (resize, ICC, encode) · GLSL/WebGL2 cho preview |
-| AI runtime | ONNX Runtime qua crate `ort`. Execution provider: DirectML / CUDA (Windows), CoreML (macOS), CPU dự phòng |
+| AI runtime | ONNX Runtime qua crate `ort`. Execution provider: DirectML (Windows), CoreML (macOS), CPU dự phòng; CUDA là gói tải thêm ở giai đoạn sau |
 
 ## Tooling (house default unless overridden)
 
