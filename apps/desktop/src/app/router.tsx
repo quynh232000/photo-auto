@@ -8,6 +8,7 @@
  */
 import { createHashRouter, Navigate } from "react-router";
 import { RootLayout } from "./layout";
+import { DevelopPage } from "./routes/develop-page";
 import { LibraryPage } from "./routes/library-page";
 import { NotFoundPage } from "./routes/not-found-page";
 import { SettingsPage } from "./routes/settings-page";
@@ -19,6 +20,7 @@ export const router = createHashRouter([
     children: [
       { index: true, element: <Navigate to="/library" replace /> },
       { path: "library", element: <LibraryPage /> },
+      { path: "develop/:photoId", element: <DevelopPage /> },
       { path: "settings", element: <SettingsPage /> },
       { path: "*", element: <NotFoundPage /> },
     ],

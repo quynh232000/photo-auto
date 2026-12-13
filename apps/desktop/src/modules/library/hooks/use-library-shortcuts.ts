@@ -7,6 +7,7 @@
  * - `Space` / `Enter` (bật/tắt chế độ xem lớn Loupe), `Escape` (đóng Loupe / bỏ chọn)
  */
 import { useEffect } from "react";
+import { useNavigate } from "react-router";
 import { useLibraryStore } from "../store/library.store";
 import type { ColorLabel, Flag } from "../types";
 import { useSetColorLabel, useSetFlag, useSetRating } from "./use-library";
@@ -32,6 +33,7 @@ const KEY_TO_LABEL: Record<string, ColorLabel> = {
  * @param enabled bật khi đã mở dự án và có ảnh
  */
 export function useLibraryShortcuts(orderedIds: number[], columns: number, enabled: boolean) {
+  const navigate = useNavigate();
   const setFlagMut = useSetFlag();
   const setRatingMut = useSetRating();
   const setLabelMut = useSetColorLabel();
@@ -105,6 +107,16 @@ export function useLibraryShortcuts(orderedIds: number[], columns: number, enabl
 
       if (targets.length === 0) return;
 
+      if (lower === "d") {
+        const targetId = state.loupePhotoId ?? state.activeId ?? state.selectedIds[0];
+        if (targetId !== undefined) {
+          e.preventDefault();
+          state.setLoupePhotoId(null);
+          void navigate(`/develop/${targetId}`);
+        }
+        return;
+      }
+
       if (lower === "p" || lower === "x" || lower === "u") {
         e.preventDefault();
         const flag: Flag = lower === "p" ? "pick" : lower === "x" ? "reject" : "none";
@@ -133,5 +145,5 @@ export function useLibraryShortcuts(orderedIds: number[], columns: number, enabl
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [orderedIds, columns, enabled, setFlagMut, setRatingMut, setLabelMut]);
+  }, [orderedIds, columns, enabled, navigate, setFlagMut, setRatingMut, setLabelMut]);
 }

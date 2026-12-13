@@ -2350,6 +2350,7 @@ version = "0.1.0"
 dependencies = [
  "image",
  "pa-catalog",
+ "pa-color",
  "pa-jobs",
  "pa-raw",
  "rayon",

@@ -3,9 +3,14 @@
 //! Quy ước: lệnh chỉ nhận/trả JSON nhỏ; lỗi trả về dạng `String` (UI bọc thành `IpcError`).
 //! Ảnh lớn không đi qua lệnh (ADR-09).
 
+use crate::develop;
 use crate::import;
 use crate::state::{AppState, OpenProjectInfo};
-use pa_catalog::{ColorLabel, Flag, FlagSource, JobCounts, Page, Photo, PhotoFilter, PhotoId, Source, SourceId};
+use pa_catalog::{
+    ColorLabel, Flag, FlagSource, HistoryEntry, JobCounts, Page, Photo, PhotoFilter, PhotoId, Source, SourceId,
+    StoredRecipe,
+};
+use pa_color::{ENGINE_VERSION, Lut3D, SCHEMA_VERSION};
 use serde::Serialize;
 use std::path::PathBuf;
 use tauri::{AppHandle, State};
@@ -174,4 +179,139 @@ pub async fn library_set_color_label(
 pub async fn jobs_counts(state: State<'_, AppState>) -> Result<JobCounts, String> {
     let catalog = state.catalog().await?;
     catalog.job_counts().await.map_err(|e| e.to_string())
+}
+
+/// Thông tin một khung ảnh làm việc đã sẵn sàng tải từ `FrameServer` (ADR-09).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FrameDescriptor {
+    /// Thông tin ảnh tương ứng từ catalog.
+    pub photo: Photo,
+    /// Chiều rộng ảnh làm việc (px, đã xoay).
+    pub width: u32,
+    /// Chiều cao ảnh làm việc (px, đã xoay).
+    pub height: u32,
+    /// URL HTTP loopback có token phiên để `fetch` mảng byte `RGBA16F`.
+    pub url: String,
+}
+
+/// LUT 3D `.cube` đã đọc và gửi lên UI để nạp vào `GlColorPipeline`.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoadedCubeLut {
+    /// Tên hiển thị (tên file không kèm đường dẫn).
+    pub name: String,
+    /// Kích thước cạnh LUT (vd. 33 hoặc 65).
+    pub size: usize,
+    /// Mảng float phẳng dài `size³ * 3` (R nhanh nhất).
+    pub data: Vec<f32>,
+}
+
+/// Chuẩn bị ảnh làm việc (`WorkingImage` RGBA16F) cho `photo_id` và trả URL tải từ `FrameServer`.
+#[tauri::command]
+pub async fn develop_prepare_frame(state: State<'_, AppState>, photo_id: PhotoId) -> Result<FrameDescriptor, String> {
+    let catalog = state.catalog().await?;
+    let photo = catalog.photo(photo_id).await.map_err(|e| e.to_string())?;
+    let server = state.frame_server().await?;
+
+    if let Some((width, height, url)) = server.get_descriptor(photo_id.0) {
+        return Ok(FrameDescriptor {
+            photo,
+            width,
+            height,
+            url,
+        });
+    }
+
+    let paths = catalog.paths().clone();
+    let photo_for_work = photo.clone();
+    let frame = tokio::task::spawn_blocking(move || develop::prepare_working_frame(&photo_for_work, &paths))
+        .await
+        .map_err(|e| e.to_string())??;
+
+    let width = frame.width;
+    let height = frame.height;
+    let url = server.put_and_url(photo_id.0, frame);
+
+    Ok(FrameDescriptor {
+        photo,
+        width,
+        height,
+        url,
+    })
+}
+
+/// Lấy recipe đã lưu của một ảnh (`None` nếu chưa chỉnh).
+#[tauri::command]
+pub async fn develop_get_recipe(state: State<'_, AppState>, photo_id: PhotoId) -> Result<Option<StoredRecipe>, String> {
+    let catalog = state.catalog().await?;
+    catalog.recipe(photo_id).await.map_err(|e| e.to_string())
+}
+
+/// Lưu recipe chỉnh sửa và ghi thêm một mục lịch sử vào `pa-catalog`.
+#[tauri::command]
+pub async fn develop_save_recipe(
+    state: State<'_, AppState>,
+    photo_id: PhotoId,
+    recipe: serde_json::Value,
+    label: String,
+) -> Result<i64, String> {
+    let catalog = state.catalog().await?;
+    catalog
+        .save_recipe(photo_id, i64::from(SCHEMA_VERSION), ENGINE_VERSION, &recipe, &label)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Danh sách mục lịch sử chỉnh của một ảnh (cũ → mới).
+#[tauri::command]
+pub async fn develop_history(state: State<'_, AppState>, photo_id: PhotoId) -> Result<Vec<HistoryEntry>, String> {
+    let catalog = state.catalog().await?;
+    catalog.history(photo_id).await.map_err(|e| e.to_string())
+}
+
+/// Lấy nội dung recipe tại một mốc lịch sử `seq`.
+#[tauri::command]
+pub async fn develop_load_history(
+    state: State<'_, AppState>,
+    photo_id: PhotoId,
+    seq: i64,
+) -> Result<serde_json::Value, String> {
+    let catalog = state.catalog().await?;
+    catalog.history_recipe(photo_id, seq).await.map_err(|e| e.to_string())
+}
+
+/// Mở hộp thoại chọn file `.cube`, đọc bằng `pa-color` và trả dữ liệu LUT 3D cho GPU.
+#[tauri::command]
+pub async fn develop_pick_cube_lut(app: AppHandle) -> Result<Option<LoadedCubeLut>, String> {
+    let picked = tokio::task::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .set_title("Chọn file LUT 3D (.cube)")
+            .add_filter("3D LUT", &["cube"])
+            .blocking_pick_file()
+            .map(|p| PathBuf::from(p.to_string()))
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let Some(path) = picked else {
+        return Ok(None);
+    };
+
+    tokio::task::spawn_blocking(move || {
+        let lut = Lut3D::from_cube_file(&path).map_err(|e| e.to_string())?;
+        let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("LUT").to_string();
+        let mut flat = Vec::with_capacity(lut.data.len() * 3);
+        for rgb in lut.data {
+            flat.extend_from_slice(&rgb);
+        }
+        Ok(Some(LoadedCubeLut {
+            name,
+            size: lut.size,
+            data: flat,
+        }))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }

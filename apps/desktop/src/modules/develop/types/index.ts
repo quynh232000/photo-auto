@@ -1,0 +1,69 @@
+/**
+ * @module modules/develop/types
+ * Kiểu dữ liệu IPC của module Develop, khớp JSON camelCase từ `pa-desktop` và `pa-catalog`.
+ */
+import type { EditRecipe } from "@photo-auto/gl-pipeline";
+
+/** Thông tin ảnh tối thiểu gắn với khung ảnh làm việc. */
+export interface DevelopPhotoMeta {
+  /** Định danh ảnh. */
+  id: number;
+  /** Đường dẫn file gốc. */
+  sourcePath: string;
+  /** Dòng máy ảnh. */
+  cameraModel: string;
+  /** Ống kính. */
+  lens: string;
+  /** ISO. */
+  iso: number | null;
+  /** Khẩu độ. */
+  aperture: number | null;
+  /** Tốc độ màn trập (giây). */
+  shutterS: number | null;
+  /** Tiêu cự (mm). */
+  focalMm: number | null;
+}
+
+/** Mô tả khung ảnh làm việc `RGBA16F` sẵn sàng tải từ `FrameServer` (ADR-09). */
+export interface FrameDescriptor {
+  /** Thông tin ảnh. */
+  photo: DevelopPhotoMeta;
+  /** Chiều rộng ảnh làm việc (px). */
+  width: number;
+  /** Chiều cao ảnh làm việc (px). */
+  height: number;
+  /** URL HTTP loopback có token phiên. */
+  url: string;
+}
+
+/** Recipe đã lưu trong `pa-catalog`. */
+export interface StoredRecipe {
+  /** Phiên bản schema. */
+  schemaVersion: number;
+  /** Phiên bản engine màu. */
+  engineVersion: string;
+  /** Nội dung `EditRecipe`. */
+  recipe: EditRecipe;
+  /** Thời điểm cập nhật (Unix ms). */
+  updatedAt: number;
+}
+
+/** Một mục trong lịch sử chỉnh sửa của ảnh. */
+export interface HistoryEntry {
+  /** Thứ tự (từ 1). */
+  seq: number;
+  /** Nhãn thao tác. */
+  label: string;
+  /** Thời điểm lưu (Unix ms). */
+  createdAt: number;
+}
+
+/** LUT 3D `.cube` đã đọc từ đĩa qua Rust. */
+export interface LoadedCubeLut {
+  /** Tên hiển thị. */
+  name: string;
+  /** Kích thước mỗi cạnh (2..65). */
+  size: number;
+  /** Mảng float phẳng dài `size³ * 3`. */
+  data: number[];
+}

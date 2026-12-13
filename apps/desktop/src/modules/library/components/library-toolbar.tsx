@@ -4,6 +4,7 @@
  * bộ lọc (cờ, sao, nhãn màu, thư mục nguồn) và thanh chỉnh kích thước ô lưới.
  */
 import { useState } from "react";
+import { useNavigate } from "react-router";
 import { pickFolder } from "../api/library.api";
 import { useCloseProject, useImportSource } from "../hooks/use-library";
 import { COLOR_LABELS } from "../lib/format";
@@ -31,11 +32,13 @@ const FLAG_OPTIONS: ReadonlyArray<{ value: Flag | undefined; label: string }> = 
 
 /** Thanh điều khiển và lọc của màn hình Thư viện. */
 export function LibraryToolbar({ project, totalPhotos, sources, jobCounts }: LibraryToolbarProps) {
+  const navigate = useNavigate();
   const [importError, setImportError] = useState<string | null>(null);
 
   const filter = useLibraryStore((s) => s.filter);
   const tileSize = useLibraryStore((s) => s.tileSize);
   const selectedCount = useLibraryStore((s) => s.selectedIds.length);
+  const activeId = useLibraryStore((s) => s.activeId ?? s.selectedIds[0] ?? null);
   const importProgress = useLibraryStore((s) => s.importProgress);
   const setFlagFilter = useLibraryStore((s) => s.setFlagFilter);
   const setMinRatingFilter = useLibraryStore((s) => s.setMinRatingFilter);
@@ -94,6 +97,15 @@ export function LibraryToolbar({ project, totalPhotos, sources, jobCounts }: Lib
         </div>
 
         <div className="flex items-center gap-2">
+          {activeId !== null && (
+            <button
+              type="button"
+              onClick={() => void navigate(`/develop/${activeId}`)}
+              className="rounded bg-sky-500 px-3 py-1.5 text-xs font-medium text-neutral-950 hover:bg-sky-400"
+            >
+              Chỉnh màu (D)
+            </button>
+          )}
           <button
             type="button"
             disabled={importMut.isPending}

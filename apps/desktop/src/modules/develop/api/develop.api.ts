@@ -1,0 +1,48 @@
+/**
+ * @module modules/develop/api/develop.api
+ * Lệnh IPC cho màn hình Develop: chuẩn bị khung ảnh `RGBA16F`, đọc/lưu recipe, lịch sử và `.cube` LUT.
+ */
+import type { EditRecipe } from "@photo-auto/gl-pipeline";
+import { command } from "@/core/ipc";
+import type { FrameDescriptor, HistoryEntry, LoadedCubeLut, StoredRecipe } from "../types";
+
+/**
+ * Chuẩn bị ảnh làm việc `RGBA16F` và trả URL tải từ `FrameServer`.
+ * @param photoId định danh ảnh trong catalog
+ */
+export const prepareFrame = (photoId: number) =>
+  command<FrameDescriptor>("develop_prepare_frame", { photoId });
+
+/**
+ * Lấy recipe hiện tại của ảnh (`null` nếu chưa chỉnh).
+ * @param photoId định danh ảnh
+ */
+export const getRecipe = (photoId: number) =>
+  command<StoredRecipe | null>("develop_get_recipe", { photoId });
+
+/**
+ * Lưu recipe và ghi một mục lịch sử mới vào `pa-catalog`.
+ * @param photoId định danh ảnh
+ * @param recipe nội dung `EditRecipe`
+ * @param label nhãn thao tác hiển thị trong lịch sử
+ */
+export const saveRecipe = (photoId: number, recipe: EditRecipe, label: string) =>
+  command<number>("develop_save_recipe", { photoId, recipe, label });
+
+/**
+ * Lấy danh sách lịch sử chỉnh của ảnh.
+ * @param photoId định danh ảnh
+ */
+export const listHistory = (photoId: number) =>
+  command<HistoryEntry[]>("develop_history", { photoId });
+
+/**
+ * Lấy nội dung recipe tại một mốc lịch sử `seq`.
+ * @param photoId định danh ảnh
+ * @param seq số thứ tự lịch sử
+ */
+export const loadHistoryRecipe = (photoId: number, seq: number) =>
+  command<EditRecipe>("develop_load_history", { photoId, seq });
+
+/** Mở hộp thoại chọn file `.cube` và đọc dữ liệu LUT 3D bằng `pa-color`. */
+export const pickCubeLut = () => command<LoadedCubeLut | null>("develop_pick_cube_lut");

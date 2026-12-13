@@ -3,6 +3,7 @@
 //! Chỉ một dự án mở tại một thời điểm. Khi mở dự án khác hoặc đóng app, `JobRunner` cũ
 //! được dừng gọn gàng và kết nối SQLite được đóng trước khi thay thế.
 
+use crate::frame_server::FrameServer;
 use crate::import;
 use pa_catalog::{Catalog, CatalogPaths, Project};
 use pa_jobs::JobRunner;
@@ -11,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock as StdRwLock};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
-use tokio::sync::RwLock;
+use tokio::sync::{OnceCell, RwLock};
 
 /// Tên sự kiện Tauri phát về UI mỗi khi có cập nhật từ hàng đợi job.
 pub const JOB_EVENT_NAME: &str = "jobs:event";
@@ -45,6 +46,8 @@ pub struct AppState {
     active: RwLock<Option<ActiveProject>>,
     /// Bản sao đồng bộ đường dẫn cache để handler giao thức `pa://` đọc không cần lock async.
     cache_paths: Arc<StdRwLock<Option<CatalogPaths>>>,
+    /// Máy chủ HTTP loopback phục vụ ảnh làm việc RGBA16F (khởi tạo lười khi mở Develop đầu tiên).
+    frame_server: OnceCell<FrameServer>,
 }
 
 impl Default for AppState {
@@ -59,7 +62,13 @@ impl AppState {
         Self {
             active: RwLock::new(None),
             cache_paths: Arc::new(StdRwLock::new(None)),
+            frame_server: OnceCell::new(),
         }
+    }
+
+    /// Lấy (hoặc khởi động lần đầu) [`FrameServer`] loopback.
+    pub async fn frame_server(&self) -> Result<&FrameServer, String> {
+        self.frame_server.get_or_try_init(FrameServer::start).await
     }
 
     /// Lấy bản sao đường dẫn cache của dự án đang mở (dùng cho giao thức `pa://`).
@@ -118,6 +127,9 @@ impl AppState {
         };
         if let Ok(mut paths) = self.cache_paths.write() {
             *paths = None;
+        }
+        if let Some(srv) = self.frame_server.get() {
+            srv.clear();
         }
         if let Some(p) = prev {
             p.event_task.abort();
