@@ -63,7 +63,7 @@ Kết luận: giữ Python cho **nghiên cứu và export model**, không đưa 
 | MediaPipe | Face Mesh | ⚠️ thư viện runtime khó nhúng vào Rust; dùng model ONNX tương đương (landmark mặt) |
 
 ### 2.4 Truyền dữ liệu UI ↔ core
-Một ảnh làm việc 2560×1707 RGBA f16 ≈ 35 MB. Gửi qua `invoke` (JSON) sẽ tốn hàng trăm ms đến hàng giây. Cần custom protocol `pa://` trả binary, UI dùng `fetch` → `ArrayBuffer` → `texImage2D` ([ADR-09](./01-architecture.md#adr-09--truyền-ảnh-ui--core-qua-custom-protocol)). Zoom 100% dùng tile.
+Một ảnh làm việc 2560×1707 RGBA f16 ≈ 35 MB. Gửi qua `invoke` (JSON) sẽ tốn hàng trăm ms đến hàng giây. Spike D2 cho thấy custom protocol `pa://` trên WebView2 cũng chỉ đạt ~80 MB/s (~450 ms/khung). Vì vậy ảnh lớn đi qua kênh khung ảnh riêng: SharedBuffer trên Windows (25 ms), HTTP loopback làm dự phòng; `pa://` chỉ dùng cho ảnh nhỏ ([ADR-09](./01-architecture.md#adr-09--truyền-ảnh-ui--core-pa-cho-ảnh-nhỏ-kênh-khung-ảnh-riêng-cho-ảnh-lớn)). Zoom 100% dùng tile (tile 512² f16 qua SharedBuffer: ~5 ms).
 
 ### 2.5 Hạng mục bị thiếu
 - **Job system bền vững:** 5.000 ảnh × nhiều bước, app có thể bị tắt giữa chừng.

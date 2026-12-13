@@ -11,7 +11,7 @@ Moc Studio là một **ứng dụng desktop local-first**. Mọi việc nặng (
              ┌────────────────────────── Máy người dùng ─────────────────────────────┐
  Photographer│  ┌──────────────┐   invoke/events   ┌───────────────────────────────┐ │
  ───────────►│  │ UI (React,   │◄─────────────────►│ Rust core (Tauri)             │ │
-             │  │ WebGL2)      │  pa:// protocol   │ catalog · raw · jobs · render │ │
+             │  │ WebGL2)      │  pa:// + frames   │ catalog · raw · jobs · render │ │
              │  └──────────────┘◄──── (binary) ────┤ license · updater             │ │
              │                                     └──────┬────────────┬───────────┘ │
              │                     stdio/IPC (msgpack) ▲  │            │ đọc/ghi     │
@@ -45,7 +45,7 @@ Moc Studio là một **ứng dụng desktop local-first**. Mọi việc nặng (
 ### UI — `apps/desktop/src` (web app chạy trong webview)
 - **Trách nhiệm:** lưới ảnh ảo hoá (hàng nghìn ô), màn so sánh burst, Develop với canvas WebGL2, histogram, panel preset, hàng đợi job, cài đặt.
 - **Tech:** React + TypeScript + Tailwind, React Query (gọi tới Rust như một "server" qua `invoke`), Zustand (state cục bộ theo module), `@photo-auto/gl-pipeline` (WebGL2 + GLSL).
-- **Talks to:** Rust core qua `invoke` (lệnh), `event` (tiến độ job), custom protocol `pa://` (dữ liệu ảnh nhị phân).
+- **Talks to:** Rust core qua `invoke` (lệnh), `event` (tiến độ job), custom protocol `pa://` (ảnh nhỏ: thumbnail, preview JPEG), kênh khung ảnh lớn (texture f16) theo [ADR-09](#adr-09--truyền-ảnh-ui--core-pa-cho-ảnh-nhỏ-kênh-khung-ảnh-riêng-cho-ảnh-lớn).
 - **Exposes:** giao diện người dùng.
 
 ### Rust core — `apps/desktop/src-tauri` + `crates/*` (thư viện trong tiến trình chính)
@@ -59,7 +59,7 @@ Moc Studio là một **ứng dụng desktop local-first**. Mọi việc nặng (
   - Updater: plugin updater của Tauri, manifest đã ký.
 - **Tech:** Rust (tokio, rayon, sqlx, `libraw-sys`/bindgen, `libvips`, `fast_image_resize`, `zstd`).
 - **Talks to:** SQLite, hệ thống file, `pa-ai-worker`, Cloud API.
-- **Exposes:** lệnh Tauri (`#[tauri::command]`), event, handler cho `pa://`.
+- **Exposes:** lệnh Tauri (`#[tauri::command]`), event, handler cho `pa://`, kênh khung ảnh lớn (SharedBuffer trên Windows, xem ADR-09).
 
 ### AI worker — `crates/pa-ai-worker` (tiến trình con)
 - **Trách nhiệm:** nạp model ONNX, chạy inference theo lô (phát hiện mặt, landmark, embedding, pose, matting, segmentation da, LaMa). Trả kết quả có cấu trúc (vector, bbox, landmark) hoặc mask (ghi vào file cache, chỉ trả đường dẫn).
@@ -95,7 +95,7 @@ Moc Studio là một **ứng dụng desktop local-first**. Mọi việc nặng (
   | `jobs` | trung tâm tiến độ job nền, huỷ/tạm dừng |
   | `account` | license, kích hoạt, cập nhật |
   | `settings` | GPU/EP, thư mục cache, dung lượng cache, ngôn ngữ |
-- **Primitive trung lập domain (`core/`):** `ui` (design system), `ipc` (bọc `invoke`/`listen`/`pa://` có kiểu), `gl` (dùng lại `@photo-auto/gl-pipeline`), `virtual-grid`, `hotkeys`, `i18n`, `config`, `lib`.
+- **Primitive trung lập domain (`core/`):** `ui` (design system), `ipc` (bọc `invoke`/`listen`/`pa://` có kiểu, và `loadFrame(key)` che giấu cách truyền khung ảnh lớn theo nền tảng), `gl` (dùng lại `@photo-auto/gl-pipeline`), `virtual-grid`, `hotkeys`, `i18n`, `config`, `lib`.
 - **Entity có thể dùng chung:** `Photo` (library, culling, develop, export) và `EditRecipe` (develop, presets, normalize, export) được ≥ 3 module dùng. Đây là tín hiệu sớm cho một lớp `entities`. Đề xuất: lúc đầu đặt type ở `@photo-auto/shared-types` (sinh từ Rust), **chưa** tạo lớp `entities` cho tới khi có logic dùng chung thật.
 - **Ghép module (route layer):**
   - `/library` = library + jobs (badge)
@@ -122,7 +122,7 @@ Moc Studio là một **ứng dụng desktop local-first**. Mọi việc nặng (
 - **Luồng dữ liệu (tổng quát):**
   1. *Nhập:* quét → EXIF + embedded JPEG → thumbnail/preview → ghi bản ghi `Photo`.
   2. *Phân tích:* job AI đọc preview → worker → điểm/embedding/landmark → catalog.
-  3. *Develop:* core giải mã half-size → cache f16 → UI tải qua `pa://` thành float texture → shader áp EditRecipe → canvas.
+  3. *Develop:* core giải mã half-size → cache f16 → UI nhận qua kênh khung ảnh (ADR-09) thành float texture → shader áp EditRecipe → canvas.
   4. *Xuất:* core giải mã full-size → `pa-color` áp EditRecipe → ops AI (mask) → libvips resize/ICC/encode → file đích.
 
 ## Integrations
@@ -211,9 +211,24 @@ Moc Studio là một **ứng dụng desktop local-first**. Mọi việc nặng (
 - **Decision:** bộ cài chỉ chứa ONNX Runtime và các model culling nhỏ (< 30 MB). Model retouch (matting, LaMa, pose) là "gói" tải từ R2 khi bật tính năng, kiểm SHA-256, có version.
 - **Why:** bộ cài nhỏ. Cập nhật model không cần phát hành lại app.
 
-### ADR-09 · Truyền ảnh UI ↔ core qua custom protocol
-- **Decision:** dữ liệu nhị phân (thumbnail, preview, texture f16) phục vụ qua `pa://` (Tauri custom URI scheme handler, có cache header). `invoke` chỉ chở JSON nhỏ.
-- **Why:** serialize JSON/base64 một khung 2560×1700 f16 (~26 MB) qua IPC quá chậm.
+### ADR-09 · Truyền ảnh UI ↔ core: `pa://` cho ảnh nhỏ, kênh khung ảnh riêng cho ảnh lớn
+- **Decision** (sửa sau spike D2, 2026-12-13):
+  - `invoke` chỉ chở JSON nhỏ.
+  - **Ảnh nhỏ** (thumbnail, embedded JPEG preview, ≲ 1 MB) phục vụ qua `pa://` (Tauri async URI scheme handler, chạy ngoài UI thread, có cache header), dùng được thẳng trong `<img src>`.
+  - **Ảnh lớn** (ảnh làm việc RGBA f16, tile zoom 100%, mask) đi qua một **kênh khung ảnh** (frame transport) có giao diện chung `loadFrame(key) → ArrayBuffer` ở `core/ipc`, phía Rust là trait `FrameTransport`. Cài đặt theo nền tảng:
+    | Nền tảng | Cài đặt | Số đo D2 (2560 f16, 35 MB, tới canvas) |
+    |---|---|---|
+    | Windows | **WebView2 SharedBuffer** (`CreateSharedBuffer` + `PostSharedBufferToScript`, chỉ đọc). Rust giữ một pool buffer = các slot cache; decoder/render ghi thẳng vào slot, mỗi lần mở ảnh chỉ post | 25 ms (P95 30) |
+    | macOS | chốt ở D5: đo `pa://` (WKURLSchemeHandler) và HTTP loopback, chọn cái nhanh hơn | — |
+    | Dự phòng mọi nơi | HTTP loopback `127.0.0.1:<port ngẫu nhiên>/<token phiên>/<key>`, CORS chỉ cho origin của app | 91 ms (P95 126) |
+  - WebView2 Runtime phải có `ICoreWebView2_17` (SharedBuffer). Kiểm tra lúc khởi động; thiếu thì tự rơi về HTTP loopback.
+- **Why:** trên WebView2, mọi đường đi qua custom scheme (`pa://`, và cả `invoke` nhị phân vì IPC của Tauri cũng là custom scheme) **kẹt ở ~80 MB/s**, dù dữ liệu lấy từ RAM hay từ đĩa. Một khung 35 MB vì thế mất ~450 ms, gấp 3 ngân sách 150 ms. Upload `texSubImage2D` + vẽ chỉ tốn 16 ms. Số đo: [spikes/tauri-protocol](../../spikes/tauri-protocol/README.md).
+- **Alternatives considered:**
+  - giảm dữ liệu (u8 display-referred 17,5 MB vẫn 215 ms, lại mất dải động cho shader);
+  - nén LZ4 (tốn CPU cả hai đầu, ảnh thật nén kém);
+  - chỉ dùng HTTP loopback (đạt nhưng sát ngân sách, P95 126 ms; khi ép GPU rời thì rớt lên 160 ms; mở thêm một cổng TCP cần token và thêm bề mặt tấn công);
+  - stream frame render sẵn từ Rust (đã loại ở ADR-02).
+- **GPU của WebView:** trên laptop Optimus, WebView2 mặc định dùng iGPU (Intel UHD), kể cả khi WebGL xin `powerPreference: "high-performance"`. Cờ `--force_high_performance_gpu` (`additionalBrowserArgs` của cửa sổ Tauri) ép được sang GPU rời, nhưng upload chậm hơn (16 → 47 ms) vì khung hình phải copy về iGPU để hiển thị. Đây là một **cài đặt** của app (mặc định chốt sau khi đo chi phí shader ở D3), không viết cứng.
 
 ### ADR-10 · Cloud backend NestJS + PostgreSQL + R2
 - **Decision:** theo chuẩn backend của team (modular-backend: NestJS, Drizzle). Bỏ phương án Laravel.

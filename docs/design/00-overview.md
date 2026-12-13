@@ -98,6 +98,7 @@ Chi tiết và lý do ở [01-architecture.md § Key technical decisions](./01-a
 8. Cloud backend dùng **NestJS + PostgreSQL + R2**, theo chuẩn backend của team (modular-backend).
 9. **Tên thương mại "Moc Studio" khai báo tập trung** trong `config/brand.json`, không viết cứng trong code. Định danh kỹ thuật (bundle id, thư mục dữ liệu, prefix `pa-*`) tách riêng và cố định sau bản phát hành đầu.
 10. **LibRaw chỉ `unpack` (build OpenMP); ảnh làm việc và demosaic tự viết bằng Rust** (ADR-12), dựa trên số đo spike D1/D1b.
+11. **Ảnh nhỏ qua `pa://`, ảnh lớn (texture f16) qua kênh khung ảnh riêng:** SharedBuffer trên Windows, HTTP loopback dự phòng (ADR-09, sửa theo spike D2).
 
 ## Open items (TBD)
 

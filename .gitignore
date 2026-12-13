@@ -58,3 +58,6 @@ desktop.ini
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# Tauri generated schemas (spikes)
+spikes/*/src-tauri/gen/

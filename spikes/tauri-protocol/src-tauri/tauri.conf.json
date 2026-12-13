@@ -1,0 +1,24 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "pa-spike-d2",
+  "version": "0.0.0",
+  "identifier": "dev.photoauto.spike.d2",
+  "build": {
+    "frontendDist": "../dist",
+    "devUrl": "http://localhost:5173",
+    "beforeDevCommand": "pnpm dev",
+    "beforeBuildCommand": "pnpm build"
+  },
+  "app": {
+    "windows": [
+      { "label": "main", "title": "Spike D2 — pa:// protocol", "width": 1400, "height": 900 }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data: http://pa.localhost pa:; connect-src 'self' ipc: http://ipc.localhost http://pa.localhost pa: http://127.0.0.1:*; style-src 'self' 'unsafe-inline'"
+    }
+  },
+  "bundle": {
+    "active": false,
+    "icon": ["icons/icon.ico", "icons/icon.png"]
+  }
+}
