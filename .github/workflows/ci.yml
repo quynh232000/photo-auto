@@ -1,4 +1,4 @@
-# CI cho monorepo: kiểm tra TS (Biome, types, vòng phụ thuộc), Rust (fmt, clippy, test),
+# CI cho monorepo: kiểm tra TS (Biome gồm cả vòng import, types), Rust (fmt, clippy, test),
 # thương hiệu (ADR-11) và commit message. Phiên bản Node/pnpm lấy từ .mise.toml.
 # Build app desktop trên Windows + macOS được thêm khi apps/desktop tồn tại (Phase 1).
 name: ci
@@ -17,7 +17,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec biome ci .
       - run: pnpm check:types
-      - run: pnpm check:cycles
       - run: pnpm check:brand
 
   rust:
