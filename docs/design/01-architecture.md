@@ -63,7 +63,7 @@ Moc Studio là một **ứng dụng desktop local-first**. Mọi việc nặng (
 
 ### AI worker — `crates/pa-ai-worker` (tiến trình con)
 - **Trách nhiệm:** nạp model ONNX, chạy inference theo lô (phát hiện mặt, landmark, embedding, pose, matting, segmentation da, LaMa). Trả kết quả có cấu trúc (vector, bbox, landmark) hoặc mask (ghi vào file cache, chỉ trả đường dẫn).
-- **Tech:** Rust + `ort` (ONNX Runtime). Chọn EP lúc khởi động: DirectML → CUDA (nếu có) → CPU trên Windows; CoreML → CPU trên macOS.
+- **Tech:** Rust + `ort` (ONNX Runtime). Chọn EP lúc khởi động: GPU rời (CUDA nếu có, rồi DirectML) → CPU trên Windows; CoreML → CPU trên macOS. GPU tích hợp không dùng mặc định cho AI (D4, xem ADR-02).
 - **Talks to:** Rust core qua stdin/stdout (khung độ dài + MessagePack). Dữ liệu ảnh truyền qua file tạm hoặc shared memory, không đi qua pipe.
 - **Exposes:** giao thức RPC nội bộ: `load_model`, `infer_batch`, `unload`, `health`.
 - **Vì sao tách tiến trình:** lỗi driver GPU hoặc tràn VRAM chỉ làm sập worker, không sập app. Core tự khởi động lại worker và thử lại job với EP=CPU. VRAM cũng được giải phóng sạch khi worker thoát.
@@ -184,6 +184,12 @@ Moc Studio là một **ứng dụng desktop local-first**. Mọi việc nặng (
 - **Why:** gói Python (onnxruntime + opencv + mediapipe + numpy) qua PyInstaller/Nuitka thường thêm vài trăm MB, khởi động chậm, hay bị antivirus báo nhầm, và phải đóng gói riêng cho từng OS/kiến trúc. Mọi model trong danh sách đều export ONNX được. Tiền/hậu xử lý (resize, normalize, NMS, warp) viết bằng Rust không khó. Tách tiến trình vẫn giữ được ưu điểm cách ly lỗi của sidecar.
 - **Alternatives considered:** Python sidecar (prototype nhanh hơn, nhưng phân phối khó). Inference ngay trong tiến trình chính (crash GPU sẽ kéo sập app). MediaPipe bản C++ (build phức tạp).
 - **Hệ quả:** prototype thuật toán vẫn làm trong Jupyter. Khi chốt thì port sang Rust, kiểm bằng golden output (sai lệch tensor < 1e-3).
+- **Bổ sung sau spike D4 (2026-12-13, i5-10300H + GTX 1650 Ti + Intel UHD):**
+  - **Cách ly tiến trình là bắt buộc, không chỉ là "nên có".** DirectML trên Intel UHD abort cả tiến trình bằng lỗi native trong driver (`LLVM ERROR: SPIRV internal error`, 3/3 lần). Rust không bắt được lỗi này; chỉ tiến trình con chết, tiến trình cha vẫn sống.
+  - Có hai loại lỗi EP. *Lỗi mềm* (thiếu thiết bị, thiếu EP): ORT trả lỗi khi mở session, mở lại trên CPU ngay trong worker. *Lỗi cứng* (driver sập): supervisor khởi động lại worker với EP kế tiếp và xếp lại job dở.
+  - **Chọn EP:** liệt kê adapter DXGI, ưu tiên GPU rời (DXGI #0 trên laptop Optimus là Intel), bỏ qua Microsoft Basic Render Driver. GPU tích hợp không dùng mặc định cho AI. Lần đầu chạy, probe EP trong tiến trình con với 1 ảnh mẫu so golden; sập hoặc lệch thì đưa `adapter + driver version` vào danh sách chặn.
+  - **Số đo:** DirectML GTX 1650 Ti khớp CPU (max |Δ| 2e-5). Pipeline YuNet + CLIP ViT-B/32: 25,5 ảnh/s (GPU rời), 14,4 ảnh/s (chỉ CPU), đạt ngân sách ≥ 10 ảnh/s ngay trên máy dev. Tiền xử lý (resize) là nút cổ chai, phải chạy song song và pipeline với suy luận. Với DirectML, CLIP batch 1 nhanh hơn batch 8. Session mở một lần và giữ lại (DirectML mất 0,3–1,3 s để mở).
+  - Chi tiết: [spikes/ort-ep](../../spikes/ort-ep/README.md).
 
 ### ADR-03 · Một đặc tả màu, hai bản cài đặt, kiểm thử tương đương
 - **Decision:** `pa-color` định nghĩa thứ tự và công thức từng phép (xem [05 §2](./05-pipeline-spec.md#2-pipeline-màu-color-pipeline)). Preview dùng GLSL (WebGL2, float texture). Xuất file dùng Rust CPU (SIMD + rayon), giai đoạn sau có thể chuyển sang wgpu compute. CI chạy bộ golden image: ΔE2000 trung bình ≤ 0,5 và P99 ≤ 1,5 giữa preview (đọc lại bằng headless WebGL) và bản xuất.
@@ -289,5 +295,5 @@ Moc Studio là một **ứng dụng desktop local-first**. Mọi việc nặng (
 - Xuất file bằng wgpu compute ngay từ đầu hay để sau? (đề xuất: CPU trước, đo hiệu năng rồi mới quyết)
 - Shared memory hay file tạm cho dữ liệu worker? (đề xuất: file tạm trên SSD trước, đơn giản)
 - DirectML đang ở chế độ bảo trì; cần đánh giá Windows ML / OpenVINO EP cho GPU Intel, AMD.
-- Có hỗ trợ GPU tích hợp cũ (Intel UHD) không, hay chỉ chạy AI bằng CPU trên các máy đó?
+- Có hỗ trợ GPU tích hợp cũ (Intel UHD) không, hay chỉ chạy AI bằng CPU trên các máy đó? *(D4: DirectML trên Intel UHD sập driver → mặc định dùng CPU cho AI trên GPU tích hợp; chờ đánh giá Windows ML / OpenVINO.)*
 - Định dạng token license: JWT hay PASETO v4.public.

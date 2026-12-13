@@ -115,6 +115,7 @@ Chi tiết và lý do ở [01-architecture.md § Key technical decisions](./01-a
 10. **LibRaw chỉ `unpack` (build OpenMP); ảnh làm việc và demosaic tự viết bằng Rust** (ADR-12), dựa trên số đo spike D1/D1b.
 11. **Ảnh nhỏ qua `pa://`, ảnh lớn (texture f16) qua kênh khung ảnh riêng:** SharedBuffer trên Windows, HTTP loopback dự phòng (ADR-09, sửa theo spike D2).
 12. **Bước 7–10 của pipeline màu (curve, HSL, vibrance, LUT) nướng thành một LUT 3D 65³, dùng chung cho preview và export** (ADR-03, theo spike D3). Màu GLSL và Rust khớp ΔE TB 0,001; GPU tích hợp kéo thanh trượt đạt 60 fps.
+13. **AI chạy trong `pa-ai-worker` tách tiến trình, có supervisor; ưu tiên GPU rời, GPU tích hợp mặc định dùng CPU** (ADR-02, theo spike D4). DirectML trên Intel UHD làm sập cả tiến trình; GPU rời khớp CPU (Δ 2e-5) và đạt 25 ảnh/s cho phân tích culling.
 
 ## Open items (TBD)
 
