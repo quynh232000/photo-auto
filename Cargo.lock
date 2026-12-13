@@ -2336,6 +2336,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "pa-color"
+version = "0.1.0"
+dependencies = [
+ "rayon",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "pa-desktop"
 version = "0.1.0"
 dependencies = [

@@ -1,0 +1,199 @@
+/**
+ * @module gl-pipeline/types
+ * Kiểu dữ liệu `EditRecipe` và LUT 3D khớp 1-1 với schema JSON của `crates/pa-color`.
+ */
+
+/** Lớp chuẩn hoá tự động theo cụm cảnh (Phase 4). */
+export interface NormalizeAdjust {
+  /** Bù phơi sáng chuẩn hoá (EV). */
+  ev: number;
+  /** Nhiệt độ màu chuẩn hoá (Kelvin). */
+  temp: number;
+  /** Sắc độ chuẩn hoá (-150..150). */
+  tint: number;
+  /** Định danh cụm cảnh. */
+  scene_cluster_id: string | null;
+  /** Độ mạnh áp dụng (0..1). */
+  strength: number;
+  /** Định danh model/thuật toán sinh chuẩn hoá. */
+  model_ref: string | null;
+}
+
+/** Nhóm thanh trượt cơ bản. */
+export interface BasicAdjust {
+  /** Phơi sáng tương đối (EV). */
+  exposure: number;
+  /** Độ lệch nhiệt độ màu (Kelvin). */
+  temp_offset: number;
+  /** Độ lệch sắc độ. */
+  tint_offset: number;
+  /** Tương phản (-100..100). */
+  contrast: number;
+  /** Vùng sáng (-100..100). */
+  highlights: number;
+  /** Vùng tối (-100..100). */
+  shadows: number;
+  /** Điểm trắng (-100..100). */
+  whites: number;
+  /** Điểm đen (-100..100). */
+  blacks: number;
+  /** Độ rực bảo vệ tông da (-100..100). */
+  vibrance: number;
+  /** Độ bão hoà toàn cục (-100..100). */
+  saturation: number;
+}
+
+/** 4 vùng tham số của Tone Curve (-100..100). */
+export interface ParametricCurve {
+  /** Highlights. */
+  h: number;
+  /** Lights. */
+  l: number;
+  /** Darks. */
+  d: number;
+  /** Shadows. */
+  s: number;
+}
+
+/** Đường cong tông màu (bước 7). */
+export interface ToneCurve {
+  /** 4 thanh trượt tham số. */
+  parametric: ParametricCurve;
+  /** Danh sách điểm `[x, y]` trong `[0, 1]`. */
+  points_rgb: Array<[number, number]>;
+}
+
+/** Chỉnh H/S/L cho một dải màu (-100..100). */
+export interface HslBand {
+  /** Dịch sắc độ. */
+  h: number;
+  /** Độ bão hoà. */
+  s: number;
+  /** Độ sáng. */
+  l: number;
+}
+
+/** 8 dải màu HSL trong OkLCh (bước 8). */
+export interface HslAdjust {
+  /** Đỏ (20°). */
+  red: HslBand;
+  /** Cam (50°). */
+  orange: HslBand;
+  /** Vàng (95°). */
+  yellow: HslBand;
+  /** Lục (140°). */
+  green: HslBand;
+  /** Lam ngọc (195°). */
+  aqua: HslBand;
+  /** Lam (250°). */
+  blue: HslBand;
+  /** Tím (290°). */
+  purple: HslBand;
+  /** Hồng (330°). */
+  magenta: HslBand;
+}
+
+/** Tham chiếu LUT sáng tạo (`.cube`, bước 10). */
+export interface LutRef {
+  /** Băm hoặc định danh LUT. */
+  hash: string;
+  /** Tên hiển thị. */
+  name: string;
+  /** Độ mạnh pha trộn (0..1). */
+  strength: number;
+  /** Không gian đầu vào (mặc định `rec709_g24`). */
+  input_space: string;
+}
+
+/** Vùng cắt và góc xoay chuẩn hoá (0..1). */
+export interface CropRect {
+  /** Góc trái. */
+  x: number;
+  /** Góc trên. */
+  y: number;
+  /** Chiều rộng. */
+  w: number;
+  /** Chiều cao. */
+  h: number;
+  /** Góc xoay (độ). */
+  angle: number;
+}
+
+/** Toàn bộ công thức chỉnh sửa không phá huỷ (05-pipeline-spec §3). */
+export interface EditRecipe {
+  /** Phiên bản schema (hiện tại = 1). */
+  schema_version: number;
+  /** Phiên bản engine màu. */
+  engine_version: string;
+  /** Profile máy ảnh (`"auto"` hoặc định danh riêng). */
+  camera_profile: string;
+  /** Lớp chuẩn hoá cảnh. */
+  normalize: NormalizeAdjust;
+  /** Thanh trượt cơ bản. */
+  basic: BasicAdjust;
+  /** Đường cong tông màu. */
+  tone_curve: ToneCurve;
+  /** Chỉnh HSL 8 dải. */
+  hsl: HslAdjust;
+  /** LUT sáng tạo nếu có. */
+  lut_ref: LutRef | null;
+  /** Vùng cắt/xoay nếu có. */
+  crop: CropRect | null;
+}
+
+/** Dữ liệu LUT 3D phẳng sẵn sàng nạp lên GPU (`size³ * 3` số float RGB, R nhanh nhất). */
+export interface Lut3DData {
+  /** Kích thước mỗi cạnh (2..65). */
+  size: number;
+  /** Mảng float dài `size * size * size * 3`. */
+  data: Float32Array;
+}
+
+/** Tạo một `EditRecipe` mặc định (không chỉnh gì). */
+export function defaultRecipe(): EditRecipe {
+  const zeroBand = (): HslBand => ({ h: 0, s: 0, l: 0 });
+  return {
+    schema_version: 1,
+    engine_version: "1.0.0",
+    camera_profile: "auto",
+    normalize: {
+      ev: 0,
+      temp: 6500,
+      tint: 0,
+      scene_cluster_id: null,
+      strength: 1,
+      model_ref: null,
+    },
+    basic: {
+      exposure: 0,
+      temp_offset: 0,
+      tint_offset: 0,
+      contrast: 0,
+      highlights: 0,
+      shadows: 0,
+      whites: 0,
+      blacks: 0,
+      vibrance: 0,
+      saturation: 0,
+    },
+    tone_curve: {
+      parametric: { h: 0, l: 0, d: 0, s: 0 },
+      points_rgb: [
+        [0, 0],
+        [1, 1],
+      ],
+    },
+    hsl: {
+      red: zeroBand(),
+      orange: zeroBand(),
+      yellow: zeroBand(),
+      green: zeroBand(),
+      aqua: zeroBand(),
+      blue: zeroBand(),
+      purple: zeroBand(),
+      magenta: zeroBand(),
+    },
+    lut_ref: null,
+    crop: null,
+  };
+}

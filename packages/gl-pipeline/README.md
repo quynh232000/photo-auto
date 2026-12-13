@@ -1,0 +1,19 @@
+# packages/gl-pipeline
+
+`@photo-auto/gl-pipeline`: bản cài đặt WebGL2 / GLSL 300 es của pipeline màu, khớp 1-1 với crate `pa-color` (ADR-03, ADR-05, [05-pipeline-spec.md](../../docs/design/05-pipeline-spec.md)).
+
+## Cấu trúc
+
+| Đường dẫn | Vai trò |
+| --- | --- |
+| `src/index.ts` | Public API duy nhất của package |
+| `src/types.ts` | Kiểu `EditRecipe`, `HslBand`, `ToneCurve`, `Lut3DData` khớp JSON `pa-color` |
+| `src/math.ts` | Ma trận WB Bradford + Exposure (Kim 2002) và lấy mẫu Tone Curve 1024 điểm (Fritsch–Carlson) |
+| `src/shaders.ts` | Vertex shader toàn màn hình, fragment shader nướng LUT 65³ (bước 7–10) và fragment shader hiển thị (bước 2–6 + nội suy tứ diện + sRGB) |
+| `src/gl-pipeline.ts` | Lớp `GlColorPipeline`: quản lý ngữ cảnh WebGL2, nạp ảnh làm việc `RGBA16F`, nướng LUT 65³ vào atlas `RGBA32F` và vẽ lên canvas |
+
+## Kiểm tra
+
+```powershell
+mise exec -- pnpm check:types
+```

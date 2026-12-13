@@ -1,0 +1,273 @@
+/**
+ * @module gl-pipeline/shaders
+ * Nguồn shader GLSL 300 es (WebGL2) khớp 1-1 với `crates/pa-color` (ADR-03):
+ * - `FULLSCREEN_VERT`: tam giác phủ kín khung nhìn, không cần vertex buffer.
+ * - `BAKE_LUT_FRAG`: nướng các bước 7–10 (Tone Curve, HSL OkLCh 8 dải, Vibrance/Sat,
+ *   Creative 3D LUT) vào atlas 2D kích thước `(65*65) × 65` (RGBA32F).
+ * - `DISPLAY_FRAG`: chạy bước 2–6 trên texture `RGBA16F` Rec.2020 tuyến tính, tra LUT nướng
+ *   65³ bằng nội suy tứ diện tự viết (`texelFetch`), và xuất sRGB OETF (bước 12).
+ */
+
+/** Vertex shader toàn màn hình cho WebGL2 (3 đỉnh không cần VBO). */
+export const FULLSCREEN_VERT = `#version 300 es
+precision highp float;
+out vec2 vUv;
+void main() {
+  vec2 pos = vec2((gl_VertexID == 1) ? 3.0 : -1.0, (gl_VertexID == 2) ? 3.0 : -1.0);
+  vUv = pos * 0.5 + 0.5;
+  gl_Position = vec4(pos, 0.0, 1.0);
+}
+`;
+
+/** Đoạn hàm nội suy tứ diện dùng chung cho cả Creative LUT và Baked 65³ LUT. */
+const TETRAHEDRAL_GLSL = `
+vec3 fetchAtlas(sampler2D atlas, int r, int g, int b, int sz) {
+  return texelFetch(atlas, ivec2(b * sz + r, g), 0).rgb;
+}
+
+vec3 sampleLutTetrahedral(sampler2D atlas, vec3 rgb, int sz) {
+  float n = float(sz - 1);
+  vec3 scaled = clamp(rgb, 0.0, 1.0) * n;
+  ivec3 i0 = min(ivec3(floor(scaled)), ivec3(sz - 1));
+  ivec3 i1 = min(i0 + 1, ivec3(sz - 1));
+  vec3 f = scaled - vec3(i0);
+
+  vec3 c000 = fetchAtlas(atlas, i0.r, i0.g, i0.b, sz);
+  vec3 c111 = fetchAtlas(atlas, i1.r, i1.g, i1.b, sz);
+
+  vec3 c1;
+  vec3 c2;
+  float w0;
+  float w1;
+  float w2;
+  float w3;
+
+  if (f.r >= f.g) {
+    if (f.g >= f.b) {
+      c1 = fetchAtlas(atlas, i1.r, i0.g, i0.b, sz);
+      c2 = fetchAtlas(atlas, i1.r, i1.g, i0.b, sz);
+      w0 = 1.0 - f.r; w1 = f.r - f.g; w2 = f.g - f.b; w3 = f.b;
+    } else if (f.r >= f.b) {
+      c1 = fetchAtlas(atlas, i1.r, i0.g, i0.b, sz);
+      c2 = fetchAtlas(atlas, i1.r, i0.g, i1.b, sz);
+      w0 = 1.0 - f.r; w1 = f.r - f.b; w2 = f.b - f.g; w3 = f.g;
+    } else {
+      c1 = fetchAtlas(atlas, i0.r, i0.g, i1.b, sz);
+      c2 = fetchAtlas(atlas, i1.r, i0.g, i1.b, sz);
+      w0 = 1.0 - f.b; w1 = f.b - f.r; w2 = f.r - f.g; w3 = f.g;
+    }
+  } else if (f.b > f.g) {
+    c1 = fetchAtlas(atlas, i0.r, i0.g, i1.b, sz);
+    c2 = fetchAtlas(atlas, i0.r, i1.g, i1.b, sz);
+    w0 = 1.0 - f.b; w1 = f.b - f.g; w2 = f.g - f.r; w3 = f.r;
+  } else if (f.b > f.r) {
+    c1 = fetchAtlas(atlas, i0.r, i1.g, i0.b, sz);
+    c2 = fetchAtlas(atlas, i0.r, i1.g, i1.b, sz);
+    w0 = 1.0 - f.g; w1 = f.g - f.b; w2 = f.b - f.r; w3 = f.r;
+  } else {
+    c1 = fetchAtlas(atlas, i0.r, i1.g, i0.b, sz);
+    c2 = fetchAtlas(atlas, i1.r, i1.g, i0.b, sz);
+    w0 = 1.0 - f.g; w1 = f.g - f.r; w2 = f.r - f.b; w3 = f.b;
+  }
+  return w0 * c000 + w1 * c1 + w2 * c2 + w3 * c111;
+}
+`;
+
+/** Fragment shader nướng các bước 7–10 vào atlas 2D `(65*65) × 65` (RGBA32F). */
+export const BAKE_LUT_FRAG = `#version 300 es
+precision highp float;
+
+const float PI = 3.14159265358979323846;
+const int BAKED_SIZE = 65;
+const int CURVE_LEN = 1024;
+
+uniform sampler2D uCurveTex;
+uniform vec3 uHsl[8];
+uniform int uHslActive;
+uniform float uVibrance;
+uniform float uSaturation;
+uniform sampler2D uCreativeLut;
+uniform int uCreativeLutSize;
+uniform float uCreativeLutStrength;
+
+out vec4 fragColor;
+
+${TETRAHEDRAL_GLSL}
+
+float evalCurve(float x) {
+  float t = clamp(x, 0.0, 1.0) * float(CURVE_LEN - 1);
+  int i = min(int(floor(t)), CURVE_LEN - 2);
+  float frac = t - float(i);
+  float a = texelFetch(uCurveTex, ivec2(i, 0), 0).r;
+  float b = texelFetch(uCurveTex, ivec2(i + 1, 0), 0).r;
+  return mix(a, b, frac);
+}
+
+vec3 linearRec709ToOklab(vec3 c) {
+  float l = 0.41222147 * c.r + 0.53633254 * c.g + 0.05144599 * c.b;
+  float m = 0.21190350 * c.r + 0.68069955 * c.g + 0.10739696 * c.b;
+  float s = 0.08830246 * c.r + 0.28171884 * c.g + 0.62997870 * c.b;
+  float l_ = pow(max(l, 0.0), 1.0 / 3.0);
+  float m_ = pow(max(m, 0.0), 1.0 / 3.0);
+  float s_ = pow(max(s, 0.0), 1.0 / 3.0);
+  return vec3(
+    0.21045426 * l_ + 0.79361779 * m_ - 0.00407205 * s_,
+    1.97799850 * l_ - 2.42859220 * m_ + 0.45059371 * s_,
+    0.02590404 * l_ + 0.78277177 * m_ - 0.80867577 * s_
+  );
+}
+
+vec3 oklabToLinearRec709(vec3 lab) {
+  float l_ = lab.x + 0.39633778 * lab.y + 0.21580376 * lab.z;
+  float m_ = lab.x - 0.10556135 * lab.y - 0.06385417 * lab.z;
+  float s_ = lab.x - 0.08948418 * lab.y - 1.29148555 * lab.z;
+  float l = l_ * l_ * l_;
+  float m = m_ * m_ * m_;
+  float s = s_ * s_ * s_;
+  return vec3(
+     4.07674166 * l - 3.30771159 * m + 0.23096993 * s,
+    -1.26843800 * l + 2.60975740 * m - 0.34131940 * s,
+    -0.00419609 * l - 0.70341861 * m + 1.70761470 * s
+  );
+}
+
+float angleDiffDeg(float a, float b) {
+  float d = mod(a - b + 540.0, 360.0) - 180.0;
+  return d;
+}
+
+void main() {
+  ivec2 px = ivec2(gl_FragCoord.xy);
+  int bIdx = px.x / BAKED_SIZE;
+  int rIdx = px.x - bIdx * BAKED_SIZE;
+  int gIdx = px.y;
+  float denom = float(BAKED_SIZE - 1);
+  vec3 c = vec3(float(rIdx), float(gIdx), float(bIdx)) / denom;
+
+  // Bước 7: Tone Curve trên Rec.709 gamma 2.4.
+  c = vec3(evalCurve(c.r), evalCurve(c.g), evalCurve(c.b));
+
+  // Bước 8 & 9: HSL 8 dải + Vibrance/Saturation trong OkLCh.
+  if (uHslActive != 0 || uVibrance != 0.0 || uSaturation != 0.0) {
+    vec3 lin = pow(clamp(c, 0.0, 1.0), vec3(2.4));
+    vec3 lab = linearRec709ToOklab(lin);
+    float L = lab.x;
+    float C = length(lab.yz);
+    float hRad = atan(lab.z, lab.y);
+    float hDeg = degrees(hRad);
+    if (hDeg < 0.0) hDeg += 360.0;
+
+    if (uHslActive != 0 && C > 1e-5) {
+      float centers[8] = float[8](20.0, 50.0, 95.0, 140.0, 195.0, 250.0, 290.0, 330.0);
+      float dh = 0.0;
+      float ds = 0.0;
+      float dl = 0.0;
+      for (int i = 0; i < 8; i++) {
+        float center = centers[i];
+        float prev = centers[(i + 7) % 8];
+        float next = centers[(i + 1) % 8];
+        float d = angleDiffDeg(hDeg, center);
+        float span = max(1.0, abs(d >= 0.0 ? angleDiffDeg(next, center) : angleDiffDeg(center, prev)));
+        float t = abs(d) / span;
+        if (t < 1.0) {
+          float w = 0.5 * (1.0 + cos(PI * t));
+          dh += w * uHsl[i].x;
+          ds += w * uHsl[i].y;
+          dl += w * uHsl[i].z;
+        }
+      }
+      float chromaMask = min(C / 0.04, 1.0);
+      hDeg = mod(hDeg + dh * 0.30 + 360.0, 360.0);
+      hRad = radians(hDeg);
+      C = max(0.0, C * (1.0 + ds / 100.0));
+      L = clamp(L + (dl / 100.0) * 0.25 * chromaMask, 0.0, 1.0);
+    }
+
+    if (uVibrance != 0.0 || uSaturation != 0.0) {
+      float skinD = abs(angleDiffDeg(hDeg, 55.0));
+      float skinW = (skinD < 25.0) ? (0.5 * (1.0 + cos(PI * skinD / 25.0))) : 0.0;
+      float skinProtect = 1.0 - 0.5 * skinW;
+      float lowSatBoost = max(0.0, 1.0 - min(C / 0.25, 1.0));
+      float vibMul = 1.0 + (uVibrance / 100.0) * lowSatBoost * skinProtect;
+      float satMul = 1.0 + (uSaturation / 100.0);
+      C = max(0.0, C * vibMul * satMul);
+    }
+
+    vec3 outLin = clamp(oklabToLinearRec709(vec3(L, C * cos(hRad), C * sin(hRad))), 0.0, 1.0);
+    c = pow(outLin, vec3(1.0 / 2.4));
+  }
+
+  // Bước 10: Creative 3D LUT (nội suy tứ diện).
+  if (uCreativeLutSize >= 2 && uCreativeLutStrength > 0.0) {
+    vec3 mapped = sampleLutTetrahedral(uCreativeLut, c, uCreativeLutSize);
+    c = mix(c, mapped, clamp(uCreativeLutStrength, 0.0, 1.0));
+  }
+
+  fragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+}
+`;
+
+/** Fragment shader hiển thị chính (bước 2–6 + tra LUT 65³ tứ diện + bước 12 sRGB). */
+export const DISPLAY_FRAG = `#version 300 es
+precision highp float;
+
+const int BAKED_SIZE = 65;
+const float REINHARD_WHITE_SQ = 256.0;
+
+// Ma trận Rec.2020 tuyến tính → Rec.709 / sRGB tuyến tính (column-major).
+const mat3 REC2020_TO_SRGB = mat3(
+   1.6604910, -0.1245505, -0.0181508,
+  -0.5876411,  1.1328999, -0.1005789,
+  -0.0728499, -0.0083494,  1.1187297
+);
+
+in vec2 vUv;
+
+uniform sampler2D uImageTex;
+uniform sampler2D uBakedLut;
+uniform mat3 uWbExpMat;
+uniform float uContrastK;
+
+out vec4 fragColor;
+
+${TETRAHEDRAL_GLSL}
+
+float linearToSrgb(float v) {
+  float x = clamp(v, 0.0, 1.0);
+  return (x <= 0.0031308) ? (x * 12.92) : (1.055 * pow(x, 1.0 / 2.4) - 0.055);
+}
+
+void main() {
+  // Lật trục Y để khớp thứ tự hàng ảnh từ trên xuống dưới.
+  vec2 uv = vec2(vUv.x, 1.0 - vUv.y);
+  vec3 c = texture(uImageTex, uv).rgb;
+
+  // Bước 2 + 3: WB + Exposure trên Rec.2020 tuyến tính.
+  c = uWbExpMat * c;
+
+  // Bước 5: Contrast log2 quanh mức xám trung tính 0.18.
+  c = max(c, vec3(0.0));
+  if (abs(uContrastK - 1.0) > 1e-6) {
+    c = vec3(
+      (c.r > 0.0) ? (0.18 * exp2(uContrastK * log2(c.r / 0.18))) : 0.0,
+      (c.g > 0.0) ? (0.18 * exp2(uContrastK * log2(c.g / 0.18))) : 0.0,
+      (c.b > 0.0) ? (0.18 * exp2(uContrastK * log2(c.b / 0.18))) : 0.0
+    );
+  }
+
+  // Bước 6: Reinhard mở rộng từng kênh (chạm 1.0 tại x = 16).
+  c = max(c, vec3(0.0));
+  c = (c * (1.0 + c / REINHARD_WHITE_SQ)) / (1.0 + c);
+
+  // Chuyển Rec.2020 → Rec.709 tuyến tính, cắt [0, 1], mã hoá gamma 1/2.4.
+  vec3 rec709 = clamp(REC2020_TO_SRGB * c, 0.0, 1.0);
+  vec3 displayG24 = pow(rec709, vec3(1.0 / 2.4));
+
+  // Bước 7–10: tra LUT nướng 65³ bằng nội suy tứ diện.
+  vec3 graded = sampleLutTetrahedral(uBakedLut, displayG24, BAKED_SIZE);
+
+  // Bước 12: gamma 2.4 → sRGB OETF từng đoạn.
+  vec3 outLin = pow(clamp(graded, 0.0, 1.0), vec3(2.4));
+  fragColor = vec4(linearToSrgb(outLin.r), linearToSrgb(outLin.g), linearToSrgb(outLin.b), 1.0);
+}
+`;

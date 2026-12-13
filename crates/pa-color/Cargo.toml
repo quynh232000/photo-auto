@@ -1,0 +1,17 @@
+# Đặc tả + bản CPU của pipeline màu (ADR-03, ADR-05, 05-pipeline-spec).
+[package]
+name = "pa-color"
+version = "0.1.0"
+description = "Color pipeline specification and CPU implementation for photo-auto"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+rayon = "1.11"
+serde = { version = "1.0.230", features = ["derive"] }
+thiserror = "2.0.21"
+
+[lints]
+workspace = true
