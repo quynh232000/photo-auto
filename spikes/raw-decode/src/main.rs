@@ -8,6 +8,8 @@
 //!   3. half-size demosaic on N evenly spaced files
 //!   4. full-size demosaic on N evenly spaced files
 
+mod d1b;
+mod demosaic;
 mod ffi;
 mod raw;
 
@@ -37,6 +39,10 @@ struct Args {
     out: PathBuf,
     /// If > 0: only run a full-size demosaic comparison on this many files, then exit.
     demosaic_bench: usize,
+    /// Run spike D1b (own demosaic) instead of the D1 passes.
+    d1b: bool,
+    /// Earlier raw-decode CSV used as LibRaw full-size baseline in D1b.
+    baseline: Option<PathBuf>,
 }
 
 /// Full-size unpack vs process split for several LibRaw demosaic algorithms.
@@ -81,6 +87,8 @@ fn parse_args() -> Result<Args, String> {
         label: "run".into(),
         out: PathBuf::from("results"),
         demosaic_bench: 0,
+        d1b: false,
+        baseline: None,
     };
     let mut input = None;
     while let Some(x) = it.next() {
@@ -89,6 +97,8 @@ fn parse_args() -> Result<Args, String> {
             "--half" => a.half = val("--half")?.parse().map_err(|e| format!("--half: {e}"))?,
             "--full" => a.full = val("--full")?.parse().map_err(|e| format!("--full: {e}"))?,
             "--label" => a.label = val("--label")?,
+            "--d1b" => a.d1b = true,
+            "--baseline" => a.baseline = Some(PathBuf::from(val("--baseline")?)),
             "--demosaic-bench" => a.demosaic_bench = val("--demosaic-bench")?.parse().map_err(|e| format!("--demosaic-bench: {e}"))?,
             "--out" => a.out = PathBuf::from(val("--out")?),
             "-h" | "--help" => return Err(String::new()),
@@ -291,6 +301,10 @@ fn main() {
     if files.is_empty() {
         eprintln!("no RAW files under {}", args.input.display());
         std::process::exit(1);
+    }
+    if args.d1b {
+        d1b::run(&files, &args.input, &args.out, &args.label, args.baseline.as_deref());
+        return;
     }
     if args.demosaic_bench > 0 {
         demosaic_bench(&files, args.demosaic_bench, &args.out, &args.label);

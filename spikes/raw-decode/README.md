@@ -70,10 +70,41 @@ Chi tiết: [raw-decode đa hãng](./results/raw-decode-2026-12-13-multibrand-wi
 | `dcraw_process` đơn luồng, chậm | LibRaw chỉ `unpack`. Demosaic tự viết trong Rust, chia ô chạy song song trong một ảnh (SIMD; GPU sau). Ảnh làm việc half-size dùng gộp 2×2 (Bayer) hoặc siêu điểm 3×3 (X-Trans) thay cho demosaic, nhanh và đủ cho preview. |
 | `unpack` chậm ở RAF/NEF nén | Build LibRaw với OpenMP (một số bộ giải nén, ví dụ Fujifilm compressed, chạy song song theo dải) và đo lại. |
 
+## Spike D1b: demosaic tự viết + LibRaw OpenMP (2026-12-13)
+
+Chạy: `raw-decode.exe <dir> --d1b --baseline results\raw-decode-…-multibrand-….csv --label <nhãn>`. Đặt biến `D1B_DUMP=<thư mục>` để xuất PNG kiểm tra bằng mắt.
+Code: [src/demosaic.rs](./src/demosaic.rs) (gộp 2×2 Bayer, siêu điểm 3×3 X-Trans, Malvar–He–Cutler), [src/d1b.rs](./src/d1b.rs).
+Kết quả: [trước OpenMP](./results/d1b-2026-12-13-libraw-noomp.md) · [sau OpenMP](./results/d1b-2026-12-13-libraw-omp.md).
+
+**Cách làm:** LibRaw chỉ `unpack`. Rust tạo mặt phẳng CFA f32 (trừ black level, chuẩn hoá), rồi:
+- ảnh làm việc: Bayer gộp 2×2 (½ cạnh), X-Trans siêu điểm 3×3 (⅓ cạnh), song song theo hàng;
+- full-size Bayer: Malvar–He–Cutler, song song theo hàng;
+- full-size X-Trans: tạm dùng LibRaw Markesteijn 1-pass (`user_qual = 2`).
+
+Đã kiểm bằng mắt (Canon R6, Fujifilm X-T4 có ColorChecker, Nikon Z6 II crop 100%): màu đúng loại, không lệch mẫu CFA, không thấy vân răng cưa.
+
+| Thao tác | Ngân sách | LibRaw nguyên bản | Tự viết, LibRaw không OpenMP | **Tự viết, LibRaw OpenMP** |
+|---|---|---|---|---|
+| Mở Develop cache nguội, P95 | < 1,2 s | 2,2 s | 1,95 s | **1,13 s ✅** (tối đa 1,34 s: Nikon Z7 II) |
+| Xuất @45 MP, 1 ảnh/lần | ≥ 1 ảnh/s | ~0,24 ảnh/s | 0,61 ảnh/s | 0,71 ảnh/s |
+| Xuất @45 MP, **3 ảnh cùng lúc** | ≥ 1 ảnh/s | — | — | **1,04 ảnh/s ✅** (chỉ phần giải mã) |
+| Fujifilm X-T5 full-size | — | 28,4 s (3-pass) | — | 5,4 s (1-pass) |
+
+**Unpack trước → sau OpenMP:** Fujifilm X-T5 3126 → 853 ms, X-T4 1895 → 672 ms, Canon CR3 (R5/R6) nhanh 2,7–3,3×, Sony nhanh ~1,3×. **NEF (Nikon) và CR2 không đổi** (~1–1,2 s @45 MP): bộ giải nén của hai định dạng này vẫn chạy 1 luồng.
+
+**Kết luận D1b:**
+1. **Chốt hướng:** LibRaw (build OpenMP) chỉ `unpack`; mặt phẳng CFA, ảnh làm việc và demosaic full-size do Rust làm. Nhanh gấp 2,6–6× LibRaw AHD.
+2. **Ảnh làm việc bằng gộp điểm** (2×2 / 3×3) đủ nhanh (25–85 ms sau unpack). Kích thước: ½ cạnh (Bayer), ⅓ cạnh (X-Trans, vd. X-T5 → 2584 px). Đủ cho canvas 2560 px, trừ máy Bayer dưới 20 MP.
+3. **Xuất file chạy 2–3 ảnh cùng lúc** để che thời gian unpack đơn luồng. Đạt ngân sách trên máy 4 nhân, chưa tính toán màu/resize/encode → còn rủi ro, đo lại ở Phase 2.
+4. **Còn lại:** NEF/CR2 unpack ~1–1,2 s @45 MP là mức sàn → dựa vào UX (hiện ảnh nhúng trước, cache nền). X-Trans full-size cần demosaic Markesteijn tự viết (song song) → việc của Phase 2. Chất lượng MHC so với AHD → spike D3.
+5. **Phân phối:** `raw_r.dll` bản OpenMP cần `VCOMP140.DLL` → bộ cài phải kèm VC++ runtime (Tauri/WiX làm được).
+6. **Decode JPEG thu nhỏ bằng `jpeg-decoder`** chỉ nhanh ~2× (vẫn giải mã entropy toàn ảnh). Đủ dùng khi kết hợp chọn ảnh nhúng nhỏ nhất; cân nhắc libjpeg-turbo ở Phase 1.
+
 ## Còn thiếu để D1 xong
 
 - [x] Thêm dòng máy khác (16 dòng máy CC0 từ raw.pixls.us).
 - [x] File trong thư mục có dấu tiếng Việt: đọc được.
 - [x] Đo hậu xử lý tối thiểu: còn ~680 ms → xác nhận cần tự làm demosaic.
-- [ ] *(D1b, nếu duyệt)* demosaic Rust song song + gộp 2×2 / 3×3 cho half-size; LibRaw build với OpenMP; decode JPEG thu nhỏ theo DCT.
+- [x] D1b: demosaic Rust song song + gộp 2×2 / 3×3; LibRaw OpenMP; decode JPEG thu nhỏ theo DCT.
+- [ ] *(Phase 2)* demosaic X-Trans Markesteijn tự viết; đo xuất đầy đủ (gồm màu, resize, encode).
 - [ ] Đo lại trên Mac M-series (D5).

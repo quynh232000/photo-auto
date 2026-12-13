@@ -20,7 +20,7 @@ RAW file (RO)
 |---|---|---|---|
 | Thumbnail | cạnh dài 320 px | WebP q80, sRGB | lưới |
 | Preview | cạnh dài ≤ 2048 px | Chọn ảnh nhúng **JPEG nhỏ nhất đủ kích thước** trong danh sách ảnh nhúng (LibRaw `thumbs_list`); nếu file chỉ có ảnh nhúng lớn (vd. Fujifilm 4416 px, Pentax 7360 px) thì decode thu nhỏ theo DCT (libjpeg-turbo 1/2–1/8). Phải lọc theo định dạng (Canon 5D IV có ảnh nhúng không phải JPEG). Loupe 100% lấy từ ảnh làm việc. Theo spike D1, đa số máy có ảnh nhúng 1616–1620 px hoặc full-size | culling, loupe nhanh |
-| Ảnh làm việc | half-size (vd. 45 MP → ~11 MP) | RGBA f16 tuyến tính Rec.2020, nén zstd | develop, normalize |
+| Ảnh làm việc | Bayer: gộp 2×2 → ½ cạnh (45 MP → ~11 MP); X-Trans: siêu điểm 3×3 → ⅓ cạnh (40 MP → ~4,5 MP) | RGBA f16 tuyến tính Rec.2020, nén zstd | develop, normalize (ADR-12) |
 | Full-size | gốc | f32 trong RAM, xử lý theo dải (strip) | export |
 
 ## 2. Pipeline màu (color pipeline)
@@ -29,7 +29,7 @@ Thứ tự **cố định**. Preview (GLSL) và export (Rust) đều phải theo
 
 | # | Bước | Không gian | Tham số recipe | Ghi chú |
 |---|---|---|---|---|
-| 0 | Demosaic + black/white level | camera RGB tuyến tính | `demosaic` (TBD) | LibRaw **chỉ** `unpack` + demosaic; không dùng phần hậu xử lý màu của `dcraw_process` (đơn luồng, ~800 ms/ảnh 24 MP theo spike D1). Đề xuất: PPG cho half-size và xuất thu nhỏ, AHD hoặc tốt hơn cho xuất full-res, chốt sau D3. Highlight recovery: blend |
+| 0 | Unpack + black/white level + demosaic | camera RGB tuyến tính | `demosaic` | LibRaw (OpenMP) **chỉ** `unpack`; phần còn lại tự viết (ADR-12). Ảnh làm việc: gộp 2×2 / 3×3. Full-size: Malvar–He–Cutler (Bayer), Markesteijn (X-Trans, Phase 2). Chất lượng chốt ở D3. Highlight recovery: blend |
 | 1 | Camera → XYZ → **Rec.2020 tuyến tính** | scene-linear | `camera_profile` | ma trận LibRaw hoặc profile riêng theo dòng máy |
 | 2 | **White balance** | scene-linear | `normalize.temp/tint` + `basic.temp_offset/tint_offset` | dùng Bradford CAT. Temp/Tint quy đổi qua quỹ tích Planck |
 | 3 | **Exposure** | scene-linear | `normalize.ev` + `basic.exposure` | nhân 2^EV |
@@ -196,7 +196,7 @@ Mỗi mục trong registry ghi: `name@version`, `sha256`, `input_spec` (kích th
 | `ui-priority` | luôn chen đầu | giải mã ảnh đang mở trong Develop |
 
 - Ưu tiên: thao tác tương tác > nhập > phân tích > xuất (người dùng đổi được thứ tự).
-- Giới hạn RAM: mỗi job render full-size ước lượng `W·H·16 byte`. Scheduler không chạy song song quá ngân sách RAM (mặc định 50% RAM trống).
+- Giới hạn RAM: mỗi job render full-size ước lượng `W·H·16 byte`. Scheduler không chạy song song quá ngân sách RAM (mặc định 50% RAM trống). Job xuất chạy **2–3 ảnh cùng lúc** (ADR-12): mỗi ảnh tự song song khi demosaic, nhiều ảnh cùng lúc để che phần `unpack` đơn luồng.
 - Khi người dùng đang kéo thanh trượt: tạm hạ ưu tiên job nền để giữ fps.
 
 ## 10. Kiểm thử chất lượng

@@ -48,6 +48,7 @@ P7 Body reshape                                                       ███�
   | Bước | Spike | Kiểm chứng | Tiêu chí đạt |
   |---|---|---|---|
   | D1 | `spikes/raw-decode` | LibRaw qua FFI Rust: embedded JPEG, half-size, full-size trên toàn bộ RAW mẫu | đọc được mọi dòng máy mẫu (hoặc lùi về embedded JPEG đúng cách); embedded preview ≤ 50 ms/ảnh; ghi bảng thời gian theo dòng máy<br>**Lần 1 (2026-12-13):** Sony A7 III ×368 đạt preview/nhập/half-size; full-size AHD không đạt ngân sách xuất → đề xuất ở 05 §2 bước 0. Còn thiếu các dòng máy khác.<br>**Lần 2 (16 dòng máy CC0):** đọc được mọi file, kể cả đường dẫn có dấu; nhập đạt khi chọn ảnh nhúng nhỏ nhất; half-size và full-size không đạt (Fujifilm X-Trans chậm nhất) → đề xuất spike D1b. |
+  | D1b | `spikes/raw-decode --d1b` | LibRaw chỉ unpack (OpenMP) + demosaic/gộp điểm tự viết bằng Rust | **Xong (2026-12-13):** mở Develop P95 1,13 s ✅; xuất 1,04 ảnh/s @45 MP với 3 ảnh cùng lúc ✅ (chỉ phần giải mã); NEF/CR2 unpack ~1–1,2 s là mức sàn → ADR-12 |
   | D2 | `spikes/tauri-protocol` | Tauri v2 + React, truyền ảnh RGBA f16 qua `pa://` lên texture WebGL2 | ảnh 2560 px tới canvas < 150 ms (cache nóng); đo băng thông MB/s |
   | D3 | `spikes/color-equivalence` | Shader GLSL (exposure, WB, tone curve, LUT 33³) và bản Rust CPU cùng phép, so ΔE2000 ở cùng độ phân giải | ΔE trung bình ≤ 0,5, P99 ≤ 1,5 (ADR-03); kéo thanh trượt ≥ 50 fps ở 2560 px trên cả GPU rời và GPU tích hợp |
   | D4 | `spikes/ort-ep` | YuNet (phát hiện mặt) + 1 model embedding qua `ort` trên DirectML (GPU rời và GPU tích hợp), CUDA, CPU | kết quả khớp CPU (sai lệch tensor < 1e-3); GPU lỗi thì tự hạ xuống CPU; ghi tốc độ ảnh/giây |
@@ -73,7 +74,7 @@ P7 Body reshape                                                       ███�
 
 ### Phase 2 — Render & Batch Export (3–4 tuần)
 - **Mục tiêu:** xuất file ra đúng màu như preview, nhanh và an toàn.
-- **Trong phạm vi:** `pa-render` (full-size CPU), libvips (resize Lanczos, sharpen đầu ra, ICC, mozjpeg/TIFF 16-bit, EXIF/XMP), ExportProfile, mẫu tên file, xử lý trùng tên, hàng đợi xuất (tạm dừng/huỷ/chạy tiếp), báo cáo lỗi.
+- **Trong phạm vi:** `pa-render` (full-size CPU, demosaic tự viết theo ADR-12, gồm Markesteijn cho X-Trans), libvips (resize Lanczos, sharpen đầu ra, ICC, mozjpeg/TIFF 16-bit, EXIF/XMP), ExportProfile, mẫu tên file, xử lý trùng tên, hàng đợi xuất (tạm dừng/huỷ/chạy tiếp), báo cáo lỗi.
 - **Ngoài phạm vi:** watermark (TBD), xuất lên dịch vụ ngoài.
 - **Sản phẩm bàn giao:** alpha 2. Người dùng làm được trọn job "nhập → áp preset → xuất".
 - **Tiêu chí xong:** 1.000 ảnh xuất không lỗi; ΔE file xuất so với preview trong ngưỡng; tốc độ ≥ 1 ảnh/giây (45 MP, 8 nhân).

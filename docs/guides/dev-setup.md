@@ -63,11 +63,12 @@ $p = [Environment]::GetEnvironmentVariable('Path', 'User')
 ```powershell
 git clone https://github.com/microsoft/vcpkg D:\dev\vcpkg
 D:\dev\vcpkg\bootstrap-vcpkg.bat -disableMetrics
-D:\dev\vcpkg\vcpkg install libraw:x64-windows
+D:\dev\vcpkg\vcpkg install "libraw[openmp]:x64-windows"
 [Environment]::SetEnvironmentVariable('VCPKG_ROOT', 'D:\dev\vcpkg', 'User')
 ```
 - LibRaw được link **động** (LGPL/CDDL, xem [04 §3](../design/04-analysis.md#3-rủi-ro-giấy-phép-license-model--thư-viện)).
 - Mất khoảng 5 phút (biên dịch LibRaw và zlib, libjpeg, lcms2, jasper).
+- Bản **OpenMP** (ADR-12) làm `unpack` Fujifilm/Canon CR3 nhanh 3–4×. `raw_r.dll` khi đó cần `VCOMP140.DLL` (có sẵn khi đã cài VS Build Tools; bộ cài app phải kèm VC++ runtime).
 - **Kiểm tra:** có `raw_r.dll` trong `D:\dev\vcpkg\installed\x64-windows\bin\` và `raw_r.lib` trong `...\lib\`. Dùng bản `raw_r` (an toàn đa luồng) để giải mã song song.
 - **Lưu ý Windows:** mở file bằng `libraw_open_wfile` (UTF-16). `libraw_open_file` (ANSI) lỗi với đường dẫn có dấu tiếng Việt.
 

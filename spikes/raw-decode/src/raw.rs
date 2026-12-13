@@ -194,6 +194,64 @@ impl Raw {
         }
     }
 
+    /// `libraw_unpack` only, then expose the visible CFA as a normalized f32 plane.
+    /// Returns (plane, unpack_ms, plane_ms). Errors for non-CFA data (sRAW, linear DNG…).
+    pub fn unpack_plane(&mut self) -> Result<(crate::demosaic::Plane, f64, f64), String> {
+        use crate::demosaic::{Cfa, make_plane};
+        use std::time::Instant;
+        unsafe {
+            let p = self.0;
+            let t = Instant::now();
+            let r = libraw_unpack(p);
+            if r != 0 {
+                return Err(format!("unpack: {}", err(r)));
+            }
+            let unpack_ms = t.elapsed().as_secs_f64() * 1000.0;
+
+            let rd = &(*p).rawdata;
+            if rd.raw_image.is_null() {
+                return Err("no single-channel CFA data (raw_image is null)".into());
+            }
+            let s = &rd.sizes;
+            let filters = rd.iparams.filters;
+            let cfa = match filters {
+                0 => return Err("not a CFA sensor (filters = 0)".into()),
+                9 => Cfa::XTrans,
+                f if f >= 1000 => Cfa::Bayer,
+                f => return Err(format!("unsupported CFA (filters = {f})")),
+            };
+            let mut pattern = [[0u8; 6]; 6];
+            let mut black = [[0f32; 6]; 6];
+            let c = &rd.color;
+            let (cb4, cb5) = (c.cblack[4] as usize, c.cblack[5] as usize);
+            for y in 0..6 {
+                for x in 0..6 {
+                    let col4 = libraw_COLOR(p, y as i32, x as i32);
+                    pattern[y][x] = if col4 == 3 { 1 } else { col4.clamp(0, 2) as u8 };
+                    let mut b = c.black as f32 + c.cblack[col4.clamp(0, 3) as usize] as f32;
+                    if cb4 > 0 && cb5 > 0 {
+                        b += c.cblack[6 + (y % cb4) * cb5 + (x % cb5)] as f32;
+                    }
+                    black[y][x] = b;
+                }
+            }
+            let white = c.maximum as f32;
+            let pitch = s.raw_pitch as usize / 2;
+            let (w, h) = (s.width as usize, s.height as usize);
+            let (top, left) = (s.top_margin as usize, s.left_margin as usize);
+            let raw = std::slice::from_raw_parts(rd.raw_image, pitch * s.raw_height as usize);
+
+            let t = Instant::now();
+            let plane = make_plane(raw, pitch, top, left, w, h, &|y, x| black[y % 6][x % 6], white, pattern, cfa);
+            Ok((plane, unpack_ms, t.elapsed().as_secs_f64() * 1000.0))
+        }
+    }
+
+    /// Bytes of the largest embedded preview (the default one).
+    pub fn largest_thumb(&mut self) -> Result<Vec<u8>, String> {
+        self.unpack_thumb().map(|(_, _, b)| b.to_vec())
+    }
+
     pub fn decode(&mut self, half_size: bool) -> Result<(u32, u32), String> {
         unsafe {
             let p = self.0;

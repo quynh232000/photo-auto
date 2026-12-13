@@ -10,7 +10,7 @@ Quy ước:
 
 | Spike | Kiểm chứng | Trạng thái |
 |---|---|---|
-| [raw-decode](./raw-decode/) (D1) | LibRaw: embedded JPEG, half-size, full-size, tốc độ nhập | đang làm |
+| [raw-decode](./raw-decode/) (D1, D1b) | LibRaw: embedded JPEG, half-size, full-size, tốc độ nhập; demosaic tự viết + OpenMP | **xong** → ADR-12 (còn D5 trên Mac) |
 | tauri-protocol (D2) | truyền ảnh f16 qua `pa://` lên WebGL2 | chưa |
 | color-equivalence (D3) | GLSL vs Rust CPU, ΔE2000 | chưa |
 | ort-ep (D4) | ONNX trên DirectML / CUDA / CPU / CoreML | chưa |

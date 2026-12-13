@@ -200,7 +200,7 @@ Moc Studio là một **ứng dụng desktop local-first**. Mọi việc nặng (
 - **TBD:** hỗ trợ LUT dạng log (input space khai báo trong metadata preset).
 
 ### ADR-06 · Vai trò của LibRaw, libvips, OpenCV
-- **Decision:** LibRaw: giải mã + demosaic (AHD/DCB, X-Trans bằng 3-pass). Libvips: resize chất lượng cao, chuyển ICC, encode JPEG (mozjpeg)/TIFF, ghi EXIF/XMP. **Không dùng OpenCV** trong app. Phép hình học (warp, TPS, blur) tự viết hoặc dùng crate Rust nhỏ, để tránh kéo theo dependency C++ lớn.
+- **Decision:** LibRaw (build **OpenMP**): **chỉ `unpack`** dữ liệu RAW; demosaic tự viết bằng Rust (ADR-12). Libvips: resize chất lượng cao, chuyển ICC, encode JPEG (mozjpeg)/TIFF, ghi EXIF/XMP. **Không dùng OpenCV** trong app. Phép hình học (warp, TPS, blur) tự viết hoặc dùng crate Rust nhỏ, để tránh kéo theo dependency C++ lớn.
 - **Why:** giảm kích thước và độ phức tạp khi build đa nền tảng.
 
 ### ADR-07 · Smart Normalize theo cụm cảnh
@@ -236,6 +236,15 @@ Moc Studio là một **ứng dụng desktop local-first**. Mọi việc nặng (
   | Định danh ổn định | bundle identifier (TBD, **không** chứa tên thương mại), tên thư mục dữ liệu app, tên service trong Keychain/Credential Manager, URL scheme, phần mở rộng sidecar `.pa.json`, prefix mã nội bộ `pa-*` / `@photo-auto/*` | chốt trước bản phát hành đầu tiên, **sau đó không đổi** |
 - **Why:** đổi lớp định danh sau khi đã phát hành sẽ làm hỏng tự động cập nhật, mất license đã lưu và mất đường dẫn tới catalog của người dùng. Tách hai lớp cho phép đổi tên thương mại (hoặc làm bản white-label cho studio sau này) mà không ảnh hưởng người dùng cũ.
 - **Kiểm tra:** CI (và Lefthook) chặn chuỗi tên thương mại xuất hiện ngoài `config/brand.json` và các file được sinh ra từ nó.
+
+### ADR-12 · LibRaw chỉ unpack; ảnh làm việc và demosaic tự viết bằng Rust
+- **Decision:** dùng LibRaw build OpenMP, chỉ gọi `libraw_unpack` để lấy dữ liệu CFA. `pa-raw` tạo mặt phẳng CFA f32 (trừ black level, chuẩn hoá) rồi:
+  - **ảnh làm việc** (Develop, Normalize): gộp 2×2 cho Bayer (½ cạnh), siêu điểm 3×3 cho X-Trans (⅓ cạnh), song song theo hàng;
+  - **full-size** (Export): demosaic tự viết, song song theo hàng/ô. Bayer: Malvar–He–Cutler (mặc định, chờ D3 so chất lượng với AHD). X-Trans: Markesteijn tự viết (Phase 2); trước đó dùng LibRaw 1-pass.
+  - Xuất chạy **2–3 ảnh cùng lúc** để che thời gian `unpack` đơn luồng (NEF, CR2).
+- **Why (spike D1/D1b, i5-10300H 4 nhân):** `dcraw_process` của LibRaw đơn luồng và chậm (AHD 3–8 s/ảnh, X-Trans 3-pass 17–28 s). Cách mới: mở Develop P95 1,13 s (trước 2,2 s), xuất 1,04 ảnh/s @45 MP với 3 ảnh cùng lúc (trước ~0,24). OpenMP giảm `unpack` Fujifilm 3,7×, Canon CR3 ~3×. Chi tiết: [spikes/raw-decode](../../spikes/raw-decode/README.md).
+- **Hệ quả:** chất lượng demosaic thuộc trách nhiệm của mình → thêm golden test demosaic (D3). Bộ cài phải kèm VC++ runtime (`VCOMP140.DLL`). Định dạng không phải CFA (sRAW, DNG tuyến tính) cần đường riêng (TBD).
+- **Alternatives considered:** giữ `dcraw_process` (không đạt ngân sách); demosaic trên GPU ngay (để sau, khi đã có wgpu ở `pa-render`); rawspeed/rawloader (ít định dạng hơn LibRaw).
 
 ## Open architecture questions (TBD)
 
