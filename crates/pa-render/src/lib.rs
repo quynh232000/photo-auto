@@ -1,0 +1,18 @@
+//! `pa-render`: render full-size và xuất ảnh nguyên tử cho `photo-auto` (Phase 2, ADR-03, ADR-12).
+//!
+//! | Module | Nội dung |
+//! |---|---|
+//! | `demosaic` | [`demosaic_cfa`]: Malvar–He–Cutler 5×5 (Bayer) và X-Trans, nhân WB trước demosaic |
+//! | `profile` | [`ExportProfile`], [`ExportFormat`], [`ConflictPolicy`], [`resolve_output_path`] |
+//! | `render` | [`render_raw_to_file`], [`render_jpeg_to_file`], [`RenderedOutput`] |
+//! | `error` | [`RenderError`] |
+
+mod demosaic;
+mod error;
+mod profile;
+mod render;
+
+pub use demosaic::demosaic_cfa;
+pub use error::{RenderError, Result};
+pub use profile::{ConflictPolicy, ExportFormat, ExportProfile, resolve_output_path};
+pub use render::{RenderedOutput, render_jpeg_to_file, render_raw_to_file};

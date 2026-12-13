@@ -6,6 +6,7 @@
 
 mod commands;
 mod develop;
+mod export;
 mod frame_server;
 mod import;
 mod presets;
@@ -51,6 +52,11 @@ pub fn run() {
             commands::presets_delete,
             commands::presets_apply_batch,
             commands::presets_import_xmp,
+            commands::export_start_batch,
+            commands::export_pause,
+            commands::export_resume,
+            commands::export_cancel,
+            commands::export_report,
         ])
         .build(tauri::generate_context!())
         .expect("không khởi tạo được ứng dụng Tauri");

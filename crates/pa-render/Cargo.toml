@@ -1,0 +1,24 @@
+# Render full-size cho xuất file (Phase 2, ADR-03, ADR-12): demosaic tự viết (WB trước
+# demosaic) → pa-color CPU → resize → encode JPEG / TIFF 16-bit nguyên tử (.tmp → rename).
+[package]
+name = "pa-render"
+version = "0.1.0"
+description = "Full-size RAW demosaic, color render, and atomic image export for photo-auto"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["jpeg", "tiff"] }
+pa-color = { path = "../pa-color" }
+pa-raw = { path = "../pa-raw" }
+rayon = "1.11"
+serde = { version = "1.0.230", features = ["derive"] }
+thiserror = "2.0.21"
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[lints]
+workspace = true

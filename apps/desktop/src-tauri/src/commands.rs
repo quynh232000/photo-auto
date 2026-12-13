@@ -4,14 +4,16 @@
 //! Ảnh lớn không đi qua lệnh (ADR-09).
 
 use crate::develop;
+use crate::export::{self, ExportBatchReport};
 use crate::import;
 use crate::presets::{self, PresetItem};
 use crate::state::{AppState, OpenProjectInfo};
 use pa_catalog::{
-    ColorLabel, Flag, FlagSource, HistoryEntry, JobCounts, Page, Photo, PhotoFilter, PhotoId, Source, SourceId,
+    ColorLabel, Flag, FlagSource, HistoryEntry, JobCounts, JobId, Page, Photo, PhotoFilter, PhotoId, Source, SourceId,
     StoredRecipe,
 };
 use pa_color::{ENGINE_VERSION, EditRecipe, Lut3D, SCHEMA_VERSION};
+use pa_render::ExportProfile;
 use serde::Serialize;
 use std::path::PathBuf;
 use tauri::{AppHandle, State};
@@ -412,4 +414,55 @@ pub async fn presets_import_xmp(
         .await
         .map_err(|e| e.to_string())??;
     Ok(imported.len())
+}
+
+/// Xếp một lô xuất ảnh hàng loạt (`pa-render` trên `pa-jobs`). Trả về `job_id`.
+#[tauri::command]
+pub async fn export_start_batch(
+    state: State<'_, AppState>,
+    photo_ids: Vec<PhotoId>,
+    dest_dir: String,
+    profile: ExportProfile,
+) -> Result<i64, String> {
+    if photo_ids.is_empty() {
+        return Err("Chưa có ảnh nào để xuất".to_string());
+    }
+    if dest_dir.trim().is_empty() {
+        return Err("Chưa chọn thư mục xuất".to_string());
+    }
+    let (_catalog, runner) = state.catalog_and_runner().await?;
+    let enqueued = export::enqueue_export_batch(&runner, photo_ids, dest_dir, profile)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(enqueued.id.0)
+}
+
+/// Tạm dừng hàng đợi job (bao gồm lượt xuất đang chạy).
+#[tauri::command]
+pub async fn export_pause(state: State<'_, AppState>) -> Result<(), String> {
+    let (_catalog, runner) = state.catalog_and_runner().await?;
+    runner.pause();
+    Ok(())
+}
+
+/// Tiếp tục hàng đợi job sau khi tạm dừng.
+#[tauri::command]
+pub async fn export_resume(state: State<'_, AppState>) -> Result<(), String> {
+    let (_catalog, runner) = state.catalog_and_runner().await?;
+    runner.resume();
+    Ok(())
+}
+
+/// Huỷ một job xuất theo `job_id`.
+#[tauri::command]
+pub async fn export_cancel(state: State<'_, AppState>, job_id: i64) -> Result<(), String> {
+    let (_catalog, runner) = state.catalog_and_runner().await?;
+    runner.cancel(JobId(job_id)).await.map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Lấy báo cáo tiến độ/kết quả lượt xuất gần nhất.
+#[tauri::command]
+pub async fn export_report(state: State<'_, AppState>) -> Result<Option<ExportBatchReport>, String> {
+    Ok(state.export_report())
 }

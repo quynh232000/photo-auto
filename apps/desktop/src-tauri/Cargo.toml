@@ -21,6 +21,7 @@ pa-catalog = { path = "../../../crates/pa-catalog" }
 pa-color = { path = "../../../crates/pa-color" }
 pa-jobs = { path = "../../../crates/pa-jobs" }
 pa-raw = { path = "../../../crates/pa-raw" }
+pa-render = { path = "../../../crates/pa-render" }
 rayon = "1.11"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"

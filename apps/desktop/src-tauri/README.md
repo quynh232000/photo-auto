@@ -10,6 +10,7 @@ Rust shell của app desktop (crate `pa-desktop`, thuộc Cargo workspace gốc)
 | `src/lib.rs`                | `run()`: dựng `tauri::Builder`, đăng ký `AppState`, `pa://`, lệnh và đóng dự án khi thoát   |
 | `src/state.rs`              | `AppState`: quản lý dự án đang mở (`Catalog` + `JobRunner`) và phát event `jobs:event`      |
 | `src/import.rs`             | job nhập thư mục nguồn (`import_source`): quét RAW/JPEG, đọc EXIF, sinh thumb/preview cache |
+| `src/export.rs`             | job xuất ảnh hàng loạt (`export_batch`) bằng `pa-render`, tạm dừng/huỷ và báo cáo tiến độ   |
 | `src/develop.rs`            | tạo & cache đĩa `WorkingImage` (RGBA16F Rec.2020) từ `pa-raw` + `pa-color`                  |
 | `src/frame_server.rs`       | máy chủ HTTP loopback có token phiên phục vụ khung ảnh `RGBA16F` (ADR-09)                   |
 | `src/presets.rs`            | lưu/xoá preset JSON, áp preset hàng loạt theo 05 §3, xuất sidecar `.pa.json`                |

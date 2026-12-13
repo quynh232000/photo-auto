@@ -11,6 +11,7 @@ import { setWindowTitle } from "@/core/ipc";
 /** Các mục điều hướng chính. Thêm mục khi có route mới. */
 const NAV = [
   { to: "/library", label: "Thư viện" },
+  { to: "/export", label: "Xuất ảnh" },
   { to: "/settings", label: "Cài đặt" },
 ] as const;
 
