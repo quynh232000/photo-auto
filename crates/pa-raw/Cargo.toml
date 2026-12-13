@@ -1,0 +1,23 @@
+# Giải mã RAW: bọc LibRaw (chỉ unpack), metadata, ảnh nhúng, mặt phẳng CFA, ảnh làm việc (ADR-12).
+[package]
+name = "pa-raw"
+version = "0.1.0"
+description = "RAW decoding for photo-auto: LibRaw unpack only, CFA plane, working image"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+rayon = "1"
+thiserror = "2"
+
+[build-dependencies]
+bindgen = "0.73"
+pkg-config = "0.3"
+
+[dev-dependencies]
+jpeg-decoder = { version = "0.3", default-features = false }
+
+[lints]
+workspace = true

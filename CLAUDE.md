@@ -38,6 +38,8 @@ Phase 0 (spikes D1–D4, report D6) is done and approved; see [docs/reports/phas
 | `config/brand.json`       | the only place the commercial name lives                                                                                                                                                                                                                                                                                                                             |
 | `scripts/check-brand.mjs` | fails if the product name appears outside `brand.json` (`*.md` and `spikes/` are exempt)                                                                                                                                                                                                                                                                             |
 
+`pa-raw` needs LibRaw >= 0.21 and libclang at build time: `VCPKG_ROOT` + `LIBCLANG_PATH` on Windows (same as the raw-decode spike), `pkg-config libraw_r` elsewhere, or `LIBRAW_PREFIX`. Its build script copies the vcpkg DLLs next to exes/tests. `cargo test -p pa-raw` also runs over `PA_RAW_SAMPLES` (default `D:\dev\raw-samples`) and skips if absent.
+
 Toolchain: Node 26 + pnpm 12 pinned in `.mise.toml` (installed under `D:\dev\mise`), Rust 1.100.1 in `rust-toolchain.toml`. `spikes/` is excluded from both workspaces.
 
 ```powershell

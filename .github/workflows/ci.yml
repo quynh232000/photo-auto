@@ -14,8 +14,8 @@ jobs:
   ts:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: jdx/mise-action@v2
+      - uses: actions/checkout@v5
+      - uses: jdx/mise-action@v3
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec biome ci .
       - run: pnpm check:types
@@ -24,16 +24,16 @@ jobs:
   rust:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       # Workspace Cargo rỗng thì cargo báo lỗi "no members": chỉ chạy khi đã có crate.
       - id: has
         run: echo "crates=$(ls crates/*/Cargo.toml apps/*/src-tauri/Cargo.toml 2>/dev/null | wc -l)" >> "$GITHUB_OUTPUT"
-      # Thư viện hệ thống Tauri cần trên Linux (webkit2gtk 4.1).
+      # Thư viện hệ thống: Tauri (webkit2gtk 4.1) và pa-raw (LibRaw + libclang cho bindgen).
       - if: steps.has.outputs.crates != '0'
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf libraw-dev libclang-dev
       # generate_context! của Tauri cần thư mục frontendDist tồn tại lúc biên dịch.
       - if: steps.has.outputs.crates != '0'
-        uses: jdx/mise-action@v2
+        uses: jdx/mise-action@v3
       - if: steps.has.outputs.crates != '0'
         run: pnpm install --frozen-lockfile && pnpm --filter @photo-auto/desktop build
       # rustup đọc rust-toolchain.toml và tự cài đúng phiên bản + rustfmt/clippy.
@@ -56,8 +56,8 @@ jobs:
         os: ${{ github.event_name == 'workflow_dispatch' && fromJSON('["windows-latest","macos-latest"]') || fromJSON('["windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: jdx/mise-action@v2
+      - uses: actions/checkout@v5
+      - uses: jdx/mise-action@v3
       - run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - run: pnpm install --frozen-lockfile
@@ -67,9 +67,9 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - uses: jdx/mise-action@v2
+      - uses: jdx/mise-action@v3
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec commitlint --from "${{ github.event.pull_request.base.sha }}" --to HEAD

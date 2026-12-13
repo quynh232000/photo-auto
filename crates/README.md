@@ -4,7 +4,7 @@ Cargo workspace của core Rust. Mỗi crate là một thư mục `pa-<tên>/` c
 
 | Crate          | Trách nhiệm                                                                              | ADR            |
 | -------------- | ---------------------------------------------------------------------------------------- | -------------- |
-| `pa-raw`       | FFI LibRaw (chỉ `unpack`, API đường dẫn UTF-16), EXIF, ảnh nhúng, ảnh làm việc, demosaic | ADR-12         |
+| [pa-raw](pa-raw/) | FFI LibRaw (chỉ `unpack`, API đường dẫn UTF-16), metadata, ảnh nhúng, mặt phẳng CFA, gộp điểm cho ảnh làm việc. **Đã có**; demosaic full-size ở Phase 2 | ADR-12 |
 | `pa-color`     | đặc tả + bản CPU của pipeline màu, LUT 3D nướng sẵn                                      | ADR-03, ADR-05 |
 | `pa-catalog`   | SQLite (sqlx, WAL), migration, repository                                                | ADR-04         |
 | `pa-jobs`      | hàng đợi job bền vững, lập lịch theo tài nguyên                                          |                |
