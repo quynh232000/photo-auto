@@ -1,6 +1,6 @@
 # Báo cáo Phase 0: kiểm chứng kiến trúc (D6)
 
-> Ngày: 2026-12-13 · Trạng thái: **chờ chủ dự án duyệt**
+> Ngày: 2026-12-13 · Trạng thái: **đã duyệt** (2026-12-13, chủ dự án duyệt cả 3 mục ở §6)
 > Phạm vi: spike D1–D4 trên Windows. D5 (chạy lại trên Mac M-series) **chưa làm**, nên mọi kết luận cho macOS còn để ngỏ.
 > Tiêu chí xong của Phase 0 ([03-planning](../design/03-planning.md#phase-0--spike-kỹ-thuật-23-tuần)): cả 4 giả định đạt hoặc có ADR thay thế được ghi lại; có quyết định go/no-go cho ADR-02 và ADR-03.
 
