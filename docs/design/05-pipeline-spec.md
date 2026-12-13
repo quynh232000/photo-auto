@@ -1,0 +1,211 @@
+# Moc Studio — Đặc tả pipeline ảnh & AI
+
+> Đặc tả kỹ thuật cho `pa-color`, `pa-render`, `pa-ai`. Chỉ thiết kế, chưa có code.
+> Các con số (ngưỡng, kích thước) là **giá trị khởi đầu**, sẽ hiệu chỉnh ở Phase 0/3/4 trên bộ dữ liệu đánh giá.
+
+## 1. Tổng quan luồng dữ liệu
+
+```text
+RAW file (RO)
+  ├─► [Nhập] EXIF + embedded JPEG ─► thumb 320px (WebP) + preview 2048px (JPEG)
+  │                                     └─► [Analysis/Culling] (dùng preview 2048)
+  ├─► [Develop] LibRaw half-size demosaic ─► linear Rec.2020 f16 ─► cache zstd (LRU)
+  │                                     ├─► [Normalize] thống kê + vùng da (dùng ảnh này, thu nhỏ 512)
+  │                                     └─► UI: float texture ─► GLSL pipeline ─► canvas
+  └─► [Export] LibRaw full-size demosaic ─► pa-color CPU pipeline ─► RetouchOps
+                                         ─► libvips: resize ─► sharpen ─► ICC ─► encode ─► file
+```
+
+| Ảnh trung gian | Kích thước | Định dạng | Dùng cho |
+|---|---|---|---|
+| Thumbnail | cạnh dài 320 px | WebP q80, sRGB | lưới |
+| Preview | cạnh dài 2048 px (tối đa) | JPEG embedded, xoay đúng chiều. **Nếu ảnh nhúng < 2048 px** (vd. Sony A7 III chỉ nhúng 1616×1080): dùng nguyên kích thước nhúng cho lưới/culling; loupe 100% lấy từ giải mã half-size. Ngưỡng cụ thể chốt ở spike D1 | culling, loupe nhanh |
+| Ảnh làm việc | half-size (vd. 45 MP → ~11 MP) | RGBA f16 tuyến tính Rec.2020, nén zstd | develop, normalize |
+| Full-size | gốc | f32 trong RAM, xử lý theo dải (strip) | export |
+
+## 2. Pipeline màu (color pipeline)
+
+Thứ tự **cố định**. Preview (GLSL) và export (Rust) đều phải theo đúng thứ tự này. Mỗi bước có version trong `engine_version`.
+
+| # | Bước | Không gian | Tham số recipe | Ghi chú |
+|---|---|---|---|---|
+| 0 | Demosaic + black/white level | camera RGB tuyến tính | — | LibRaw. Highlight recovery: blend |
+| 1 | Camera → XYZ → **Rec.2020 tuyến tính** | scene-linear | `camera_profile` | ma trận LibRaw hoặc profile riêng theo dòng máy |
+| 2 | **White balance** | scene-linear | `normalize.temp/tint` + `basic.temp_offset/tint_offset` | dùng Bradford CAT. Temp/Tint quy đổi qua quỹ tích Planck |
+| 3 | **Exposure** | scene-linear | `normalize.ev` + `basic.exposure` | nhân 2^EV |
+| 4 | Highlights / Shadows / Whites / Blacks | scene-linear, mask theo luminance làm mờ | `basic.*` | mask luminance làm mờ có hướng (guided filter) để tránh halo. **Bán kính tính theo tỉ lệ cạnh dài ảnh** (vd. `r = 0,01 × cạnh dài`), không theo pixel cố định, để preview (half-res) và export (full-size) cho cùng kết quả |
+| 5 | Contrast | log2 quanh mức xám trung tính 0.18 | `basic.contrast` | |
+| 6 | **Tone mapping** → display-referred | scene → display | `tone_map` (cố định v1) | đường cong filmic có shoulder mềm, không cắt cứng |
+| 7 | Tone Curve (tham số + điểm) | display Rec.709 gamma 2.4 | `tone_curve` | spline đơn điệu (Fritsch–Carlson) để không bị đảo tông |
+| 8 | HSL (8 dải: đỏ, cam, vàng, lục, lam ngọc, lam, tím, hồng) | OkLCh | `hsl` | trọng số dải mượt (raised cosine) |
+| 9 | Vibrance / Saturation | OkLCh | `basic.vibrance/saturation` | vibrance bảo vệ tông da |
+| 10 | **Creative 3D LUT** | display Rec.709 gamma 2.4 | `lut_ref` (gồm `lut_ref.strength`) | nội suy tứ diện, LUT 17³–65³, trộn theo `strength` |
+| 11 | Retouch cục bộ (da) | display | `retouch_ops[SkinSmooth]` | Phase 6 |
+| 12 | Chuyển gam màu đầu ra + OETF | sRGB / AdobeRGB / P3 | `export_profile` | export: libvips gắn ICC. Preview: sRGB hoặc màn hình (TBD) |
+
+**Các phép hình học (thực hiện trước bước 4, trên dữ liệu tuyến tính):** Inpaint (cache) → BodyReshape (warp + composite) → Crop/Rotate. Lý do: thao tác cục bộ theo mask cần chạy trước thay đổi tông để blend đúng vật lý.
+
+**Không gian display-referred (bước 7–11):** primaries Rec.709, hàm truyền **gamma 2.4 thuần** (BT.1886, đen = 0). Mọi phép từ Tone Curve tới retouch da đều tính trên mã này. Chỉ ở bước 12 mới đổi sang OETF của đích (sRGB piecewise, Adobe RGB 2.2, Display P3 sRGB-TRC).
+
+**Ngưỡng tương đương (ADR-03):** golden set ≥ 40 ảnh × ≥ 12 recipe. So sánh **ở cùng độ phân giải**: bản CPU render từ cùng ảnh làm việc half-size với bản GLSL (không so preview half-res với file xuất full-size). Bài kiểm tra full-size và half-size riêng chỉ để xác nhận phép cục bộ không phụ thuộc độ phân giải (ngưỡng nới hơn, TBD ở Phase 0).
+
+**Công thức chờ chốt ở Phase 0 (TBD, phải ghi vào `pa-color` trước khi viết shader):** tham số đường cong filmic bước 6 · xấp xỉ quỹ tích Planck dùng để đổi Temp/Tint (bước 2) · tâm và độ rộng 8 dải HSL trong OkLCh (bước 8) · thuật toán highlight recovery "blend" (bước 0) · hệ số bán kính guided filter (bước 4). ΔE2000 trung bình ≤ 0,5, P99 ≤ 1,5. Shader dùng `highp float` và texture RGBA16F. LUT được nạp dạng 3D texture **có nội suy tứ diện tự viết** (không dùng trilinear của phần cứng, vì sẽ lệch khỏi bản CPU).
+
+## 3. EditRecipe — schema
+
+```jsonc
+{
+  "schema_version": 1,
+  "engine_version": "1.0.0",
+  "camera_profile": "auto",                 // "auto" | id profile riêng
+  "normalize": {                            // do Smart Normalize sinh, tách khỏi chỉnh tay
+    "ev": 0.35, "temp": 5200, "tint": 6,
+    "scene_cluster_id": "sc_12", "strength": 1.0, "model_ref": "normalize-stat@1"
+  },
+  "basic": {                                // chỉnh tay / preset (tương đối so với normalize)
+    "exposure": 0.0, "temp_offset": 0, "tint_offset": 0,
+    "contrast": 10, "highlights": -30, "shadows": 20, "whites": 5, "blacks": -5,
+    "vibrance": 10, "saturation": 0
+  },
+  "tone_curve": { "parametric": { "h": 0, "l": 0, "d": 0, "s": 0 }, "points_rgb": [[0,0],[1,1]] },
+  "hsl": { "orange": { "h": -3, "s": -5, "l": 4 } },
+  "lut_ref": { "hash": "sha256:…", "name": "Warm Film 01", "strength": 0.8, "input_space": "rec709_g24" },
+  "preset_ref": { "id": "pr_9", "version": 3 },
+  "crop": { "x": 0.02, "y": 0.0, "w": 0.96, "h": 1.0, "angle": 0.4 },
+  "retouch_ops": [
+    { "kind": "inpaint", "mask_ref": "sha256:…", "model_ref": "lama@1", "result_ref": "sha256:…", "enabled": true },
+    { "kind": "body_reshape", "target": { "face_embedding_ref": "…" }, "params": { "waist": 0.3, "legs": 0.2 }, "model_ref": "rtmpose@1+modnet@1", "enabled": true },
+    { "kind": "skin_smooth", "amount": 0.4, "mask_ref": "sha256:…", "model_ref": "skinseg@1", "enabled": true }
+  ]
+}
+```
+
+**Quy tắc merge Preset → Recipe:** Preset chỉ chứa `basic` (trừ `exposure`, `temp_offset`, `tint_offset`, trừ khi preset được đánh dấu `include_wb_exposure`), `tone_curve`, `hsl`, `lut_ref`. Không bao giờ đụng tới `normalize`, `crop`, `retouch_ops`.
+
+**Migration:** mỗi lần tăng `schema_version` có một hàm `migrate_vN_to_vN+1` thuần, có test. `engine_version` tăng major khi thuật toán làm đổi pixel. Recipe cũ vẫn render bằng nhánh tương thích (hoặc cảnh báo "kết quả có thể khác bản cũ").
+
+## 4. AI Culling
+
+### 4.1 Phân tích cho mỗi ảnh (trên preview 2048 px)
+1. **Phát hiện mặt** (YuNet / BlazeFace, đầu vào ~640 px): bbox, 5 điểm, điểm tin cậy.
+2. **Landmark mặt** (Face Mesh ONNX) cho mặt có cạnh ≥ 64 px trên preview: EAR mỗi mắt, yaw/pitch/roll.
+3. **Embedding ảnh** (MobileNetV3 / CLIP-ViT nhỏ, 224 px): vector 512–768 chiều, lưu f16, chuẩn hoá L2.
+4. **Độ nét:**
+   - Toàn cục: phương sai Laplacian trên ảnh xám 1024 px, chia theo lưới 4×4, lấy P90 các ô (chủ thể thường chỉ chiếm vài ô).
+   - Trên mặt: phương sai Laplacian của crop mặt resize về 128 px, chuẩn hoá theo ISO (hệ số hiệu chỉnh nhiễu).
+   - Mờ chuyển động: tỉ lệ năng lượng gradient theo hướng chính / hướng vuông góc.
+5. **Phơi sáng:** % pixel cháy (> 0.98) và đen (< 0.02) trên histogram luminance.
+
+### 4.2 Gom burst
+1. Sắp ảnh theo `capture_time` (sub-second nếu có), tách theo thân máy (serial) khi có nhiều máy.
+2. Ứng viên cùng burst: Δt ≤ `T` (mặc định 2 s) **và** cosine(embedding) ≥ `S` (mặc định 0,92, hiệu chỉnh sau).
+3. Union-find trên chuỗi liền kề; phân cụm thêm nếu chuỗi dài > 30 ảnh.
+4. Ảnh không có thời gian chụp: so embedding trong cửa sổ 20 ảnh theo tên file.
+
+### 4.3 Điểm tổng & chọn best
+```text
+overall = w1·norm(face_sharpness hoặc global_sharpness)
+        + w2·(1 − eyes_closed_ratio_trọng_số_theo_kích_thước_mặt)
+        + w3·(1 − motion_blur)
+        + w4·exposure_ok
+        + w5·face_frontalness
+(mặc định w = 0.35, 0.30, 0.15, 0.10, 0.10; hiệu chỉnh bằng logistic regression trên nhãn Pick của photographer)
+```
+- **Pick đề xuất:** best của mỗi burst nếu `overall ≥ τ_pick`; ảnh lẻ (không thuộc burst) nếu `overall ≥ τ_single`.
+- **Reject đề xuất:** chỉ khi chắc chắn: đen/cháy > 60% diện tích, hoặc nét toàn cục < τ_blur_hard, hoặc mọi mặt đều nhắm (mặt lớn nhất có EAR < τ_ear).
+- Thanh "độ nghiêm" trên UI là phép ánh xạ tuyến tính lên các τ.
+
+## 5. Smart Normalize
+
+### 5.1 Gom cụm cảnh
+- Đặc trưng: thời gian chụp, thông số phơi sáng (EV100 = log2(N²/t) − log2(ISO/100)), màu trung bình a*/b* (ảnh làm việc 512 px), embedding.
+- Phân đoạn theo thời gian (Δt > 3 phút hoặc ΔEV100 > 1,5 → cắt), sau đó gộp đoạn liền kề có màu/embedding gần nhau.
+- Người dùng có thể tách/gộp/khoá cụm.
+
+### 5.2 Ước lượng cho mỗi cụm
+1. **WB:**
+   - Có mặt: lấy pixel da (vùng má/trán từ landmark), chuyển sang chromaticity, so với **phân bố tông da mục tiêu** (cấu hình theo thị trường, mặc định cho da châu Á). Giải ra Temp/Tint cần thiết.
+   - Không có mặt: gray-world có trọng số loại bỏ pixel bão hoà + white-patch (P99) → kết hợp có trọng số độ tin cậy.
+   - Giá trị cụm = trung vị có trọng số (theo độ tin cậy) các ước lượng từng ảnh.
+2. **EV:**
+   - Có mặt: luminance trung vị vùng da → mục tiêu (mặc định L* ≈ 65–70, cấu hình theo preset).
+   - Không có mặt: luminance trung vị toàn ảnh (trọng số trung tâm) → mục tiêu 0,18 tuyến tính, có giới hạn để không đẩy cảnh đêm/low-key quá sáng (phát hiện low-key từ histogram).
+3. **Từng ảnh:** `ảnh.ev = cụm.ev + clamp(ảnh_ước_lượng − cụm_ước_lượng, ±0.5 EV)`, WB tương tự với ±300 K / ±8 tint. Giữ đồng nhất mà vẫn sửa được ảnh lệch phơi sáng trong cụm.
+4. `strength ∈ [0, 1]` nội suy giữa "không chỉnh" và kết quả trên.
+
+### 5.3 Về sau (khi có dữ liệu)
+Mỗi lần người dùng chỉnh lại `basic.exposure/temp_offset` sau normalize là một nhãn. Có thể học một mô hình nhỏ (gradient boosting trên đặc trưng thống kê, hoặc CNN nhỏ) dự đoán phần sai lệch, áp dụng theo người dùng (cá nhân hoá local).
+
+## 6. Retouch da & Inpainting (Phase 6)
+
+### 6.1 Làm mịn da
+1. Mask da = segmentation da/người (model license thương mại) ∩ màu da hợp lệ, trừ mắt/môi/lông mày (từ landmark), làm mềm viền (feather).
+2. Tách tần số trên luminance: `low = guided_filter(Y, r)`, `high = Y − low`, với `r = k · kích_thước_mặt` (vd. k = 0,03).
+3. Làm mịn lớp low (bilateral/guided mạnh hơn) và giảm nhẹ biên độ high ở dải trung (vết thâm). **Giữ dải high nhỏ nhất** (lỗ chân lông).
+4. `out = Y_low_smoothed + high·(1 − amount·α_mid)`, blend bằng mask.
+5. Có cả bản GLSL (preview) và CPU (export), cùng golden test.
+
+### 6.2 Inpainting (LaMa)
+1. Bbox của mask, nới rộng thêm 50% (tối thiểu 256 px gốc), làm tròn bội 8.
+2. Thu nhỏ crop về cạnh dài 512 (hoặc 1024 nếu VRAM đủ), chạy LaMa.
+3. Phóng to kết quả, **chỉ thay vùng mask** (feather 4–8 px). Phục hồi chi tiết tần số cao bằng cách chuyển hạt nhiễu (grain) từ vùng lân cận để không bị "mảng mịn".
+4. Mask lớn (> 15% diện tích): chạy nhiều mức (512 → refine 1024).
+5. Kết quả lưu cache `result_ref` theo `(file_hash, mask_hash, model_ref)` → export dùng lại, tất định.
+
+## 7. Body reshape (Phase 7)
+
+```text
+preview 1024 ─► pose (RTMPose, 17 điểm) ─► chọn người mục tiêu (embedding mặt + kích thước + vị trí)
+            ─► matting chủ thể (MODNet, alpha mềm)
+full-res    ─► vùng ảnh hưởng = dilate(alpha, d) quanh eo/đùi/chân
+            ─► inpaint nền trong vùng ảnh hưởng (LaMa, như §6.2) → nền "sạch"
+            ─► trường biến dạng (TPS / Moving Least Squares) từ điểm điều khiển:
+                 eo: kéo 2 điểm hông-eo vào trong theo pháp tuyến thân, ∝ waist
+                 chân: giãn trục dọc dưới gối, ∝ legs, cố định bàn chân/sàn
+                 điểm neo cố định: vai, đầu, tay (nếu không chạm eo), viền ảnh
+            ─► warp lớp chủ thể (RGB + alpha) bằng cùng trường biến dạng
+            ─► composite: out = warped_subject·α' + clean_bg·(1 − α')
+```
+- **Độ tin cậy:** điểm pose < 0,5 ở hông/gối, mặt bị che, tay chạm eo, nhiều người chồng lấn → `needs_review = true`, mặc định **không áp**.
+- **Giới hạn:** mức tối đa cấu hình được (vd. eo ≤ 12% bề ngang, chân ≤ 6% chiều dài). Thanh trượt UI 0–100 ánh xạ lên khoảng này.
+- **Kiểm tra đường thẳng:** phát hiện cạnh thẳng mạnh (tường, khung cửa) trong vùng ảnh hưởng. Nếu trường biến dạng chạm vào (vì matting sai) → giảm mức hoặc đưa vào "cần duyệt".
+- **Lưu trữ:** chỉ lưu tham số + `model_ref`. Trường biến dạng và nền sạch là cache có thể tính lại.
+
+## 8. Model registry (khởi đầu)
+
+| Tác vụ | Ứng viên | Đầu vào | License (cần xác minh) | Gói | Fallback |
+|---|---|---|---|---|---|
+| Phát hiện mặt | YuNet | 640 | MIT | core (trong bộ cài) | BlazeFace |
+| Landmark mặt | Face Mesh (ONNX convert) | 192 | Apache-2.0 | core | 5 điểm từ YuNet (không có EAR) |
+| Embedding ảnh | MobileNetV3-Large / CLIP ViT-B/32 | 224 | Apache-2.0 / MIT | core | pHash + histogram màu |
+| Embedding mặt (chọn người) | TBD (cần model license thương mại) | 112 | ⚠️ tránh ArcFace/InsightFace trọng số phi thương mại | retouch | chọn thủ công |
+| Segmentation da/người | TBD (MediaPipe multiclass segmenter hoặc tự train) | 256–512 | Apache-2.0 (nếu MediaPipe) | retouch | mask màu da + landmark |
+| Pose | RTMPose-m (body 17 điểm) + detector người | 256×192 | Apache-2.0 | reshape | — (tắt tính năng) |
+| Matting | MODNet | 512 | Apache-2.0 | retouch | — |
+| Inpainting | Big-LaMa (ONNX, FP16) | 512 | Apache-2.0 | retouch | — |
+
+Mỗi mục trong registry ghi: `name@version`, `sha256`, `input_spec` (kích thước, mean/std, layout), `output_spec`, `ep_tested` (DML/CoreML/CPU), `license`, `weights_license`, `dataset`, `commercial_ok`, `golden_input → golden_output`.
+
+## 9. Lập lịch job & tài nguyên
+
+| Lớp tài nguyên | Số luồng mặc định | Job tiêu biểu |
+|---|---|---|
+| `io` | 4 | quét, đọc EXIF, embedded preview |
+| `cpu` | số nhân − 2 | demosaic, render export, thumbnail |
+| `gpu` | 1 hàng đợi (batch hoá trong worker) | inference |
+| `ui-priority` | luôn chen đầu | giải mã ảnh đang mở trong Develop |
+
+- Ưu tiên: thao tác tương tác > nhập > phân tích > xuất (người dùng đổi được thứ tự).
+- Giới hạn RAM: mỗi job render full-size ước lượng `W·H·16 byte`. Scheduler không chạy song song quá ngân sách RAM (mặc định 50% RAM trống).
+- Khi người dùng đang kéo thanh trượt: tạm hạ ưu tiên job nền để giữ fps.
+
+## 10. Kiểm thử chất lượng
+
+| Loại | Nội dung | Khi chạy |
+|---|---|---|
+| Golden màu | preview GLSL (headless) và CPU, ΔE2000 | mọi PR chạm `pa-color` / shader |
+| Golden model | output tensor trên input cố định, sai lệch < 1e-3 | khi đổi model / EP / `ort` |
+| Bộ đánh giá culling | precision/recall Pick, tỉ lệ Reject sai | mỗi lần đổi ngưỡng/model, báo cáo trong PR |
+| Bộ đánh giá normalize | độ lệch EV/ΔE trong cụm, so với chỉnh tay của photographer | như trên |
+| Hiệu năng | benchmark nhập/develop/export trên máy tham chiếu | hằng tuần + trước phát hành |
+| Tương thích RAW | ≥ 30 file mẫu từ các dòng máy phổ biến | khi nâng LibRaw |

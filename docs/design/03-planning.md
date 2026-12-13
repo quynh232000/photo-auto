@@ -1,0 +1,166 @@
+# Moc Studio — Kế hoạch
+
+> Các giai đoạn triển khai. Chỉ thiết kế/trình tự, chưa có code.
+> Ước lượng dành cho **1 dev full-time** (đã xác nhận 2026-12-12), đã tính ~20% dự phòng. Lý do lộ trình dài hơn bản gốc: xem [04-analysis.md §5](./04-analysis.md#5-đánh-giá-lộ-trình-12-tuần).
+
+## Roadmap overview
+
+Trình tự được chọn theo nguyên tắc **giảm rủi ro kỹ thuật trước, đưa giá trị bán được sớm**:
+
+1. **Spike (Phase 0)** để kiểm chứng ba giả định có thể làm hỏng cả kiến trúc: giải mã RAW đủ nhanh và đủ loại máy, preview và export ra cùng màu, ONNX chạy được trên GPU thật của người dùng.
+2. **Nền tảng thư viện + develop + export** (Phase 1–2). Không có AI vẫn là một công cụ áp preset hàng loạt dùng được, có thể cho người dùng thử sớm.
+3. **AI Culling và Smart Normalize** (Phase 3–4) là hai tính năng giúp tiết kiệm thời gian nhiều nhất. Kết thúc bằng **closed beta**.
+4. **Thương mại hoá** (Phase 5) → bản 1.0.
+5. **Retouch** (Phase 6–7) là bản nâng cấp trả phí. Rủi ro chất lượng cao nhất nên làm sau khi đã có người dùng thật để thu ảnh mẫu.
+
+```text
+Tháng:   1        2        3        4        5        6        7        8        9       10
+P0 Spike ███
+P1 Lib+Develop ░░░███████████
+P2 Export                    ██████
+P3 Culling                         ████████
+P4 Normalize                               ████████
+           Closed beta ──────────────────────────────►●  (cuối T5)
+P5 Commercial                                       ██████
+                         v1.0 ────────────────────────────►●  (~T7)
+P6 Retouch: da + xoá vật thể                              ████████████
+P7 Body reshape                                                       ████████████
+```
+
+## Phases
+
+### Phase 0 — Spike kỹ thuật (2–3 tuần)
+- **Mục tiêu:** chứng minh hoặc bác bỏ các giả định kiến trúc rủi ro nhất trước khi viết sản phẩm.
+- **Trong phạm vi:**
+  - Tauri v2 + React "hello" trên Windows và macOS. Phục vụ texture f16 qua `pa://`, đo băng thông.
+  - LibRaw qua FFI: giải mã CR3, ARW, NEF, RAF (X-Trans), DNG. Đo thời gian embedded preview / half-size / full-size.
+  - Shader WebGL2: exposure + WB + tone curve + LUT 33³ trên float texture. Đo fps ở 2560 px trên GPU tích hợp và GPU rời.
+  - Bản CPU của cùng các phép đó trong Rust. Script so sánh ΔE2000 với bản GLSL (đọc pixel headless).
+  - `ort` + DirectML / CoreML: chạy 1 model phát hiện mặt + 1 model embedding. Đo tốc độ và kiểm tra fallback CPU.
+  - Lập bảng license cho mọi model/thư viện dự kiến dùng.
+- **Ngoài phạm vi:** UI hoàn chỉnh, catalog.
+- **Sản phẩm bàn giao:** repo spike, báo cáo số đo (so với bảng ngân sách hiệu năng trong [01](./01-architecture.md#cross-cutting-concerns)), bảng license đã xác minh, cập nhật ADR nếu cần.
+- **Tiêu chí xong:** cả 4 giả định đạt, hoặc có ADR thay thế được ghi lại. Có quyết định go/no-go cho ADR-02 và ADR-03.
+- **Phụ thuộc:** đã có máy Windows GPU NVIDIA và Mac M-series (xác nhận 2026-12-12). Máy GPU Intel/AMD bổ sung trước Phase 3. Cần bộ RAW mẫu ≥ 10 dòng máy.
+- **Chuẩn bị trước khi bắt đầu:** môi trường dev, dữ liệu mẫu và repo theo [guides/dev-setup.md](../guides/dev-setup.md) (giai đoạn A–C).
+- **Các bước thực hiện:** mỗi spike là một project nhỏ, độc lập trong `spikes/`, không dùng lại làm code sản phẩm.
+
+  | Bước | Spike | Kiểm chứng | Tiêu chí đạt |
+  |---|---|---|---|
+  | D1 | `spikes/raw-decode` | LibRaw qua FFI Rust: embedded JPEG, half-size, full-size trên toàn bộ RAW mẫu | đọc được mọi dòng máy mẫu (hoặc lùi về embedded JPEG đúng cách); embedded preview ≤ 50 ms/ảnh; ghi bảng thời gian theo dòng máy |
+  | D2 | `spikes/tauri-protocol` | Tauri v2 + React, truyền ảnh RGBA f16 qua `pa://` lên texture WebGL2 | ảnh 2560 px tới canvas < 150 ms (cache nóng); đo băng thông MB/s |
+  | D3 | `spikes/color-equivalence` | Shader GLSL (exposure, WB, tone curve, LUT 33³) và bản Rust CPU cùng phép, so ΔE2000 ở cùng độ phân giải | ΔE trung bình ≤ 0,5, P99 ≤ 1,5 (ADR-03); kéo thanh trượt ≥ 50 fps ở 2560 px trên cả GPU rời và GPU tích hợp |
+  | D4 | `spikes/ort-ep` | YuNet (phát hiện mặt) + 1 model embedding qua `ort` trên DirectML (GPU rời và GPU tích hợp), CUDA, CPU | kết quả khớp CPU (sai lệch tensor < 1e-3); GPU lỗi thì tự hạ xuống CPU; ghi tốc độ ảnh/giây |
+  | D5 | — | Chạy lại D1–D4 trên Mac M-series (CoreML, WKWebView) | kết quả tương đương hoặc ghi rõ khác biệt |
+  | D6 | — | Báo cáo số đo so với ngân sách hiệu năng, bảng license đã xác minh, go/no-go ADR-02/ADR-03, cập nhật docs | chủ dự án duyệt báo cáo |
+
+  Trước D3: đặt giá trị tạm cho các công thức còn TBD trong [05 §2](./05-pipeline-spec.md#2-pipeline-màu-color-pipeline) (đường cong filmic, quy đổi Temp/Tint) để có cơ sở so sánh. Spike dùng số đo để chốt.
+- **Ghi chú máy dev hiện tại:** GTX 1650 Ti 4 GB + Intel UHD, 16 GB RAM, 8 luồng, yếu hơn máy tham chiếu (RTX 3050, 8 nhân). Số đo trên máy này đại diện cấu hình thấp; khi so với ngân sách hiệu năng cần ghi rõ máy đo.
+
+### Phase 1 — Thư viện & Develop cốt lõi (7–8 tuần)
+- **Mục tiêu:** nhập một job thật vài nghìn ảnh, duyệt mượt, chỉnh màu real-time.
+- **Trong phạm vi:**
+  - Khởi tạo monorepo (repo-scaffold), CI build Windows + macOS.
+  - `pa-catalog` (schema v1, migration), `pa-raw`, `pa-jobs` (hàng đợi bền vững, lớp tài nguyên).
+  - W1 Nhập: thumbnail/preview, lưới ảo hoá, cờ/sao/nhãn màu, bộ lọc, phím tắt.
+  - Develop: các thanh trượt cơ bản, Tone Curve (tham số + điểm), HSL 8 kênh, LUT `.cube`, histogram, trước/sau, undo/redo, copy/paste/sync.
+  - Preset: tạo từ ảnh hiện tại, nhập `.cube`, áp hàng loạt.
+  - `.pa.json` sidecar (tuỳ chọn), golden-image test trong CI.
+- **Ngoài phạm vi:** AI, xuất file, license.
+- **Sản phẩm bàn giao:** bản build nội bộ (alpha) cho 2–3 photographer quen dùng thử phần duyệt/chỉnh.
+- **Tiêu chí xong:** nhập 3.000 RAW 24–45 MP không treo UI; đạt ngân sách hiệu năng develop; ΔE preview so với CPU trong ngưỡng ADR-03; không crash trong phiên 2 giờ.
+- **Phụ thuộc:** Phase 0.
+
+### Phase 2 — Render & Batch Export (3–4 tuần)
+- **Mục tiêu:** xuất file ra đúng màu như preview, nhanh và an toàn.
+- **Trong phạm vi:** `pa-render` (full-size CPU), libvips (resize Lanczos, sharpen đầu ra, ICC, mozjpeg/TIFF 16-bit, EXIF/XMP), ExportProfile, mẫu tên file, xử lý trùng tên, hàng đợi xuất (tạm dừng/huỷ/chạy tiếp), báo cáo lỗi.
+- **Ngoài phạm vi:** watermark (TBD), xuất lên dịch vụ ngoài.
+- **Sản phẩm bàn giao:** alpha 2. Người dùng làm được trọn job "nhập → áp preset → xuất".
+- **Tiêu chí xong:** 1.000 ảnh xuất không lỗi; ΔE file xuất so với preview trong ngưỡng; tốc độ ≥ 1 ảnh/giây (45 MP, 8 nhân).
+- **Phụ thuộc:** Phase 1.
+
+### Phase 3 — AI Culling (4–5 tuần)
+- **Mục tiêu:** tự gom burst và đề xuất Pick/Reject đủ tốt để người dùng chỉ còn duyệt lại.
+- **Trong phạm vi:** `pa-ai-worker` + giao thức RPC, chọn EP và fallback, model pack culling (phát hiện mặt, landmark, embedding), chấm nét (toàn ảnh + trên mặt), mắt nhắm, gom burst, màn so sánh, thanh "độ nghiêm", bộ lọc theo điểm.
+- **Ngoài phạm vi:** điểm thẩm mỹ/biểu cảm, gom theo người.
+- **Sản phẩm bàn giao:** alpha 3, bộ dữ liệu đánh giá nội bộ (≥ 5 job thật đã được photographer gắn nhãn Pick).
+- **Tiêu chí xong:** trên bộ đánh giá: recall của tấm "photographer chọn" trong tập AI-Pick ≥ 90%; tỉ lệ Reject sai ≤ 2%; phân tích ≥ 10 ảnh/giây trên máy tham chiếu.
+- **Phụ thuộc:** Phase 1 (catalog, jobs). Spike `ort` ở Phase 0.
+
+### Phase 4 — Smart Normalize (4–5 tuần)
+- **Mục tiêu:** áp một preset lên cả job mà sáng và màu đồng đều theo cảnh.
+- **Trong phạm vi:** gom cụm cảnh, ước lượng EV/WB (thống kê + vùng da), lớp `normalize` tách riêng trong recipe, màn duyệt theo cụm, "áp cho cả cụm", độ mạnh chuẩn hoá. *Tuỳ chọn:* model học (3D-LUT predictor / Tiny-CNN) nếu có dữ liệu phù hợp license.
+- **Ngoài phạm vi:** học phong cách cá nhân.
+- **Sản phẩm bàn giao:** **Closed beta** cho 10–20 photographer (Windows + Mac). Có kênh thu thập phản hồi và crash report.
+- **Tiêu chí xong:** trên bộ đánh giá: độ lệch EV giữa các ảnh trong cùng cụm sau chuẩn hoá ≤ 0,15 EV (trung vị); ≥ 70% ảnh không cần chỉnh lại EV/WB theo đánh giá của người dùng beta.
+- **Phụ thuộc:** Phase 2, Phase 3 (dùng chung Analysis mặt).
+
+### Phase 5 — Thương mại hoá (3–4 tuần)
+- **Mục tiêu:** bán được, cài được, tự cập nhật.
+- **Trong phạm vi:** Cloud API (license, thiết bị, manifest cập nhật, model pack) **hoặc** tích hợp dịch vụ license có sẵn; tích hợp thanh toán; `pa-license` (token, ân hạn offline); Tauri updater (kênh stable/beta); ký số Windows (OV/EV, hoặc Azure Trusted Signing) và macOS (Developer ID + notarize); trang tải/landing; điều khoản, chính sách quyền riêng tư, màn thông báo license bên thứ ba.
+- **Ngoài phạm vi:** preset studio đồng bộ, Admin web đầy đủ.
+- **Sản phẩm bàn giao:** **v1.0**.
+- **Tiêu chí xong:** cài sạch trên Windows 10/11 và macOS 13+ không có cảnh báo chặn; kích hoạt/huỷ kích hoạt/đổi máy hoạt động; cập nhật tự động từ 1.0.0 lên 1.0.1 thành công.
+- **Phụ thuộc:** Phase 4 (có thể làm song song từ cuối Phase 4).
+
+### Phase 6 — Retouch: làm mịn da & xoá vật thể (6–7 tuần)
+- **Mục tiêu:** bỏ bớt các thao tác Photoshop phổ biến nhất.
+- **Trong phạm vi:** model pack retouch; phân vùng da (mặt + cơ thể) bằng model license thương mại; làm mịn da kiểu frequency separation (shader preview + CPU export); cọ mask; LaMa inpainting theo tile (crop quanh mask, ghép lại); kiểm thử tương đương cho các thao tác cục bộ.
+- **Ngoài phạm vi:** Generative Fill.
+- **Sản phẩm bàn giao:** v1.1 (tính năng trả phí `retouch`).
+- **Tiêu chí xong:** inpainting mask ≤ 5% diện tích ảnh trong < 3 s trên máy tham chiếu; người dùng beta đánh giá ≥ 4/5 về độ giữ kết cấu da.
+- **Phụ thuộc:** v1.0.
+
+### Phase 7 — Body reshape hàng loạt (6–8 tuần)
+- **Mục tiêu:** bóp eo/kéo chân theo mức cài đặt mà không làm cong hậu cảnh.
+- **Trong phạm vi:** pose (model license thương mại, vd. RTMPose), matting chủ thể, chọn người mục tiêu (embedding khuôn mặt), trường biến dạng TPS/MLS chỉ trên chủ thể, lấp phần nền bị lộ bằng inpainting, hàng "cần duyệt" theo độ tin cậy.
+- **Ngoài phạm vi:** chỉnh mặt (mắt to, gọt cằm), đây là quyết định sản phẩm/đạo đức cần bàn riêng.
+- **Sản phẩm bàn giao:** v1.2.
+- **Tiêu chí xong:** ≤ 5% ảnh có artefact nhìn thấy được ở mức 30% trên bộ đánh giá; xử lý ≤ 4 s/ảnh trên máy tham chiếu.
+- **Phụ thuộc:** Phase 6 (inpainting, hạ tầng mask).
+
+### Phase 8+ — Mở rộng (chưa lên lịch)
+- Generative Fill qua cloud proxy có tính credit.
+- Nhập preset Lightroom `.xmp` (chuyển tham số gần đúng).
+- Đẩy ảnh đã xuất lên **Framory** (section theo thư mục/cụm cảnh).
+- Gom theo người (face clustering), điểm biểu cảm.
+- Preset studio đồng bộ, chợ preset.
+- Xuất bằng wgpu compute để tăng tốc.
+
+## Milestones
+
+| Mốc | Mục tiêu (từ lúc bắt đầu) | Gắn với phase |
+|---|---|---|
+| Go/no-go kiến trúc | Tuần 3 | P0 |
+| Alpha nội bộ (duyệt + chỉnh) | ~Tháng 2,5 | P1 |
+| Trọn luồng nhập → preset → xuất | ~Tháng 3 | P2 |
+| Closed beta (Culling + Normalize) | ~Tháng 5 | P3–P4 |
+| **v1.0 phát hành thương mại** | ~Tháng 6,5–7 | P5 |
+| v1.1 Retouch (da + xoá vật thể) | ~Tháng 8,5 | P6 |
+| v1.2 Body reshape | ~Tháng 10 | P7 |
+
+## Risks & mitigations
+
+| Rủi ro | Tác động | Khả năng | Giảm thiểu |
+|---|---|---|---|
+| Model dùng license không cho thương mại (YOLOv8 AGPL, RMBG-1.4, dataset CelebAMask-HQ, model InsightFace) | Cao | Cao (nếu giữ nguyên bản gốc) | Bảng license ở P0; chỉ dùng Apache/MIT/BSD có nguồn dữ liệu rõ; lưu `license_notice` trong ModelPack; nhờ tư vấn pháp lý trước v1.0 |
+| Màu preview ≠ màu xuất | Cao | Trung bình | ADR-03: một spec, golden test chạy trong CI ở mọi PR |
+| Màu khởi điểm khác Lightroom ("Adobe Standard") khiến người dùng chê | Cao | Cao | Profile màu camera riêng (DCP-like) cho 10 dòng máy phổ biến nhất ở VN; preset "LR-like base"; thu phản hồi từ beta |
+| GPU/driver đa dạng trên Windows làm AI lỗi hoặc chậm | Trung bình | Cao | Worker tách tiến trình, fallback CPU, danh sách GPU đã test, gói chẩn đoán |
+| Hiệu năng không đạt với RAW 45–60 MP | Trung bình | Trung bình | Đo ở P0; giải mã half-size cho develop; xuất song song có giới hạn RAM |
+| Phạm vi quá rộng với 1 dev | Cao | Cao | Cắt retouch khỏi v1.0; tiêu chí xong rõ ràng; không thêm tính năng giữa phase |
+| Camera mới (format RAW mới) chưa được LibRaw hỗ trợ | Trung bình | Trung bình | Fallback embedded JPEG; theo dõi bản phát hành LibRaw; cân nhắc DNG Converter |
+| Antivirus/SmartScreen chặn bộ cài | Trung bình | Trung bình | Ký số ngay từ beta; không dùng packer/obfuscator; nộp mẫu cho các hãng AV |
+| Chất lượng body reshape gây artefact, ảnh hưởng uy tín | Cao | Trung bình | Mặc định tắt; hàng "cần duyệt"; giới hạn mức tối đa; phát hành dạng beta |
+| Crack/chia sẻ key | Thấp–TB | Cao | Ràng buộc thiết bị mềm + giá hợp lý; tính năng cloud (preset, model pack mới) là lợi ích của bản chính hãng |
+| Cạnh tranh (Aftershoot, Imagen, Evoto, Excire…) | Trung bình | Cao | Khác biệt bằng: chạy local, giá theo thị trường VN, preset/phong cách cưới Việt, tích hợp Framory, hỗ trợ tiếng Việt |
+| DirectML ngừng phát triển tích cực | Trung bình | Trung bình | Trừu tượng hoá EP; đánh giá Windows ML / OpenVINO / CUDA EP |
+
+## Open planning questions (TBD)
+
+- ~~Full-time hay part-time?~~ → **full-time** (chốt 2026-12-12).
+- Bộ dữ liệu đánh giá (job thật có nhãn Pick của photographer) lấy từ đâu, có thoả thuận dùng dữ liệu chưa?
+- Ngân sách mua thiết bị test (GPU AMD/Intel, máy Mac) và chứng chỉ ký số.
+- Beta tester: danh sách 10–20 photographer, kênh liên lạc (Zalo group/Discord)?
+- Tự xây license server (Phase 5) hay dùng dịch vụ có sẵn (giảm 1–2 tuần)?
+- Phát hành Windows trước, macOS sau, hay cùng lúc?

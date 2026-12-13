@@ -1,0 +1,60 @@
+# Build output
+target/
+dist/
+build/
+out/
+*.pdb
+
+# Node
+node_modules/
+.pnpm-store/
+.turbo/
+
+# Python (tools/)
+.venv/
+__pycache__/
+*.pyc
+
+# RAW / sample images: never commit (large, client photos)
+*.CR2
+*.cr2
+*.CR3
+*.cr3
+*.ARW
+*.arw
+*.NEF
+*.nef
+*.RAF
+*.raf
+*.DNG
+*.dng
+*.ORF
+*.orf
+*.RW2
+*.rw2
+raw-samples/
+lut-samples/
+
+# App caches & catalogs created during dev
+cache/
+*.pa.json
+*.db
+*.db-wal
+*.db-shm
+
+# Models (distributed via model packs, not git)
+*.onnx
+
+# Secrets & local config
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+
+# OS / editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/*
+!.vscode/extensions.json

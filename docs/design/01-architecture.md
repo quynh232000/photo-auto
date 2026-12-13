@@ -1,0 +1,245 @@
+# Moc Studio — Kiến trúc
+
+> Cấu trúc hệ thống. Chỉ thiết kế, chưa có code.
+> Đặc tả thuật toán, thứ tự toán màu và registry model: [05-pipeline-spec.md](./05-pipeline-spec.md).
+
+## System context
+
+Moc Studio là một **ứng dụng desktop local-first**. Mọi việc nặng (giải mã RAW, AI, render) chạy trên máy người dùng. Cloud chỉ làm ba việc nhẹ: xác thực license, phát hành preset/model pack/bản cập nhật, và (tuỳ chọn, sau MVP) làm proxy Generative Fill. Ảnh của khách hàng **không bao giờ rời máy**, trừ khi người dùng chủ động gọi một tính năng cloud và đã đồng ý.
+
+```text
+             ┌────────────────────────── Máy người dùng ─────────────────────────────┐
+ Photographer│  ┌──────────────┐   invoke/events   ┌───────────────────────────────┐ │
+ ───────────►│  │ UI (React,   │◄─────────────────►│ Rust core (Tauri)             │ │
+             │  │ WebGL2)      │  pa:// protocol   │ catalog · raw · jobs · render │ │
+             │  └──────────────┘◄──── (binary) ────┤ license · updater             │ │
+             │                                     └──────┬────────────┬───────────┘ │
+             │                     stdio/IPC (msgpack) ▲  │            │ đọc/ghi     │
+             │                                     ┌───┴──▼──────┐  ┌──▼──────────┐  │
+             │                                     │ pa-ai-worker│  │ Ổ đĩa:      │  │
+             │                                     │ ONNX Runtime│  │ RAW gốc(RO) │  │
+             │                                     │ DML/CoreML  │  │ catalog.db  │  │
+             │                                     └─────────────┘  │ cache/      │  │
+             │                                                      │ export/     │  │
+             └───────────────────────────┬──────────────────────────┴─────────────┴──┘
+                                         │ HTTPS (license, manifest, tải gói)
+                         ┌───────────────▼─────────────────┐     ┌─────────────────────┐
+                         │ Cloud API (NestJS + Postgres)   │────►│ Cloudflare R2 + CDN │
+                         │ license · preset · update       │     │ bộ cài, model, LUT  │
+                         └───────────────┬─────────────────┘     └─────────────────────┘
+                                         │ (sau MVP) proxy có tính credit
+                                         ▼
+                              Fal.ai / Replicate (Generative Fill)
+```
+
+**Tác nhân bên ngoài:** photographer/editor · nhà cung cấp thanh toán (TBD) · Cloudflare R2 · nhà cung cấp GPU cloud (sau MVP) · Framory (sau MVP).
+
+## Runnable units / components
+
+### Desktop shell — `apps/desktop` (Tauri v2 app)
+- **Trách nhiệm:** cửa sổ, menu, phím tắt, vòng đời app. Chứa UI React và Rust core trong cùng một tiến trình.
+- **Tech:** Tauri v2, WebView2 (Windows) / WKWebView (macOS).
+- **Talks to:** `pa-ai-worker` (sinh tiến trình con), Cloud API, hệ thống file.
+- **Exposes:** UI. Không mở cổng mạng nào.
+
+### UI — `apps/desktop/src` (web app chạy trong webview)
+- **Trách nhiệm:** lưới ảnh ảo hoá (hàng nghìn ô), màn so sánh burst, Develop với canvas WebGL2, histogram, panel preset, hàng đợi job, cài đặt.
+- **Tech:** React + TypeScript + Tailwind, React Query (gọi tới Rust như một "server" qua `invoke`), Zustand (state cục bộ theo module), `@photo-auto/gl-pipeline` (WebGL2 + GLSL).
+- **Talks to:** Rust core qua `invoke` (lệnh), `event` (tiến độ job), custom protocol `pa://` (dữ liệu ảnh nhị phân).
+- **Exposes:** giao diện người dùng.
+
+### Rust core — `apps/desktop/src-tauri` + `crates/*` (thư viện trong tiến trình chính)
+- **Trách nhiệm:**
+  - `pa-catalog`: SQLite catalog (dự án, ảnh, recipe, nhóm, điểm, job), migration.
+  - `pa-raw`: FFI tới LibRaw: đọc EXIF, embedded JPEG, giải mã half-size/full-size.
+  - `pa-color`: đặc tả toán màu + bản cài đặt CPU (SIMD) dùng cho xuất file và golden test.
+  - `pa-render`: dựng ảnh xuất từ RAW + EditRecipe (CPU, sau này thêm wgpu), libvips để resize/ICC/encode.
+  - `pa-jobs`: hàng đợi job bền vững (lưu trong SQLite), scheduler theo lớp tài nguyên (IO / CPU / GPU), huỷ, tạm dừng, chạy tiếp sau crash.
+  - `pa-license`: kiểm tra token license đã ký, HWID, thời gian ân hạn offline.
+  - Updater: plugin updater của Tauri, manifest đã ký.
+- **Tech:** Rust (tokio, rayon, sqlx, `libraw-sys`/bindgen, `libvips`, `fast_image_resize`, `zstd`).
+- **Talks to:** SQLite, hệ thống file, `pa-ai-worker`, Cloud API.
+- **Exposes:** lệnh Tauri (`#[tauri::command]`), event, handler cho `pa://`.
+
+### AI worker — `crates/pa-ai-worker` (tiến trình con)
+- **Trách nhiệm:** nạp model ONNX, chạy inference theo lô (phát hiện mặt, landmark, embedding, pose, matting, segmentation da, LaMa). Trả kết quả có cấu trúc (vector, bbox, landmark) hoặc mask (ghi vào file cache, chỉ trả đường dẫn).
+- **Tech:** Rust + `ort` (ONNX Runtime). Chọn EP lúc khởi động: DirectML → CUDA (nếu có) → CPU trên Windows; CoreML → CPU trên macOS.
+- **Talks to:** Rust core qua stdin/stdout (khung độ dài + MessagePack). Dữ liệu ảnh truyền qua file tạm hoặc shared memory, không đi qua pipe.
+- **Exposes:** giao thức RPC nội bộ: `load_model`, `infer_batch`, `unload`, `health`.
+- **Vì sao tách tiến trình:** lỗi driver GPU hoặc tràn VRAM chỉ làm sập worker, không sập app. Core tự khởi động lại worker và thử lại job với EP=CPU. VRAM cũng được giải phóng sạch khi worker thoát.
+
+### Cloud API — `apps/cloud-api` (service)
+- **Trách nhiệm:** kích hoạt/huỷ kích hoạt license theo thiết bị, cấp token license đã ký (Ed25519), phát manifest cập nhật và model pack, phân phối preset của studio (sau MVP), webhook thanh toán.
+- **Tech:** NestJS (theo modular-backend: modules + Clean layers, Drizzle), PostgreSQL, R2 (URL tải có chữ ký).
+- **Talks to:** PostgreSQL, R2, nhà cung cấp thanh toán (webhook), email giao dịch.
+- **Exposes:** HTTPS REST `/v1/licenses/*`, `/v1/updates/*`, `/v1/packs/*`, `/v1/presets/*`.
+
+### Admin web — `apps/admin-web` (TBD)
+- **Trách nhiệm:** tra cứu license, reset thiết bị, cấp license thủ công.
+- **Ghi chú:** có thể bỏ nếu dùng dịch vụ license/thanh toán có sẵn trang quản trị.
+
+## Frontend module map (if applicable)
+
+> Phân rã ở mức thiết kế, theo chuẩn modular (`app/` → `modules/` → `core/`, phụ thuộc một chiều).
+
+- **Các module (`modules/*`):**
+  | Module | Nội dung |
+  |---|---|
+  | `library` | nhập thư mục, cây thư mục/dự án, lưới ảnh ảo hoá, bộ lọc (cờ, sao, điểm), metadata |
+  | `culling` | cụm burst, màn so sánh 2–4 tấm, điểm nét/mắt, tự Pick, phím tắt P/X/1–5 |
+  | `develop` | canvas, thanh trượt, tone curve, HSL, histogram, trước/sau, copy/paste/sync cài đặt |
+  | `presets` | thư viện preset (LUT + tham số), nhập `.cube`, preset của studio |
+  | `normalize` | xem và duyệt kết quả cụm cảnh, độ mạnh chuẩn hoá |
+  | `retouch` *(sau MVP)* | cọ mask, xoá vật thể, da, hình thể |
+  | `export` | profile xuất, hàng đợi, đổi tên file, watermark (TBD) |
+  | `jobs` | trung tâm tiến độ job nền, huỷ/tạm dừng |
+  | `account` | license, kích hoạt, cập nhật |
+  | `settings` | GPU/EP, thư mục cache, dung lượng cache, ngôn ngữ |
+- **Primitive trung lập domain (`core/`):** `ui` (design system), `ipc` (bọc `invoke`/`listen`/`pa://` có kiểu), `gl` (dùng lại `@photo-auto/gl-pipeline`), `virtual-grid`, `hotkeys`, `i18n`, `config`, `lib`.
+- **Entity có thể dùng chung:** `Photo` (library, culling, develop, export) và `EditRecipe` (develop, presets, normalize, export) được ≥ 3 module dùng. Đây là tín hiệu sớm cho một lớp `entities`. Đề xuất: lúc đầu đặt type ở `@photo-auto/shared-types` (sinh từ Rust), **chưa** tạo lớp `entities` cho tới khi có logic dùng chung thật.
+- **Ghép module (route layer):**
+  - `/library` = library + jobs (badge)
+  - `/cull/:projectId` = culling + library (filmstrip)
+  - `/develop/:photoId` = develop + presets + normalize + library (filmstrip)
+  - `/export` = export + jobs
+
+## Data & storage
+
+- **Kho dữ liệu:**
+  | Nơi | Nội dung | Ghi chú |
+  |---|---|---|
+  | Thư mục RAW gốc | file RAW/JPEG của người dùng | **chỉ đọc**, không bao giờ ghi |
+  | `catalog.db` (SQLite, WAL) | dự án, ảnh, EXIF đã parse, cờ/sao, điểm AI, embedding (BLOB f16), cụm, EditRecipe (JSON + version), job, profile xuất | một catalog cho mỗi dự án (job chụp), dễ sao lưu và chuyển máy. Kèm **một DB toàn cục nhỏ** (`global.db` trong thư mục app) cho preset, cài đặt, danh sách dự án gần đây (chốt 2026-12-12) |
+  | `<catalog>/cache/thumbs` | thumbnail 320 px WebP | sinh lúc nhập |
+  | `<catalog>/cache/previews` | preview 2048 px từ embedded JPEG | cho lưới/culling |
+  | `<catalog>/cache/develop` | ảnh làm việc half-size, linear, f16 nén zstd | LRU, có ngân sách dung lượng (mặc định 20 GB) |
+  | `<catalog>/masks` | mask AI và mask cọ (PNG 8-bit / RLE) | tham chiếu từ EditRecipe theo hash |
+  | `<ảnh>.pa.json` cạnh ảnh gốc | bản sao EditRecipe | bật/tắt được. Ghi nguyên tử. Dùng khi khôi phục catalog |
+  | `%APPDATA%/…/models` | model pack ONNX | dùng chung cho các catalog |
+  | PostgreSQL (cloud) | tài khoản, license, thiết bị, kích hoạt, preset studio, bản phát hành | |
+  | R2 | bộ cài, model pack, preset, manifest | URL có chữ ký |
+- **Sở hữu:** Rust core là nơi duy nhất ghi `catalog.db` và cache. UI chỉ đọc qua lệnh. Worker chỉ ghi vào thư mục mask/tạm do core cấp.
+- **Luồng dữ liệu (tổng quát):**
+  1. *Nhập:* quét → EXIF + embedded JPEG → thumbnail/preview → ghi bản ghi `Photo`.
+  2. *Phân tích:* job AI đọc preview → worker → điểm/embedding/landmark → catalog.
+  3. *Develop:* core giải mã half-size → cache f16 → UI tải qua `pa://` thành float texture → shader áp EditRecipe → canvas.
+  4. *Xuất:* core giải mã full-size → `pa-color` áp EditRecipe → ops AI (mask) → libvips resize/ICC/encode → file đích.
+
+## Integrations
+
+| Hệ thống ngoài | Chiều | Giao thức / xác thực | Ghi chú |
+|---|---|---|---|
+| Cloud API của mình | out | HTTPS REST, token license ký Ed25519 + device ID | app vẫn chạy khi offline trong thời gian ân hạn |
+| Cloudflare R2 / CDN | out | HTTPS, URL có chữ ký | bộ cài, model pack (kiểm SHA-256), preset |
+| Tauri Updater | out | manifest JSON ký bằng minisign | khoá ký giữ offline |
+| Nhà cung cấp thanh toán (TBD) | in (webhook) | HMAC webhook | Paddle / Lemon Squeezy (quốc tế, lo cả VAT) · VNPay/MoMo/chuyển khoản (VN) |
+| Fal.ai / Replicate *(sau MVP)* | out qua proxy cloud | API key nằm ở server, không ở client | tính credit, gửi ảnh cắt nhỏ, cần đồng ý rõ ràng |
+| Framory *(sau MVP)* | out | OAuth / API token | đẩy ảnh đã xuất vào section của project |
+
+## Cross-cutting concerns
+
+- **AuthN/AuthZ:**
+  - Desktop: không có tài khoản người dùng trong app. Chỉ có license key → token license (JWT/PASETO ký Ed25519, chứa `license_id`, `device_hash`, `features`, `exp`). Token được kiểm offline bằng public key nhúng trong app. Gia hạn trực tuyến mỗi 7 ngày, ân hạn offline 14–30 ngày (TBD).
+  - Cloud: API key cho admin, rate limit endpoint kích hoạt.
+- **Bảo mật & bí mật:**
+  - Không nhúng secret của bên thứ ba vào client.
+  - Khoá ký updater và khoá ký license giữ offline (hoặc trong KMS).
+  - Chống crack ở mức **hợp lý**: kiểm token ở nhiều điểm, ràng buộc HWID "mềm" (cho đổi máy N lần/năm). Không đầu tư vào obfuscation nặng: tốn công và dễ gây báo nhầm antivirus.
+  - Quyền riêng tư: ảnh khách không lên mạng. Telemetry tắt mặc định (opt-in), chỉ gửi sự kiện ẩn danh và crash report đã lọc đường dẫn.
+- **Observability:**
+  - Desktop: `tracing` ghi log xoay vòng vào thư mục app. Lệnh "Xuất gói chẩn đoán" (log + thông tin GPU/EP + phiên bản model, không kèm ảnh). Crash report qua Sentry (opt-in).
+  - Cloud: log có cấu trúc, healthcheck, uptime monitor.
+- **Xử lý lỗi & khả năng phục hồi:**
+  - Job idempotent theo khoá `(photo_id, op, input_hash, model_version)`. Có kết quả rồi thì bỏ qua.
+  - Job ghi trạng thái vào SQLite, chạy tiếp sau khi app crash.
+  - Worker AI sập → khởi động lại với backoff. Sập 2 lần liên tiếp trên cùng một ảnh → đánh dấu lỗi ảnh đó, chạy tiếp lô. EP GPU lỗi → hạ xuống CPU và báo người dùng.
+  - Xuất file: ghi `*.tmp` rồi rename. Không bao giờ ghi đè file đích nếu chưa được cho phép.
+  - File RAW không đọc được / camera chưa hỗ trợ → vẫn nhập bằng embedded JPEG, gắn nhãn "chưa hỗ trợ develop".
+  - **Đường dẫn Unicode trên Windows:** mọi thao tác mở file (LibRaw, libvips, SQLite) phải dùng API UTF-16/wide (`libraw_open_wfile`, …). API `char*` ANSI của LibRaw lỗi với tên thư mục có dấu tiếng Việt (đã xác nhận 2026-12-13). Bộ test RAW phải có ít nhất một đường dẫn có dấu.
+- **Cấu hình & môi trường:**
+  - Desktop: kênh `stable` / `beta` (manifest updater riêng). Feature flag lấy từ claim `features` trong token license (vd. `retouch`, `genfill`).
+  - Cloud: `dev` / `prod`, cấu hình qua biến môi trường.
+- **Hiệu năng (ngân sách mục tiêu; xác minh ở Phase 0):**
+  | Thao tác | Mục tiêu | Máy tham chiếu |
+  |---|---|---|
+  | Nhập + thumbnail | ≥ 30 ảnh/giây | SSD NVMe, 8 nhân |
+  | Phân tích culling | ≥ 10 ảnh/giây | RTX 3050 / M1 |
+  | Mở ảnh vào Develop (cache nóng) | < 150 ms | |
+  | Mở ảnh vào Develop (cache nguội) | < 1,2 s | ảnh 45 MP |
+  | Kéo thanh trượt | ≥ 50 fps ở canvas 2560 px | |
+  | Xuất JPEG full-size, không AI | ≥ 1 ảnh/giây | 45 MP, 8 nhân |
+  | Bộ nhớ khi nhập 5.000 ảnh | < 2 GB RSS | |
+
+## Key technical decisions (ADR-lite)
+
+### ADR-01 · Tauri v2 thay vì Electron
+- **Decision:** giữ Tauri v2 như bản gốc.
+- **Why:** bộ cài nhỏ, tốn ít RAM. Core viết bằng Rust nên gọi thẳng LibRaw/ONNX được, không cần thêm lớp Node native addon.
+- **Alternatives considered:** Electron (nặng, nhưng Chromium đồng nhất trên mọi OS). Native Qt/egui (UI phức tạp tốn công hơn). Chấp nhận rủi ro khác biệt WebView2 và WKWebView, test cả hai trong CI.
+
+### ADR-02 · AI inference bằng Rust + `ort` trong tiến trình riêng, bỏ Python sidecar *(đảo quyết định gốc)*
+- **Decision:** mọi model được export sang ONNX từ trước. Inference chạy trong `pa-ai-worker` (Rust). Python chỉ nằm trong `tools/model-export` để export/quantize/tạo golden data.
+- **Why:** gói Python (onnxruntime + opencv + mediapipe + numpy) qua PyInstaller/Nuitka thường thêm vài trăm MB, khởi động chậm, hay bị antivirus báo nhầm, và phải đóng gói riêng cho từng OS/kiến trúc. Mọi model trong danh sách đều export ONNX được. Tiền/hậu xử lý (resize, normalize, NMS, warp) viết bằng Rust không khó. Tách tiến trình vẫn giữ được ưu điểm cách ly lỗi của sidecar.
+- **Alternatives considered:** Python sidecar (prototype nhanh hơn, nhưng phân phối khó). Inference ngay trong tiến trình chính (crash GPU sẽ kéo sập app). MediaPipe bản C++ (build phức tạp).
+- **Hệ quả:** prototype thuật toán vẫn làm trong Jupyter. Khi chốt thì port sang Rust, kiểm bằng golden output (sai lệch tensor < 1e-3).
+
+### ADR-03 · Một đặc tả màu, hai bản cài đặt, kiểm thử tương đương
+- **Decision:** `pa-color` định nghĩa thứ tự và công thức từng phép (xem [05 §2](./05-pipeline-spec.md#2-pipeline-màu-color-pipeline)). Preview dùng GLSL (WebGL2, float texture). Xuất file dùng Rust CPU (SIMD + rayon), giai đoạn sau có thể chuyển sang wgpu compute. CI chạy bộ golden image: ΔE2000 trung bình ≤ 0,5 và P99 ≤ 1,5 giữa preview (đọc lại bằng headless WebGL) và bản xuất.
+- **Why:** bản gốc dùng WebGL cho preview và libvips cho xuất. Libvips không có các phép kiểu Lightroom (tone curve tham số, HSL, highlights/shadows cục bộ, 3D LUT tứ diện), nên hai engine sẽ cho ra hai màu khác nhau. Lệch giữa màn hình và file xuất là lỗi tệ nhất với photographer.
+- **Alternatives considered:** render preview bằng Rust/wgpu rồi stream frame lên webview (độ trễ IPC, khó đạt 50 fps). Chỉ dùng WGSL qua WebGPU trong webview (WebGPU trên WKWebView/WebView2 chưa đủ ổn định để làm nền tảng; xem lại năm 2027).
+
+### ADR-04 · SQLite là nguồn sự thật, JSON sidecar chỉ là bản sao
+- **Decision:** EditRecipe nằm trong catalog. Nếu bật, ghi kèm `<file>.pa.json` (ghi nguyên tử, có `schema_version`, `engine_version`). Lúc nhập, nếu thấy `.pa.json` thì hỏi có khôi phục không.
+- **Why:** bản gốc lưu cả hai nơi mà không nói bên nào thắng khi lệch nhau. Một nguồn duy nhất tránh xung đột. Sidecar vẫn giữ lợi ích di động/sao lưu. Mask lưu thành file riêng vì nhét vào JSON thì quá nặng.
+
+### ADR-05 · Không gian màu làm việc
+- **Decision:** từ demosaic tới tone mapping: **scene-referred, tuyến tính, gam Rec.2020, float**. Sau tone mapping: display-referred, primaries Rec.709, hàm truyền **gamma 2.4** (BT.1886). Tone Curve, HSL, Vibrance và 3D LUT sáng tạo (`.cube`) đều áp trên không gian này (đúng với giả định của đa số LUT thương mại cho video/ảnh). Chỉ ở bước cuối mới chuyển sang OETF của đích. Xuất: sRGB (mặc định), Adobe RGB, Display P3 kèm ICC. Chi tiết: [05 §2](./05-pipeline-spec.md#2-pipeline-màu-color-pipeline).
+- **Why:** phơi sáng và WB chỉ đúng vật lý trên dữ liệu tuyến tính. LUT bán trên thị trường thường được làm cho đầu vào display-referred.
+- **TBD:** hỗ trợ LUT dạng log (input space khai báo trong metadata preset).
+
+### ADR-06 · Vai trò của LibRaw, libvips, OpenCV
+- **Decision:** LibRaw: giải mã + demosaic (AHD/DCB, X-Trans bằng 3-pass). Libvips: resize chất lượng cao, chuyển ICC, encode JPEG (mozjpeg)/TIFF, ghi EXIF/XMP. **Không dùng OpenCV** trong app. Phép hình học (warp, TPS, blur) tự viết hoặc dùng crate Rust nhỏ, để tránh kéo theo dependency C++ lớn.
+- **Why:** giảm kích thước và độ phức tạp khi build đa nền tảng.
+
+### ADR-07 · Smart Normalize theo cụm cảnh
+- **Decision:** gom ảnh theo (khoảng thời gian EXIF + độ tương đồng màu + thông số phơi sáng) thành **cụm cảnh**. Ước lượng WB/EV cho cả cụm, sau đó chỉ tinh chỉnh từng ảnh trong biên độ nhỏ.
+- **Why:** chuẩn hoá từng tấm riêng làm các ảnh liên tiếp lệch màu nhau ("nhấp nháy"). Album cưới cần đồng nhất theo cảnh.
+
+### ADR-08 · Model pack tải theo nhu cầu
+- **Decision:** bộ cài chỉ chứa ONNX Runtime và các model culling nhỏ (< 30 MB). Model retouch (matting, LaMa, pose) là "gói" tải từ R2 khi bật tính năng, kiểm SHA-256, có version.
+- **Why:** bộ cài nhỏ. Cập nhật model không cần phát hành lại app.
+
+### ADR-09 · Truyền ảnh UI ↔ core qua custom protocol
+- **Decision:** dữ liệu nhị phân (thumbnail, preview, texture f16) phục vụ qua `pa://` (Tauri custom URI scheme handler, có cache header). `invoke` chỉ chở JSON nhỏ.
+- **Why:** serialize JSON/base64 một khung 2560×1700 f16 (~26 MB) qua IPC quá chậm.
+
+### ADR-10 · Cloud backend NestJS + PostgreSQL + R2
+- **Decision:** theo chuẩn backend của team (modular-backend: NestJS, Drizzle). Bỏ phương án Laravel.
+- **Why:** dùng chung TypeScript và schema với `shared-types`, theo chuẩn có sẵn của team.
+- **Alternatives considered:** dùng hẳn dịch vụ license (Keygen, Lemon Squeezy license API). Hợp lý nếu muốn giảm việc ở Phase 5; quyết ở [03](./03-planning.md).
+
+### ADR-11 · Tên và thương hiệu khai báo tập trung, tách khỏi định danh kỹ thuật
+- **Decision:** tên thương mại hiện tại là **Moc Studio** (chốt 2026-12-12). Không viết cứng tên này ở bất kỳ đâu trong code. Mọi thông tin thương hiệu nằm trong **một file duy nhất** `config/brand.json` (có trong repo, không phải secret). Các nơi dùng đều đọc từ file này:
+  | Nơi dùng | Cách lấy |
+  |---|---|
+  | Tauri (`tauri.conf.json`: `productName`, tiêu đề cửa sổ, tên bộ cài) | script build sinh từ `brand.json` |
+  | Rust core | `build.rs` sinh hằng số trong crate nhỏ `pa-brand` (`PRODUCT_NAME`, …) |
+  | UI React | module sinh tự động `@photo-auto/brand`. Chuỗi i18n dùng biến `{productName}`, không viết tên trực tiếp |
+  | Cloud API, email, landing | đọc cùng file lúc build |
+- **Hằng số hay env:** thông tin thương hiệu giống nhau ở mọi môi trường nên là **hằng số build-time**. Biến môi trường chỉ dành cho giá trị khác nhau theo môi trường: URL Cloud API, kênh cập nhật, DSN crash report.
+- **Hai lớp, quy tắc đổi khác nhau:**
+  | Lớp | Gồm | Đổi được không |
+  |---|---|---|
+  | Hiển thị | `productName`, `shortName`, tagline, logo/icon, domain, email hỗ trợ, URL trang chủ | đổi bất cứ lúc nào, chỉ cần sửa `brand.json` và build lại |
+  | Định danh ổn định | bundle identifier (TBD, **không** chứa tên thương mại), tên thư mục dữ liệu app, tên service trong Keychain/Credential Manager, URL scheme, phần mở rộng sidecar `.pa.json`, prefix mã nội bộ `pa-*` / `@photo-auto/*` | chốt trước bản phát hành đầu tiên, **sau đó không đổi** |
+- **Why:** đổi lớp định danh sau khi đã phát hành sẽ làm hỏng tự động cập nhật, mất license đã lưu và mất đường dẫn tới catalog của người dùng. Tách hai lớp cho phép đổi tên thương mại (hoặc làm bản white-label cho studio sau này) mà không ảnh hưởng người dùng cũ.
+- **Kiểm tra:** CI (và Lefthook) chặn chuỗi tên thương mại xuất hiện ngoài `config/brand.json` và các file được sinh ra từ nó.
+
+## Open architecture questions (TBD)
+
+- ~~Catalog theo dự án hay toàn cục?~~ → **chốt:** mỗi dự án một `catalog.db` + một `global.db` nhỏ dùng chung. Đồng bộ preset studio và liên kết Framory sau này chỉ đụng tới `global.db`.
+- Xuất file bằng wgpu compute ngay từ đầu hay để sau? (đề xuất: CPU trước, đo hiệu năng rồi mới quyết)
+- Shared memory hay file tạm cho dữ liệu worker? (đề xuất: file tạm trên SSD trước, đơn giản)
+- DirectML đang ở chế độ bảo trì; cần đánh giá Windows ML / OpenVINO EP cho GPU Intel, AMD.
+- Có hỗ trợ GPU tích hợp cũ (Intel UHD) không, hay chỉ chạy AI bằng CPU trên các máy đó?
+- Định dạng token license: JWT hay PASETO v4.public.
