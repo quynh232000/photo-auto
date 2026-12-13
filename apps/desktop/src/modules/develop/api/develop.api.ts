@@ -66,3 +66,11 @@ export const savePreset = (name: string, includeWbExposure: boolean, recipe: Edi
 
 /** Xoá một preset theo `id`. */
 export const deletePreset = (id: string) => command<void>("presets_delete", { id });
+
+/**
+ * Mở hộp thoại nhập file hoặc cả thư mục preset Lightroom (`.xmp`) vào dự án hiện tại.
+ * @param folderMode `true` để chọn cả thư mục `.xmp`, `false` để chọn từng file `.xmp`
+ * @returns số preset đã nhập thành công
+ */
+export const importXmpPresets = (folderMode: boolean) =>
+  command<number>("presets_import_xmp", { folderMode });

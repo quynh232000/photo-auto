@@ -28,6 +28,7 @@ mod matrix;
 mod oklch;
 mod pipeline;
 mod recipe;
+mod xmp;
 
 pub use curve::{CURVE_SAMPLES, ToneCurveLut};
 pub use delta_e::{ciede2000, delta_e_srgb, linear_to_srgb, srgb_to_lab, srgb_to_linear};
@@ -43,3 +44,4 @@ pub use recipe::{
     BasicAdjust, CropRect, ENGINE_VERSION, EditRecipe, HslAdjust, HslBand, LutRef, NormalizeAdjust, ParametricCurve,
     SCHEMA_VERSION, ToneCurve,
 };
+pub use xmp::{ParsedXmpPreset, parse_xmp_file, parse_xmp_str};

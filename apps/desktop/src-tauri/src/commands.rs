@@ -371,3 +371,45 @@ pub async fn develop_write_sidecar(state: State<'_, AppState>, photo_id: PhotoId
     let catalog = state.catalog().await?;
     presets::write_sidecar(&catalog, photo_id).await
 }
+
+/// Mở hộp thoại chọn 1 hoặc nhiều file preset Lightroom (`.xmp`) hoặc cả thư mục `.xmp`
+/// và nhập vào dự án hiện tại. Trả về số lượng preset đã nhập.
+#[tauri::command]
+pub async fn presets_import_xmp(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    folder_mode: bool,
+) -> Result<usize, String> {
+    let catalog = state.catalog().await?;
+    let root = catalog.paths().root.clone();
+
+    let paths: Vec<PathBuf> = tokio::task::spawn_blocking(move || {
+        if folder_mode {
+            app.dialog()
+                .file()
+                .set_title("Chọn thư mục chứa preset Lightroom (.xmp)")
+                .blocking_pick_folder()
+                .map(|p| vec![PathBuf::from(p.to_string())])
+                .unwrap_or_default()
+        } else {
+            app.dialog()
+                .file()
+                .set_title("Chọn file preset Lightroom (.xmp)")
+                .add_filter("Lightroom Preset", &["xmp"])
+                .blocking_pick_files()
+                .map(|list| list.into_iter().map(|p| PathBuf::from(p.to_string())).collect())
+                .unwrap_or_default()
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+
+    if paths.is_empty() {
+        return Ok(0);
+    }
+
+    let imported = tokio::task::spawn_blocking(move || presets::import_xmp_paths(&root, &paths))
+        .await
+        .map_err(|e| e.to_string())??;
+    Ok(imported.len())
+}

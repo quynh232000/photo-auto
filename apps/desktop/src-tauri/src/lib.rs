@@ -50,6 +50,7 @@ pub fn run() {
             commands::presets_save,
             commands::presets_delete,
             commands::presets_apply_batch,
+            commands::presets_import_xmp,
         ])
         .build(tauri::generate_context!())
         .expect("không khởi tạo được ứng dụng Tauri");

@@ -3,10 +3,11 @@
 //! (ghi nguyên tử `.tmp` → rename, không bao giờ đụng file RAW gốc).
 
 use pa_catalog::{Catalog, PhotoId};
-use pa_color::{ENGINE_VERSION, EditRecipe, SCHEMA_VERSION};
+use pa_color::{ENGINE_VERSION, EditRecipe, SCHEMA_VERSION, parse_xmp_file};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
+use walkdir::WalkDir;
 
 /// Một preset đã lưu.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -184,4 +185,48 @@ pub async fn write_sidecar(catalog: &Catalog, photo_id: PhotoId) -> Result<Strin
     let bytes = serde_json::to_vec_pretty(&payload).map_err(|e| e.to_string())?;
     write_atomic_json(&sidecar_path, &bytes)?;
     Ok(sidecar_path.to_string_lossy().into_owned())
+}
+
+/// Nhập danh sách file `.xmp` (hoặc quét đệ quy nếu đường dẫn là thư mục) và lưu thành
+/// preset JSON trong `<project>/presets/`. Trả về danh sách preset vừa nhập thành công.
+pub fn import_xmp_paths(project_root: &Path, inputs: &[PathBuf]) -> Result<Vec<PresetItem>, String> {
+    let mut xmp_files = Vec::new();
+    for input in inputs {
+        if input.is_dir() {
+            for entry in WalkDir::new(input).follow_links(false).into_iter().flatten() {
+                if entry.file_type().is_file()
+                    && entry
+                        .path()
+                        .extension()
+                        .and_then(|e| e.to_str())
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("xmp"))
+                {
+                    xmp_files.push(entry.into_path());
+                }
+            }
+        } else if input.is_file() {
+            xmp_files.push(input.clone());
+        }
+    }
+    xmp_files.sort();
+
+    let mut imported = Vec::new();
+    for (idx, path) in xmp_files.iter().enumerate() {
+        if let Ok(parsed) = parse_xmp_file(path) {
+            // Cộng nhẹ `idx` vào timestamp để tránh trùng tên file khi nhập nhanh nhiều preset.
+            let ts = now_ms() + idx as i64;
+            let item = PresetItem {
+                id: make_preset_id(&parsed.name, ts),
+                name: parsed.name,
+                include_wb_exposure: parsed.includes_wb_exposure,
+                recipe: parsed.recipe,
+                created_at: ts,
+            };
+            let dest = presets_dir(project_root).join(format!("{}.json", item.id));
+            let bytes = serde_json::to_vec_pretty(&item).map_err(|e| e.to_string())?;
+            write_atomic_json(&dest, &bytes)?;
+            imported.push(item);
+        }
+    }
+    Ok(imported)
 }

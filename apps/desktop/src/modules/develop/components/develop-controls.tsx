@@ -20,6 +20,8 @@ export interface DevelopControlsProps {
   onRestoreHistory: (seq: number) => void;
   /** Gọi khi người dùng lưu recipe hiện tại thành preset mới. */
   onSavePreset: (name: string, includeWbExposure: boolean) => Promise<void>;
+  /** Gọi khi người dùng nhập preset Lightroom (`.xmp`) từ file hoặc thư mục. */
+  onImportXmp: (folderMode: boolean) => Promise<void>;
   /** Gọi khi người dùng xoá một preset. */
   onDeletePreset: (id: string) => void;
   /** Gọi khi người dùng bấm lưu ngay. */
@@ -97,6 +99,7 @@ export function DevelopControls({
   presets,
   onRestoreHistory,
   onSavePreset,
+  onImportXmp,
   onDeletePreset,
   onSaveNow,
   saving,
@@ -533,9 +536,43 @@ export function DevelopControls({
 
         {/* Preset */}
         <section className="flex flex-col gap-2 border-t border-neutral-800 pt-4">
-          <h2 className="text-xs font-semibold tracking-wide text-neutral-400 uppercase">
-            Preset ({presets.length})
-          </h2>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-xs font-semibold tracking-wide text-neutral-400 uppercase">
+              Preset ({presets.length})
+            </h2>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                disabled={presetBusy}
+                onClick={async () => {
+                  setPresetBusy(true);
+                  try {
+                    await onImportXmp(false);
+                  } finally {
+                    setPresetBusy(false);
+                  }
+                }}
+                className="rounded border border-neutral-700 px-1.5 py-0.5 text-[10px] text-neutral-300 hover:bg-neutral-800 disabled:opacity-40"
+              >
+                + File .xmp
+              </button>
+              <button
+                type="button"
+                disabled={presetBusy}
+                onClick={async () => {
+                  setPresetBusy(true);
+                  try {
+                    await onImportXmp(true);
+                  } finally {
+                    setPresetBusy(false);
+                  }
+                }}
+                className="rounded border border-neutral-700 px-1.5 py-0.5 text-[10px] text-neutral-300 hover:bg-neutral-800 disabled:opacity-40"
+              >
+                + Thư mục .xmp
+              </button>
+            </div>
+          </div>
           <form
             onSubmit={async (e) => {
               e.preventDefault();

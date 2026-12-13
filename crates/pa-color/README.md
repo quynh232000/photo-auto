@@ -14,6 +14,7 @@
 | `src/lut.rs` | Bộ đọc file `.cube`, nội suy tứ diện, nướng LUT hiển thị 65³ cho bước 7–10 |
 | `src/pipeline.rs` | `ColorPipeline` xử lý điểm ảnh và bộ đệm ảnh song song bằng `rayon` |
 | `src/delta_e.rs` | Đo sai lệch màu CIEDE2000 (ΔE2000) và OETF sRGB |
+| `src/xmp.rs` | Bộ đọc preset Lightroom / Camera Raw (`.xmp`) quy đổi sang `EditRecipe` |
 | `src/error.rs` | Kiểu lỗi `ColorError` |
 
 ## Kiểm tra

@@ -17,6 +17,7 @@ import { EmptyState } from "@/core/ui";
 import {
   deletePreset,
   getRecipe,
+  importXmpPresets,
   listHistory,
   listPresets,
   loadHistoryRecipe,
@@ -248,6 +249,14 @@ export function DevelopWorkspace({ photoId }: DevelopWorkspaceProps) {
             await savePreset(name, includeWb, recipe);
             await qc.invalidateQueries({ queryKey: developKeys.presets() });
             showToast(`Đã lưu preset "${name}"`);
+          }}
+          onImportXmp={async (folderMode) => {
+            const count = await importXmpPresets(folderMode);
+            if (count > 0) {
+              await qc.invalidateQueries({ queryKey: developKeys.presets() });
+              await qc.invalidateQueries({ queryKey: ["library", "presets"] });
+              showToast(`Đã nhập ${count} preset .xmp`);
+            }
           }}
           onDeletePreset={(id) => {
             void deletePreset(id).then(() =>
