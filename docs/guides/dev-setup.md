@@ -118,7 +118,8 @@ gh auth login
 | A6 vcpkg + LibRaw | ✅ | LibRaw 0.22.3 (1.258 dòng máy) |
 | A7 libvips | ✅ | 8.19.0 (x64-web) |
 | A8 Driver NVIDIA | ⏳ | đang 512.78, cần cập nhật |
-| A9 mise, gh, uv | ⏳ | mise 2026.12.6 · gh 2.106.1 · uv 0.13.15 · chưa `gh auth login` |
+| A9 mise, gh, uv | ✅ | mise 2026.12.6 · gh 2.106.1 · uv 0.13.15 · đã đăng nhập GitHub |
+| C1–C2 Repo | ✅ | GitHub private `photo-auto`, nhánh mặc định `main` |
 | A10 Kiểm tra tổng | ✅ | đọc được Sony ILCE-7M3 `.ARW` (đường dẫn có dấu, qua `open_wfile`) |
 
 ### Không cần cài tay
