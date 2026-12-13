@@ -1,0 +1,16 @@
+/* CSS toàn cục: Tailwind v4 + nền tối mặc định (ảnh được xem trên nền trung tính tối). */
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  @apply bg-neutral-900 text-neutral-200 antialiased select-none;
+}

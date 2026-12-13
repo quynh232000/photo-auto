@@ -66,3 +66,7 @@ spikes/*/src-tauri/gen/
 coverage/
 *.log
 CHANGELOG.tmp.md
+
+# Tauri: file sinh tự động
+apps/desktop/src-tauri/gen/
+apps/desktop/src-tauri/tauri.brand.conf.json

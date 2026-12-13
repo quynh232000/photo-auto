@@ -18,4 +18,5 @@ Cargo workspace của core Rust. Mỗi crate là một thư mục `pa-<tên>/` c
 
 - Mọi item public phải có doc comment tiếng Việt (`missing_docs` bật toàn workspace; CI chạy clippy `-D warnings`).
 - Crate không phụ thuộc Tauri; chỉ `apps/desktop/src-tauri` nối crate với UI.
+- `pa-brand` chỉ tạo khi phía Rust cần tên sản phẩm (UI đã có `@photo-auto/brand`; `productName` của Tauri sinh bằng `apps/desktop/scripts/brand-config.mjs`).
 - `spikes/` bị loại khỏi workspace; không copy code spike vào đây mà viết lại theo ADR.

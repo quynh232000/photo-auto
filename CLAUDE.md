@@ -9,6 +9,7 @@ Monorepo for a local-first desktop app (Tauri v2 + React + Rust core) that autom
 Phase 0 (spikes D1–D4, report D6) is done and approved; see [docs/reports/phase-0-report.md](docs/reports/phase-0-report.md). **Phase 1 is in progress.** The monorepo is scaffolded (pnpm + Turborepo for `apps/*` and `packages/*`, a Cargo workspace for `crates/*`), and product code is being added. [README.md](README.md) lists every root config file and command.
 
 **Language:**
+
 - Docs are in **Vietnamese**. Keep that language when editing them.
 - Identifiers and commit messages are in **English**.
 - **Code descriptions are in Vietnamese and mandatory** (rule from the project owner, see [00-overview § Quy ước mô tả code](docs/design/00-overview.md#quy-ước-mô-tả-code)):
@@ -29,13 +30,13 @@ Phase 0 (spikes D1–D4, report D6) is done and approved; see [docs/reports/phas
 
 ## Monorepo (Phase 1)
 
-| Path | Contents |
-|---|---|
-| `apps/desktop` | Tauri v2: `src/` React (`app/` → `modules/` → `core/`), `src-tauri/` Rust shell |
-| `crates/pa-*` | Rust core (`pa-raw`, `pa-color`, `pa-catalog`, `pa-jobs`, `pa-render`, `pa-ai`, `pa-ai-worker`, `pa-license`, `pa-brand`). Inherit `[workspace.package]` and `[workspace.lints]` (`missing_docs` on) |
-| `packages/*` | `@photo-auto/*` TS packages (`brand`, `shared-types`, `gl-pipeline`), single `src/index.ts` entry |
-| `config/brand.json` | the only place the commercial name lives |
-| `scripts/check-brand.mjs` | fails if the product name appears outside `brand.json` (`*.md` and `spikes/` are exempt) |
+| Path                      | Contents                                                                                                                                                                                                                                                                                                                                                             |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/desktop`            | Tauri v2: `src/` React (`app/` → `modules/` → `core/`), `src-tauri/` Rust shell (`pa-desktop`, in the Cargo workspace). Run `pnpm --filter @photo-auto/desktop tauri:dev` (or `tauri:build --no-bundle`) with `CARGO_TARGET_DIR=D:\dev\target\photo-auto`. UI → Rust only via `src/core/ipc` `command()`; hash router; React Query for Rust data, Zustand per module |
+| `crates/pa-*`             | Rust core (`pa-raw`, `pa-color`, `pa-catalog`, `pa-jobs`, `pa-render`, `pa-ai`, `pa-ai-worker`, `pa-license`, `pa-brand`). Inherit `[workspace.package]` and `[workspace.lints]` (`missing_docs` on)                                                                                                                                                                 |
+| `packages/*`              | `@photo-auto/*` TS packages (`brand`, `shared-types`, `gl-pipeline`), single `src/index.ts` entry                                                                                                                                                                                                                                                                    |
+| `config/brand.json`       | the only place the commercial name lives                                                                                                                                                                                                                                                                                                                             |
+| `scripts/check-brand.mjs` | fails if the product name appears outside `brand.json` (`*.md` and `spikes/` are exempt)                                                                                                                                                                                                                                                                             |
 
 Toolchain: Node 26 + pnpm 12 pinned in `.mise.toml` (installed under `D:\dev\mise`), Rust 1.100.1 in `rust-toolchain.toml`. `spikes/` is excluded from both workspaces.
 
@@ -60,6 +61,7 @@ Rules from [spikes/README.md](spikes/README.md):
 - When a spike finishes, update its README results section, the D-row in `03-planning.md`, and any affected ADR in `01-architecture.md`. Recent commits show the expected pattern.
 
 Status:
+
 - D1/D1b `raw-decode` done (→ ADR-12).
 - D2 `tauri-protocol` done on Windows (→ ADR-09 revised).
 - D3 `color-equivalence` done (→ ADR-03 baked 65³ LUT). D3a demosaic quality runs from `raw-decode --demosaic-quality`.

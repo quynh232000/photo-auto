@@ -1,0 +1,23 @@
+# Rust shell của app desktop: khởi tạo Tauri, đăng ký lệnh, nối UI với các crate `pa-*`.
+[package]
+name = "pa-desktop"
+version = "0.1.0"
+description = "Desktop shell (Tauri v2) of photo-auto"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "pa_desktop_lib"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+
+[lints]
+workspace = true

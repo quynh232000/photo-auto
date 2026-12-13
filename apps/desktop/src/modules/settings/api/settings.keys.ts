@@ -1,0 +1,10 @@
+/**
+ * @module modules/settings/api/settings.keys
+ * Bộ sinh khoá React Query của module cài đặt (riêng tư, không xuất ra ngoài module).
+ */
+export const settingsKeys = {
+  /** Gốc của mọi khoá thuộc module. */
+  all: ["settings"] as const,
+  /** Khoá cho thông tin app. */
+  appInfo: () => [...settingsKeys.all, "app-info"] as const,
+};

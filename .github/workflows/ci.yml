@@ -1,12 +1,14 @@
 # CI cho monorepo: kiểm tra TS (Biome gồm cả vòng import, types), Rust (fmt, clippy, test),
 # thương hiệu (ADR-11) và commit message. Phiên bản Node/pnpm lấy từ .mise.toml.
-# Build app desktop trên Windows + macOS được thêm khi apps/desktop tồn tại (Phase 1).
+# Build app desktop: Windows ở mỗi lần push lên main; macOS chỉ khi chạy tay
+# (workflow_dispatch) vì phút macOS của repo private đắt gấp 10 lần.
 name: ci
 
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 jobs:
   ts:
@@ -25,7 +27,15 @@ jobs:
       - uses: actions/checkout@v4
       # Workspace Cargo rỗng thì cargo báo lỗi "no members": chỉ chạy khi đã có crate.
       - id: has
-        run: echo "crates=$(ls crates/*/Cargo.toml 2>/dev/null | wc -l)" >> "$GITHUB_OUTPUT"
+        run: echo "crates=$(ls crates/*/Cargo.toml apps/*/src-tauri/Cargo.toml 2>/dev/null | wc -l)" >> "$GITHUB_OUTPUT"
+      # Thư viện hệ thống Tauri cần trên Linux (webkit2gtk 4.1).
+      - if: steps.has.outputs.crates != '0'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf
+      # generate_context! của Tauri cần thư mục frontendDist tồn tại lúc biên dịch.
+      - if: steps.has.outputs.crates != '0'
+        uses: jdx/mise-action@v2
+      - if: steps.has.outputs.crates != '0'
+        run: pnpm install --frozen-lockfile && pnpm --filter @photo-auto/desktop build
       # rustup đọc rust-toolchain.toml và tự cài đúng phiên bản + rustfmt/clippy.
       - if: steps.has.outputs.crates != '0'
         run: rustup show active-toolchain || rustup toolchain install
@@ -37,6 +47,21 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - if: steps.has.outputs.crates != '0'
         run: cargo test --workspace
+
+  desktop:
+    if: github.event_name != 'pull_request'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ github.event_name == 'workflow_dispatch' && fromJSON('["windows-latest","macos-latest"]') || fromJSON('["windows-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @photo-auto/desktop tauri:build --no-bundle
 
   commitlint:
     if: github.event_name == 'pull_request'

@@ -3,7 +3,7 @@
 # spikes/ bị loại trừ: mỗi spike là project độc lập, không bao giờ import vào sản phẩm.
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+members = ["crates/*", "apps/desktop/src-tauri"]
 exclude = ["spikes"]
 
 [workspace.package]

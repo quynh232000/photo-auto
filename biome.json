@@ -73,5 +73,10 @@
   "tailwind": {
     "mergeFunctions": ["clsx", "cn", "tw"],
     "variantFunctions": ["cva", "tv"]
+  },
+  "css": {
+    "parser": {
+      "tailwindDirectives": true
+    }
   }
 }

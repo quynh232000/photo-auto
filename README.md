@@ -6,16 +6,16 @@ Tài liệu thiết kế bắt đầu từ [docs/design/00-overview.md](docs/des
 
 ## Cấu trúc
 
-| Thư mục                | Nội dung                                                                                    |
-| ---------------------- | ------------------------------------------------------------------------------------------- |
-| [apps/](apps/)         | Ứng dụng chạy được: `desktop` (Tauri), `cloud-api` (NestJS). Chưa có (Phase 1)              |
-| [crates/](crates/)     | Cargo workspace các crate Rust `pa-*` (core: RAW, màu, render, AI, jobs). Chưa có (Phase 1) |
-| [packages/](packages/) | Package TypeScript dùng chung `@photo-auto/*`. Chưa có (Phase 1)                            |
-| [config/](config/)     | Cấu hình dùng chung toàn repo, gồm `brand.json`                                             |
-| [tools/](tools/)       | Công cụ offline (export model ONNX, golden images). Chưa có                                 |
-| [scripts/](scripts/)   | Script kiểm tra chạy trong hook và CI                                                       |
-| [spikes/](spikes/)     | Code thử nghiệm Phase 0, độc lập, **không** thuộc workspace nào                             |
-| [docs/](docs/)         | Thiết kế, hướng dẫn, báo cáo (tiếng Việt)                                                   |
+| Thư mục                | Nội dung                                                                                              |
+| ---------------------- | ----------------------------------------------------------------------------------------------------- |
+| [apps/](apps/)         | Ứng dụng chạy được: `desktop` (Tauri, đã có khung), `cloud-api` (NestJS, Phase 5)                     |
+| [crates/](crates/)     | Cargo workspace các crate Rust `pa-*`. Chưa có crate nào; workspace hiện gồm `apps/desktop/src-tauri` |
+| [packages/](packages/) | Package TypeScript dùng chung `@photo-auto/*` (hiện có `brand`)                                       |
+| [config/](config/)     | Cấu hình dùng chung toàn repo, gồm `brand.json`                                                       |
+| [tools/](tools/)       | Công cụ offline (export model ONNX, golden images). Chưa có                                           |
+| [scripts/](scripts/)   | Script kiểm tra chạy trong hook và CI                                                                 |
+| [spikes/](spikes/)     | Code thử nghiệm Phase 0, độc lập, **không** thuộc workspace nào                                       |
+| [docs/](docs/)         | Thiết kế, hướng dẫn, báo cáo (tiếng Việt)                                                             |
 
 ## Bắt đầu
 

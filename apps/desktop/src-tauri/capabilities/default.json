@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Quyền của cửa sổ chính: lệnh lõi mặc định + đặt tiêu đề cửa sổ (tên sản phẩm từ brand).",
+  "windows": ["main"],
+  "permissions": ["core:default", "core:window:allow-set-title"]
+}
