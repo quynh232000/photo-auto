@@ -3,9 +3,11 @@
  * Thanh công cụ đầu trang Thư viện: tên dự án, nút nhập thư mục RAW, tiến độ job nền,
  * bộ lọc (cờ, sao, nhãn màu, thư mục nguồn) và thanh chỉnh kích thước ô lưới.
  */
-import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
-import { pickFolder } from "../api/library.api";
+import { getCopiedRecipe, subscribeRecipeClipboard } from "@/core/lib/recipe-clipboard";
+import { applyRecipeBatch, listLibraryPresets, pickFolder } from "../api/library.api";
 import { useCloseProject, useImportSource } from "../hooks/use-library";
 import { COLOR_LABELS } from "../lib/format";
 import { useLibraryStore } from "../store/library.store";
@@ -34,10 +36,20 @@ const FLAG_OPTIONS: ReadonlyArray<{ value: Flag | undefined; label: string }> = 
 export function LibraryToolbar({ project, totalPhotos, sources, jobCounts }: LibraryToolbarProps) {
   const navigate = useNavigate();
   const [importError, setImportError] = useState<string | null>(null);
+  const [batchNotice, setBatchNotice] = useState<string | null>(null);
+  const [hasCopied, setHasCopied] = useState(() => getCopiedRecipe() !== null);
+
+  useEffect(() => subscribeRecipeClipboard(() => setHasCopied(getCopiedRecipe() !== null)), []);
+
+  const presetsQuery = useQuery({
+    queryKey: ["library", "presets"],
+    queryFn: listLibraryPresets,
+  });
 
   const filter = useLibraryStore((s) => s.filter);
   const tileSize = useLibraryStore((s) => s.tileSize);
-  const selectedCount = useLibraryStore((s) => s.selectedIds.length);
+  const selectedIds = useLibraryStore((s) => s.selectedIds);
+  const selectedCount = selectedIds.length;
   const activeId = useLibraryStore((s) => s.activeId ?? s.selectedIds[0] ?? null);
   const importProgress = useLibraryStore((s) => s.importProgress);
   const setFlagFilter = useLibraryStore((s) => s.setFlagFilter);
@@ -97,6 +109,47 @@ export function LibraryToolbar({ project, totalPhotos, sources, jobCounts }: Lib
         </div>
 
         <div className="flex items-center gap-2">
+          {batchNotice && <span className="text-xs text-emerald-400">{batchNotice}</span>}
+          {selectedCount > 0 && hasCopied && (
+            <button
+              type="button"
+              onClick={async () => {
+                const copied = getCopiedRecipe();
+                if (!copied) return;
+                const n = await applyRecipeBatch(selectedIds, copied, false, "Dán chỉnh sửa");
+                setBatchNotice(`Đã dán lên ${n} ảnh`);
+                window.setTimeout(() => setBatchNotice(null), 2500);
+              }}
+              className="rounded border border-neutral-700 px-2.5 py-1.5 text-xs text-neutral-200 hover:bg-neutral-800"
+            >
+              Dán lên {selectedCount} ảnh
+            </button>
+          )}
+          {selectedCount > 0 && (presetsQuery.data?.length ?? 0) > 0 && (
+            <select
+              value=""
+              onChange={async (e) => {
+                const preset = presetsQuery.data?.find((p) => p.id === e.target.value);
+                if (!preset) return;
+                const n = await applyRecipeBatch(
+                  selectedIds,
+                  preset.recipe,
+                  preset.includeWbExposure,
+                  `Áp preset ${preset.name}`,
+                );
+                setBatchNotice(`Đã áp "${preset.name}" cho ${n} ảnh`);
+                window.setTimeout(() => setBatchNotice(null), 2500);
+              }}
+              className="rounded border border-neutral-700 bg-neutral-900 px-2 py-1.5 text-xs text-neutral-200 outline-none"
+            >
+              <option value="">Áp preset ({selectedCount})…</option>
+              {presetsQuery.data?.map((pr) => (
+                <option key={pr.id} value={pr.id}>
+                  {pr.name}
+                </option>
+              ))}
+            </select>
+          )}
           {activeId !== null && (
             <button
               type="button"

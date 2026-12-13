@@ -43,6 +43,22 @@ function linkProgram(gl: WebGL2RenderingContext, vertSrc: string, fragSrc: strin
   return prog;
 }
 
+/** Dữ liệu histogram chuẩn hoá `[0, 1]` theo từng kênh RGB và độ sáng (Luma). */
+export interface HistogramData {
+  /** Số cột (mặc định 64). */
+  bins: number;
+  /** Kênh đỏ đã chuẩn hoá `[0, 1]`. */
+  r: Float32Array;
+  /** Kênh lục đã chuẩn hoá `[0, 1]`. */
+  g: Float32Array;
+  /** Kênh lam đã chuẩn hoá `[0, 1]`. */
+  b: Float32Array;
+  /** Độ sáng (Rec.709 Luma) đã chuẩn hoá `[0, 1]`. */
+  luma: Float32Array;
+}
+
+const HIST_SAMPLE_SIZE = 64;
+
 /** Pipeline render màu WebGL2 gắn với một phần tử `<canvas>`. */
 export class GlColorPipeline {
   private readonly gl: WebGL2RenderingContext;
@@ -55,6 +71,9 @@ export class GlColorPipeline {
   private readonly creativeLutTex: WebGLTexture;
   private readonly bakedLutTex: WebGLTexture;
   private readonly bakeFbo: WebGLFramebuffer;
+  private readonly histTex: WebGLTexture;
+  private readonly histFbo: WebGLFramebuffer;
+  private readonly histBuf = new Uint8Array(HIST_SAMPLE_SIZE * HIST_SAMPLE_SIZE * 4);
 
   private creativeLutSize = 0;
   private lastBakeKey = "";
@@ -116,6 +135,26 @@ export class GlColorPipeline {
       this.bakedLutTex,
       0,
     );
+
+    // FBO nhỏ 64×64 RGBA8 để đọc nhanh histogram (< 0,2 ms) mà không ảnh hưởng canvas chính.
+    this.histTex = this.createNearestTex(gl.NEAREST);
+    gl.bindTexture(gl.TEXTURE_2D, this.histTex);
+    gl.texImage2D(
+      gl.TEXTURE_2D,
+      0,
+      gl.RGBA8,
+      HIST_SAMPLE_SIZE,
+      HIST_SAMPLE_SIZE,
+      0,
+      gl.RGBA,
+      gl.UNSIGNED_BYTE,
+      null,
+    );
+    const histFbo = gl.createFramebuffer();
+    if (!histFbo) throw new Error("Không tạo được Histogram Framebuffer");
+    this.histFbo = histFbo;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, histFbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.histTex, 0);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
@@ -274,14 +313,95 @@ export class GlColorPipeline {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
+  /**
+   * Tính histogram RGB + Luma (mặc định 64 cột) bằng cách vẽ nhanh ra FBO 64×64 và đọc về CPU.
+   * Gọi ngay sau `render(recipe)` (tái sử dụng LUT 65³ đã nướng).
+   * @param recipe công thức chỉnh sửa
+   * @param bins số cột histogram (mặc định 64)
+   */
+  computeHistogram(recipe: EditRecipe, bins = 64): HistogramData {
+    this.ensureBakedLut(recipe);
+
+    const { gl } = this;
+    const wbExp = computeWbExposureMat3ColMajor(recipe);
+    const contrastK = 1 + recipe.basic.contrast / 200;
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.histFbo);
+    gl.viewport(0, 0, HIST_SAMPLE_SIZE, HIST_SAMPLE_SIZE);
+    gl.useProgram(this.displayProg);
+    gl.bindVertexArray(this.vao);
+
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.imageTex);
+    gl.uniform1i(gl.getUniformLocation(this.displayProg, "uImageTex"), 0);
+
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.bakedLutTex);
+    gl.uniform1i(gl.getUniformLocation(this.displayProg, "uBakedLut"), 1);
+
+    gl.uniformMatrix3fv(gl.getUniformLocation(this.displayProg, "uWbExpMat"), false, wbExp);
+    gl.uniform1f(gl.getUniformLocation(this.displayProg, "uContrastK"), contrastK);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    gl.readPixels(
+      0,
+      0,
+      HIST_SAMPLE_SIZE,
+      HIST_SAMPLE_SIZE,
+      gl.RGBA,
+      gl.UNSIGNED_BYTE,
+      this.histBuf,
+    );
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+
+    const r = new Float32Array(bins);
+    const g = new Float32Array(bins);
+    const b = new Float32Array(bins);
+    const luma = new Float32Array(bins);
+    const scale = (bins - 1) / 255;
+
+    for (let i = 0; i < this.histBuf.length; i += 4) {
+      const rv = this.histBuf[i] ?? 0;
+      const gv = this.histBuf[i + 1] ?? 0;
+      const bv = this.histBuf[i + 2] ?? 0;
+      const lv = Math.round(0.2126 * rv + 0.7152 * gv + 0.0722 * bv);
+
+      const rb = Math.round(rv * scale);
+      const gb = Math.round(gv * scale);
+      const bb = Math.round(bv * scale);
+      const lb = Math.round(lv * scale);
+
+      r[rb] = (r[rb] ?? 0) + 1;
+      g[gb] = (g[gb] ?? 0) + 1;
+      b[bb] = (b[bb] ?? 0) + 1;
+      luma[lb] = (luma[lb] ?? 0) + 1;
+    }
+
+    // Chuẩn hoá theo đỉnh lớn nhất (bỏ cột 0 và cuối nếu bị cháy/bệt quá mức để giữ hình dạng).
+    let peak = 1;
+    for (let i = 1; i < bins - 1; i++) {
+      peak = Math.max(peak, r[i] ?? 0, g[i] ?? 0, b[i] ?? 0, luma[i] ?? 0);
+    }
+    for (let i = 0; i < bins; i++) {
+      r[i] = Math.min(1, (r[i] ?? 0) / peak);
+      g[i] = Math.min(1, (g[i] ?? 0) / peak);
+      b[i] = Math.min(1, (b[i] ?? 0) / peak);
+      luma[i] = Math.min(1, (luma[i] ?? 0) / peak);
+    }
+
+    return { bins, r, g, b, luma };
+  }
+
   /** Giải phóng toàn bộ tài nguyên GPU (gọi khi unmount canvas). */
   dispose(): void {
     const { gl } = this;
     gl.deleteFramebuffer(this.bakeFbo);
+    gl.deleteFramebuffer(this.histFbo);
     gl.deleteTexture(this.imageTex);
     gl.deleteTexture(this.curveTex);
     gl.deleteTexture(this.creativeLutTex);
     gl.deleteTexture(this.bakedLutTex);
+    gl.deleteTexture(this.histTex);
     gl.deleteVertexArray(this.vao);
     gl.deleteProgram(this.bakeProg);
     gl.deleteProgram(this.displayProg);

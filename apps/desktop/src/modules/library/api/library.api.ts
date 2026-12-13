@@ -2,6 +2,7 @@
  * @module modules/library/api/library.api
  * Lớp gọi lệnh Rust IPC cho dự án, nhập thư mục, truy vấn lưới ảnh và gắn cờ/sao/nhãn.
  */
+import type { EditRecipe } from "@photo-auto/gl-pipeline";
 import { command } from "@/core/ipc";
 import type {
   ColorLabel,
@@ -86,3 +87,38 @@ export const setColorLabel = (ids: number[], label: ColorLabel) =>
 
 /** Thống kê số job theo trạng thái trong dự án đang mở. */
 export const getJobCounts = () => command<JobCounts>("jobs_counts");
+
+/** Thông tin preset gọn dùng cho menu áp hàng loạt ở Thư viện. */
+export interface LibraryPresetSummary {
+  /** Định danh preset. */
+  id: string;
+  /** Tên hiển thị. */
+  name: string;
+  /** Có ghi đè WB/Exposure hay không. */
+  includeWbExposure: boolean;
+  /** Nội dung công thức chỉnh màu. */
+  recipe: EditRecipe;
+}
+
+/** Danh sách preset của dự án hiện tại. */
+export const listLibraryPresets = () => command<LibraryPresetSummary[]>("presets_list");
+
+/**
+ * Áp một preset/recipe hàng loạt lên danh sách ảnh đã chọn (tuân theo quy tắc 05 §3).
+ * @param photoIds danh sách id ảnh
+ * @param recipe công thức chỉnh màu
+ * @param includeWbExposure có ghi đè WB/Exposure của ảnh đích không
+ * @param label nhãn lịch sử
+ */
+export const applyRecipeBatch = (
+  photoIds: number[],
+  recipe: EditRecipe,
+  includeWbExposure: boolean,
+  label: string,
+) =>
+  command<number>("presets_apply_batch", {
+    photoIds,
+    recipe,
+    includeWbExposure,
+    label,
+  });

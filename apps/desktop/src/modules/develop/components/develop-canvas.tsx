@@ -66,7 +66,9 @@ export function DevelopCanvas({ frame }: DevelopCanvasProps) {
           pipeline.uploadCreativeLut(state.creativeLut.lut);
         }
         loadedRef.current = true;
-        pipeline.render(state.beforeMode ? IDENTITY_RECIPE : state.recipe);
+        const activeRecipe = state.beforeMode ? IDENTITY_RECIPE : state.recipe;
+        pipeline.render(activeRecipe);
+        state.setHistogram(pipeline.computeHistogram(activeRecipe));
         setStatus("ready");
       })
       .catch((e) => {
@@ -98,7 +100,9 @@ export function DevelopCanvas({ frame }: DevelopCanvasProps) {
     const pipeline = pipelineRef.current;
     if (!pipeline || !loadedRef.current) return;
     const rafId = requestAnimationFrame(() => {
-      pipeline.render(beforeMode ? IDENTITY_RECIPE : recipe);
+      const activeRecipe = beforeMode ? IDENTITY_RECIPE : recipe;
+      pipeline.render(activeRecipe);
+      useDevelopStore.getState().setHistogram(pipeline.computeHistogram(activeRecipe));
     });
     return () => cancelAnimationFrame(rafId);
   }, [recipe, beforeMode]);

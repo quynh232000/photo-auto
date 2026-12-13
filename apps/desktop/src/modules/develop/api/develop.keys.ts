@@ -13,4 +13,6 @@ export const developKeys = {
   recipe: (photoId: number) => [...developKeys.all, "recipe", photoId] as const,
   /** Lịch sử chỉnh sửa của một ảnh. */
   history: (photoId: number) => [...developKeys.all, "history", photoId] as const,
+  /** Danh sách preset của dự án hiện tại. */
+  presets: () => [...developKeys.all, "presets"] as const,
 };

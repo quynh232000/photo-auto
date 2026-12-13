@@ -5,12 +5,13 @@
 
 use crate::develop;
 use crate::import;
+use crate::presets::{self, PresetItem};
 use crate::state::{AppState, OpenProjectInfo};
 use pa_catalog::{
     ColorLabel, Flag, FlagSource, HistoryEntry, JobCounts, Page, Photo, PhotoFilter, PhotoId, Source, SourceId,
     StoredRecipe,
 };
-use pa_color::{ENGINE_VERSION, Lut3D, SCHEMA_VERSION};
+use pa_color::{ENGINE_VERSION, EditRecipe, Lut3D, SCHEMA_VERSION};
 use serde::Serialize;
 use std::path::PathBuf;
 use tauri::{AppHandle, State};
@@ -314,4 +315,59 @@ pub async fn develop_pick_cube_lut(app: AppHandle) -> Result<Option<LoadedCubeLu
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// Liệt kê toàn bộ preset đã lưu trong dự án đang mở.
+#[tauri::command]
+pub async fn presets_list(state: State<'_, AppState>) -> Result<Vec<PresetItem>, String> {
+    let catalog = state.catalog().await?;
+    let root = catalog.paths().root.clone();
+    tokio::task::spawn_blocking(move || presets::list_presets(&root))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Lưu một preset mới vào thư mục dự án hiện tại.
+#[tauri::command]
+pub async fn presets_save(
+    state: State<'_, AppState>,
+    name: String,
+    include_wb_exposure: bool,
+    recipe: EditRecipe,
+) -> Result<PresetItem, String> {
+    let catalog = state.catalog().await?;
+    let root = catalog.paths().root.clone();
+    tokio::task::spawn_blocking(move || presets::save_preset(&root, &name, include_wb_exposure, recipe))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Xoá một preset theo `id`.
+#[tauri::command]
+pub async fn presets_delete(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    let catalog = state.catalog().await?;
+    let root = catalog.paths().root.clone();
+    tokio::task::spawn_blocking(move || presets::delete_preset(&root, &id))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Áp một preset/recipe hàng loạt lên danh sách ảnh theo quy tắc 05 §3 (trả số ảnh đã cập nhật).
+#[tauri::command]
+pub async fn presets_apply_batch(
+    state: State<'_, AppState>,
+    photo_ids: Vec<PhotoId>,
+    recipe: EditRecipe,
+    include_wb_exposure: bool,
+    label: String,
+) -> Result<usize, String> {
+    let catalog = state.catalog().await?;
+    presets::apply_recipe_batch(&catalog, &photo_ids, &recipe, include_wb_exposure, &label).await
+}
+
+/// Xuất file sidecar `<ảnh>.pa.json` bên cạnh file RAW gốc (không đụng file gốc).
+#[tauri::command]
+pub async fn develop_write_sidecar(state: State<'_, AppState>, photo_id: PhotoId) -> Result<String, String> {
+    let catalog = state.catalog().await?;
+    presets::write_sidecar(&catalog, photo_id).await
 }

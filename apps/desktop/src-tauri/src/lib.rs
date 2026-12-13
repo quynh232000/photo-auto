@@ -8,6 +8,7 @@ mod commands;
 mod develop;
 mod frame_server;
 mod import;
+mod presets;
 mod protocol;
 mod state;
 
@@ -44,6 +45,11 @@ pub fn run() {
             commands::develop_history,
             commands::develop_load_history,
             commands::develop_pick_cube_lut,
+            commands::develop_write_sidecar,
+            commands::presets_list,
+            commands::presets_save,
+            commands::presets_delete,
+            commands::presets_apply_batch,
         ])
         .build(tauri::generate_context!())
         .expect("không khởi tạo được ứng dụng Tauri");

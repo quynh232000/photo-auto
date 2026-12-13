@@ -3,7 +3,12 @@
  * State UI cục bộ của màn hình Develop (Zustand): recipe đang kéo trực tiếp ở 60 fps,
  * chế độ so sánh Trước/Sau, LUT 3D đang nạp trên GPU và ngăn xếp Undo/Redo cục bộ.
  */
-import { defaultRecipe, type EditRecipe, type Lut3DData } from "@photo-auto/gl-pipeline";
+import {
+  defaultRecipe,
+  type EditRecipe,
+  type HistogramData,
+  type Lut3DData,
+} from "@photo-auto/gl-pipeline";
 import { create } from "zustand";
 
 /** Dữ liệu LUT sáng tạo đang nạp trên phiên Develop hiện tại. */
@@ -26,6 +31,8 @@ export interface DevelopState {
   beforeMode: boolean;
   /** LUT 3D sáng tạo đang nạp trên GPU (nếu có). */
   creativeLut: ActiveCreativeLut | null;
+  /** Histogram RGB + Luma mới nhất tính từ WebGL2. */
+  histogram: HistogramData | null;
   /** Ngăn xếp Undo. */
   past: EditRecipe[];
   /** Ngăn xếp Redo. */
@@ -51,6 +58,8 @@ export interface DevelopState {
   toggleBeforeMode: () => void;
   /** Đặt hoặc bỏ LUT sáng tạo `.cube`. */
   setCreativeLut: (lut: ActiveCreativeLut | null) => void;
+  /** Cập nhật dữ liệu histogram mới nhất. */
+  setHistogram: (histogram: HistogramData | null) => void;
 }
 
 const MAX_UNDO = 40;
@@ -62,6 +71,7 @@ export const useDevelopStore = create<DevelopState>((set) => ({
   lastLabel: "Chỉnh màu",
   beforeMode: false,
   creativeLut: null,
+  histogram: null,
   past: [],
   future: [],
 
@@ -127,4 +137,5 @@ export const useDevelopStore = create<DevelopState>((set) => ({
   markSaved: () => set({ dirty: false }),
   toggleBeforeMode: () => set((s) => ({ beforeMode: !s.beforeMode })),
   setCreativeLut: (creativeLut) => set({ creativeLut }),
+  setHistogram: (histogram) => set({ histogram }),
 }));

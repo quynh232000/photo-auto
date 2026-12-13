@@ -4,7 +4,13 @@
  */
 import type { EditRecipe } from "@photo-auto/gl-pipeline";
 import { command } from "@/core/ipc";
-import type { FrameDescriptor, HistoryEntry, LoadedCubeLut, StoredRecipe } from "../types";
+import type {
+  FrameDescriptor,
+  HistoryEntry,
+  LoadedCubeLut,
+  PresetItem,
+  StoredRecipe,
+} from "../types";
 
 /**
  * Chuẩn bị ảnh làm việc `RGBA16F` và trả URL tải từ `FrameServer`.
@@ -46,3 +52,17 @@ export const loadHistoryRecipe = (photoId: number, seq: number) =>
 
 /** Mở hộp thoại chọn file `.cube` và đọc dữ liệu LUT 3D bằng `pa-color`. */
 export const pickCubeLut = () => command<LoadedCubeLut | null>("develop_pick_cube_lut");
+
+/** Xuất file sidecar `<ảnh>.pa.json` bên cạnh ảnh gốc; trả đường dẫn file đã ghi. */
+export const writeSidecar = (photoId: number) =>
+  command<string>("develop_write_sidecar", { photoId });
+
+/** Danh sách preset đã lưu của dự án. */
+export const listPresets = () => command<PresetItem[]>("presets_list");
+
+/** Lưu một preset mới vào dự án. */
+export const savePreset = (name: string, includeWbExposure: boolean, recipe: EditRecipe) =>
+  command<PresetItem>("presets_save", { name, includeWbExposure, recipe });
+
+/** Xoá một preset theo `id`. */
+export const deletePreset = (id: string) => command<void>("presets_delete", { id });

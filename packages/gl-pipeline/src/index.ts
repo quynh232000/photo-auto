@@ -2,7 +2,7 @@
  * @module gl-pipeline
  * Public API của `@photo-auto/gl-pipeline`: pipeline màu WebGL2 khớp 1-1 với `pa-color`.
  */
-export { GlColorPipeline } from "./gl-pipeline";
+export { GlColorPipeline, type HistogramData } from "./gl-pipeline";
 export {
   BAKED_LUT_SIZE,
   CURVE_SAMPLES,

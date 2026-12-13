@@ -12,5 +12,6 @@ Module Develop (chỉnh màu không phá huỷ real-time, Phase 1): tải ảnh 
 | `api/develop.api.ts` | Hàm gọi lệnh Tauri (`develop_*`) qua `@/core/ipc` |
 | `store/develop.store.ts` | State UI cục bộ (Zustand): `recipe` đang chỉnh, `beforeMode`, LUT đang nạp, ngăn xếp Undo/Redo |
 | `components/develop-canvas.tsx` | Canvas WebGL2 bọc `GlColorPipeline`, tải mảng `Uint16Array` từ `FrameServer` và vẽ 60 fps |
-| `components/develop-controls.tsx` | Thanh bên chỉnh màu: Cơ bản (WB/EV/Contrast/Vibrance/Sat), Tone Curve tham số, HSL 8 kênh, `.cube` LUT, lịch sử |
-| `components/develop-workspace.tsx` | Component gốc của route `/develop/:photoId`, tự động lưu debounce và xử lý phím tắt |
+| `components/histogram-chart.tsx` | Biểu đồ Histogram RGB + Luma (SVG 64 cột) cập nhật trực tiếp từ WebGL2 |
+| `components/develop-controls.tsx` | Thanh bên chỉnh màu: Histogram, Cơ bản, Tone Curve, HSL 8 kênh, `.cube` LUT, Preset, lịch sử |
+| `components/develop-workspace.tsx` | Component gốc của route `/develop/:photoId`, Copy/Paste, xuất `.pa.json`, tự lưu & phím tắt |

@@ -12,8 +12,9 @@ Rust shell của app desktop (crate `pa-desktop`, thuộc Cargo workspace gốc)
 | `src/import.rs`             | job nhập thư mục nguồn (`import_source`): quét RAW/JPEG, đọc EXIF, sinh thumb/preview cache |
 | `src/develop.rs`            | tạo & cache đĩa `WorkingImage` (RGBA16F Rec.2020) từ `pa-raw` + `pa-color`                  |
 | `src/frame_server.rs`       | máy chủ HTTP loopback có token phiên phục vụ khung ảnh `RGBA16F` (ADR-09)                   |
+| `src/presets.rs`            | lưu/xoá preset JSON, áp preset hàng loạt theo 05 §3, xuất sidecar `.pa.json`                |
 | `src/protocol.rs`           | handler giao thức `pa://` phục vụ ảnh cache nhỏ (`thumbs/`, `previews/`) theo ADR-09        |
-| `src/commands.rs`           | lệnh cho UI: `app_info`, `pick_folder`, `project_*`, `library_*`, `develop_*`, `jobs_counts`|
+| `src/commands.rs`           | lệnh cho UI: `app_info`, `pick_folder`, `project_*`, `library_*`, `develop_*`, `presets_*`  |
 | `tauri.conf.json`           | cấu hình Tauri: cửa sổ, CSP, dev URL, icon. **Không** có `productName` (ADR-11)             |
 | `tauri.brand.conf.json`     | sinh tự động từ `config/brand.json` (`pnpm brand-config`), gitignore                        |
 | `capabilities/default.json` | quyền của cửa sổ chính                                                                      |

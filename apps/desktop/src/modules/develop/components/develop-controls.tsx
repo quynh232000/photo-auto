@@ -7,14 +7,21 @@ import type { HslAdjust } from "@photo-auto/gl-pipeline";
 import { useState } from "react";
 import { pickCubeLut } from "../api/develop.api";
 import { useDevelopStore } from "../store/develop.store";
-import type { HistoryEntry } from "../types";
+import type { HistoryEntry, PresetItem } from "../types";
+import { HistogramChart } from "./histogram-chart";
 
 /** Thuộc tính của {@link DevelopControls}. */
 export interface DevelopControlsProps {
   /** Danh sách lịch sử đã lưu của ảnh. */
   history: HistoryEntry[];
+  /** Danh sách preset đã lưu trong dự án. */
+  presets: PresetItem[];
   /** Gọi khi người dùng bấm vào một mốc lịch sử để khôi phục. */
   onRestoreHistory: (seq: number) => void;
+  /** Gọi khi người dùng lưu recipe hiện tại thành preset mới. */
+  onSavePreset: (name: string, includeWbExposure: boolean) => Promise<void>;
+  /** Gọi khi người dùng xoá một preset. */
+  onDeletePreset: (id: string) => void;
   /** Gọi khi người dùng bấm lưu ngay. */
   onSaveNow: () => void;
   /** `true` khi đang lưu xuống SQLite. */
@@ -87,18 +94,25 @@ function SliderRow({
 /** Thanh bên chứa toàn bộ công cụ chỉnh màu của màn hình Develop. */
 export function DevelopControls({
   history,
+  presets,
   onRestoreHistory,
+  onSavePreset,
+  onDeletePreset,
   onSaveNow,
   saving,
 }: DevelopControlsProps) {
   const [hslChannel, setHslChannel] = useState<HslChannelKey>("orange");
   const [lutError, setLutError] = useState<string | null>(null);
   const [commitNext, setCommitNext] = useState(false);
+  const [presetName, setPresetName] = useState("");
+  const [includeWb, setIncludeWb] = useState(false);
+  const [presetBusy, setPresetBusy] = useState(false);
 
   const recipe = useDevelopStore((s) => s.recipe);
   const dirty = useDevelopStore((s) => s.dirty);
   const beforeMode = useDevelopStore((s) => s.beforeMode);
   const creativeLut = useDevelopStore((s) => s.creativeLut);
+  const histogram = useDevelopStore((s) => s.histogram);
   const canUndo = useDevelopStore((s) => s.past.length > 0);
   const canRedo = useDevelopStore((s) => s.future.length > 0);
 
@@ -204,6 +218,9 @@ export function DevelopControls({
       </div>
 
       <div className="flex flex-1 flex-col gap-5 overflow-y-auto p-4">
+        {/* Histogram RGB + Luma */}
+        <HistogramChart data={histogram} />
+
         {/* Cơ bản */}
         <section className="flex flex-col gap-3">
           <h2 className="text-xs font-semibold tracking-wide text-neutral-400 uppercase">Cơ bản</h2>
@@ -512,6 +529,99 @@ export function DevelopControls({
             />
           )}
           {lutError && <p className="text-[11px] text-red-400">{lutError}</p>}
+        </section>
+
+        {/* Preset */}
+        <section className="flex flex-col gap-2 border-t border-neutral-800 pt-4">
+          <h2 className="text-xs font-semibold tracking-wide text-neutral-400 uppercase">
+            Preset ({presets.length})
+          </h2>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!presetName.trim() || presetBusy) return;
+              setPresetBusy(true);
+              try {
+                await onSavePreset(presetName.trim(), includeWb);
+                setPresetName("");
+              } finally {
+                setPresetBusy(false);
+              }
+            }}
+            className="flex flex-col gap-1.5"
+          >
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                value={presetName}
+                onChange={(e) => setPresetName(e.target.value)}
+                placeholder="Tên preset mới..."
+                className="flex-1 rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-xs text-neutral-100 outline-none focus:border-neutral-500"
+              />
+              <button
+                type="submit"
+                disabled={!presetName.trim() || presetBusy}
+                className="rounded bg-neutral-200 px-2.5 py-1 text-xs font-medium text-neutral-950 hover:bg-white disabled:opacity-40"
+              >
+                Lưu
+              </button>
+            </div>
+            <label className="flex items-center gap-1.5 text-[11px] text-neutral-400">
+              <input
+                type="checkbox"
+                checked={includeWb}
+                onChange={(e) => setIncludeWb(e.target.checked)}
+                className="accent-sky-400"
+              />
+              Bao gồm WB & Exposure
+            </label>
+          </form>
+
+          {presets.length > 0 && (
+            <div className="flex max-h-32 flex-col gap-1 overflow-y-auto">
+              {presets.map((pr) => (
+                <div
+                  key={pr.id}
+                  className="flex items-center justify-between gap-1 rounded bg-neutral-800/60 px-2 py-1 text-[11px]"
+                >
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateRecipe(
+                        (prev) => ({
+                          ...prev,
+                          basic: pr.includeWbExposure
+                            ? { ...pr.recipe.basic }
+                            : {
+                                ...pr.recipe.basic,
+                                exposure: prev.basic.exposure,
+                                temp_offset: prev.basic.temp_offset,
+                                tint_offset: prev.basic.tint_offset,
+                              },
+                          tone_curve: structuredClone(pr.recipe.tone_curve),
+                          hsl: structuredClone(pr.recipe.hsl),
+                          lut_ref: pr.recipe.lut_ref ? { ...pr.recipe.lut_ref } : null,
+                        }),
+                        `Áp preset ${pr.name}`,
+                        true,
+                      )
+                    }
+                    className="flex-1 truncate text-left text-neutral-200 hover:text-white"
+                  >
+                    {pr.name}
+                  </button>
+                  <button
+                    type="button"
+                    title="Xoá preset"
+                    onClick={() => onDeletePreset(pr.id)}
+                    className="px-1 text-neutral-500 hover:text-red-400"
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </section>
 
         {/* Lịch sử chỉnh sửa */}

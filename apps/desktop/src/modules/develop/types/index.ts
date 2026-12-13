@@ -67,3 +67,17 @@ export interface LoadedCubeLut {
   /** Mảng float phẳng dài `size³ * 3`. */
   data: number[];
 }
+
+/** Một preset đã lưu trong thư mục dự án (`presets/<id>.json`). */
+export interface PresetItem {
+  /** Định danh duy nhất. */
+  id: string;
+  /** Tên hiển thị. */
+  name: string;
+  /** Có ghi đè WB/Exposure của ảnh đích khi áp hay không. */
+  includeWbExposure: boolean;
+  /** Công thức chỉnh màu. */
+  recipe: EditRecipe;
+  /** Thời điểm tạo (Unix ms). */
+  createdAt: number;
+}
