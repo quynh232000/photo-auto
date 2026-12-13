@@ -1,0 +1,26 @@
+# Hàng đợi job nền bền vững (01-architecture: pa-jobs): lập lịch theo lớp tài nguyên, huỷ,
+# tạm dừng, chạy tiếp sau crash. Lưu trữ ở bảng `job` của pa-catalog.
+[package]
+name = "pa-jobs"
+version = "0.1.0"
+description = "Durable background job queue for photo-auto"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+pa-catalog = { path = "../pa-catalog" }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+thiserror = "2.0.21"
+tokio = { version = "1.54.2", features = ["rt", "sync", "time", "macros"] }
+tracing = "0.1.44"
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+serde_json = "1.0.157"
+tempfile = "3.27.0"
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "time"] }

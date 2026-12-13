@@ -20,20 +20,23 @@
 //! | `catalog` | [`Catalog`] (create/open, pool, migration), [`CatalogPaths`], dự án, thư mục nguồn |
 //! | `photos` | nhập theo lô, liệt kê/lọc/đếm, cờ/sao/nhãn |
 //! | `recipes` | recipe hiện tại, lịch sử chỉnh |
+//! | `jobs` | lưu trữ bền của hàng đợi job nền ([`Job`], [`NewJob`]); phần chạy ở `pa-jobs` |
 //! | `model` | kiểu domain: [`Photo`], [`NewPhoto`], [`Flag`], [`StoredRecipe`]… |
 //! | `error` | [`CatalogError`] |
 //!
 //! Schema nằm ở `migrations/` (nhúng vào binary). Đổi schema = thêm file migration mới,
-//! không sửa file cũ. Bảng cho phân tích AI, burst, cụm cảnh, job, xuất sẽ thêm ở các phase sau.
+//! không sửa file cũ. Bảng cho phân tích AI, burst, cụm cảnh, xuất sẽ thêm ở các phase sau.
 
 mod catalog;
 mod error;
+mod jobs;
 mod model;
 mod photos;
 mod recipes;
 
 pub use catalog::{Catalog, CatalogPaths, DB_FILE};
 pub use error::{CatalogError, Result};
+pub use jobs::{EnqueueOutcome, Enqueued, Job, JobCounts, JobId, JobStatus, NewJob, ResourceClass};
 pub use model::{
     ColorLabel, DecodeSupport, Flag, FlagSource, HistoryEntry, NewPhoto, Page, Photo, PhotoFilter, PhotoId, Project,
     Source, SourceId, StoredRecipe,

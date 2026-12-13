@@ -20,6 +20,7 @@ Catalog SQLite của **một dự án** ([ADR-04](../../docs/design/01-architect
 | Ảnh | `upsert_photos(source, &[NewPhoto])` (một giao dịch; nhập lại giữ cờ/sao/nhãn), `photo(id)`, `list_photos(filter, page)`, `count_photos(filter)` |
 | Cờ/sao/nhãn | `set_flag(ids, flag, source)` (AI không đè cờ người dùng), `set_rating(ids, 0..5)`, `set_color_label(ids, label)` |
 | Recipe | `recipe(id)`, `save_recipe(id, schema_version, engine_version, json, label)` (+1 mục lịch sử), `history(id)`, `history_recipe(id, seq)` |
+| Job (lưu trữ cho `pa-jobs`) | `enqueue_job(s)` (idempotent theo khoá), `claim_job(class, kinds)` (nguyên tử), `complete_job`, `fail_job(id, err, retry_at)`, `release_job`, `cancel_job`, `requeue_interrupted_jobs`, `job`, `list_jobs`, `job_counts`, `count_queued_jobs`, `prune_jobs` |
 
 Mọi hàm là `async` (sqlx + tokio). `Catalog` rẻ để clone (chia sẻ pool 4 kết nối).
 
@@ -28,23 +29,26 @@ Mọi hàm là `async` (sqlx + tokio). `Catalog` rẻ để clone (chia sẻ poo
 | File | Vai trò |
 |---|---|
 | `migrations/0001_init.sql` | schema v1: `project`, `source`, `photo`, `edit_recipe`, `edit_history` (nhúng vào binary) |
+| `migrations/0002_jobs.sql` | bảng `job` (hàng đợi job nền) |
 | `src/lib.rs` | public API, tài liệu tổng quan |
 | `src/catalog.rs` | `Catalog`, `CatalogPaths`, mở/tạo, dự án, thư mục nguồn |
 | `src/photos.rs` | nhập, liệt kê/lọc/đếm, cờ/sao/nhãn |
 | `src/recipes.rs` | recipe, lịch sử chỉnh |
+| `src/jobs.rs` | bảng `job`: thêm/nhận/kết thúc/huỷ job, phục hồi sau crash; kiểu `Job`, `NewJob`, `JobStatus`, `ResourceClass` |
 | `src/model.rs` | kiểu domain (`Photo`, `NewPhoto`, `Flag`, `PhotoFilter`, `StoredRecipe`…), `Serialize` camelCase cho UI |
 | `src/error.rs` | `CatalogError` |
 | `tests/catalog.rs` | test trên SQLite thật trong thư mục tạm có dấu tiếng Việt |
+| `tests/jobs.rs` | test bảng `job`: idempotent, ưu tiên, backoff, phục hồi sau crash |
 
 ## Quy ước schema
 
 - Thời gian: Unix ms; riêng `capture_time` là Unix giây theo giờ máy ảnh.
 - Enum lưu `TEXT` có `CHECK` (đọc được khi gỡ lỗi).
 - **Không sửa migration đã phát hành**; đổi schema bằng file mới `000N_*.sql`.
-- Phase sau thêm bảng: phân tích AI, điểm chất lượng, burst, cụm cảnh (Phase 3–4), job (`pa-jobs`), xuất (Phase 2).
+- Phase sau thêm bảng: phân tích AI, điểm chất lượng, burst, cụm cảnh (Phase 3–4), xuất (Phase 2).
 
 ```powershell
 cargo test -p pa-catalog
 ```
 
-**Phụ thuộc:** `sqlx` 0.9 (SQLite đóng gói sẵn, không cần cài), `serde`, `serde_json`, `thiserror`. **Được dùng bởi:** (sắp tới) `pa-desktop`, `pa-jobs`.
+**Phụ thuộc:** `sqlx` 0.9 (SQLite đóng gói sẵn, không cần cài), `serde`, `serde_json`, `thiserror`. **Được dùng bởi:** `pa-jobs`; (sắp tới) `pa-desktop`.
