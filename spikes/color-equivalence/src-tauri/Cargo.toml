@@ -1,0 +1,23 @@
+[package]
+name = "color-equivalence"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "color_equivalence_lib"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+half = "2"
+rayon = "1"
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[profile.release]
+debug = 1

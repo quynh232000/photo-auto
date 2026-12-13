@@ -1,4 +1,4 @@
-# Spike D1 — raw-decode
+# Spike D1 — raw-decode (kèm D1b, D3a)
 
 Kiểm chứng LibRaw (qua FFI Rust) cho Phase 0: lấy embedded JPEG, giải mã half-size và full-size, tốc độ nhập ảnh.
 Tiêu chí: [03-planning.md § Phase 0](../../docs/design/03-planning.md#phase-0--spike-kỹ-thuật-23-tuần).
@@ -100,11 +100,45 @@ Kết quả: [trước OpenMP](./results/d1b-2026-12-13-libraw-noomp.md) · [sau
 5. **Phân phối:** `raw_r.dll` bản OpenMP cần `VCOMP140.DLL` → bộ cài phải kèm VC++ runtime (Tauri/WiX làm được).
 6. **Decode JPEG thu nhỏ bằng `jpeg-decoder`** chỉ nhanh ~2× (vẫn giải mã entropy toàn ảnh). Đủ dùng khi kết hợp chọn ảnh nhúng nhỏ nhất; cân nhắc libjpeg-turbo ở Phase 1.
 
+## Spike D3a: chất lượng demosaic (2026-12-13)
+
+```powershell
+# ảnh chuẩn gộp 4×4 (ít nhiễu hơn); bỏ biến môi trường để dùng 2×2
+$env:D3_TRUTH_BIN = '4'
+& D:\dev\target\raw-decode\release\raw-decode.exe D:\dev\raw-samples\_multi --demosaic-quality 10 --label <nhãn> --out results
+# xuất ảnh làm việc Rec.2020 f16 cho spike color-equivalence
+& D:\dev\target\raw-decode\release\raw-decode.exe <thư mục RAW> --export-working D:\dev\cache\d3-working --edge 2560 --max 40
+```
+
+Cách đo:
+1. Lấy ảnh RAW thật, gộp điểm để có ảnh "chuẩn" đủ R, G, B ở mỗi điểm. Nhân WB as-shot và cắt ở mức trắng.
+2. Ghép lại thành mosaic RGGB.
+3. Cho từng thuật toán dựng lại. Các thuật toán của LibRaw chạy qua `libraw_open_bayer`.
+4. So với ảnh chuẩn sau khi đổi sang sRGB (CPSNR, ΔE2000), bỏ viền 8 px.
+
+Đối chứng: bilinear tự viết cho kết quả **trùng khớp** với "LibRaw linear", chứng tỏ cách ghép mosaic, căn vị trí và hiệu chỉnh gain đều đúng.
+
+10 file Bayer, ảnh chuẩn gộp 4×4 ([bảng](results/demosaic-quality-2026-12-13-multibrand-bin4.md); bản gộp 2×2 [ở đây](results/demosaic-quality-2026-12-13-multibrand.md)):
+
+| Thuật toán | CPSNR dB | ΔE2000 TB | ΔE2000 P99 |
+|---|---:|---:|---:|
+| bilinear | 32,59 | 3,51 | 20,3 |
+| **MHC tự viết, mosaic đã WB** | **34,16** | **3,00** | **17,1** |
+| MHC tự viết, mosaic **chưa** WB (cách D1b đang làm) | 32,09 | 3,68 | 20,2 |
+| LibRaw VNG | 35,37 | 2,67 | 15,9 |
+| LibRaw AHD | 35,67 | 2,69 | 15,0 |
+| LibRaw DHT | **36,62** | **2,57** | **14,9** |
+
+Kết luận:
+- **Phải nhân WB trước khi demosaic.** MHC chạy trên dữ liệu chưa WB còn kém cả bilinear, do giả định tương quan giữa các kênh bị lệch. Sửa ở bản sản phẩm; ADR-12 đã ghi.
+- MHC kém AHD ~1,5 dB và kém DHT ~2,5 dB. Đủ cho bản nháp nhanh, nhưng chưa đủ cho file xuất cuối của ảnh cưới (chi tiết vải, tóc). Phase 2: tự viết một thuật toán chất lượng cao (ứng viên: RCD, DHT), đo lại bằng chính bài này.
+- Ảnh gộp 2×2 còn nhiễu nên che mất khác biệt: MHC chỉ hơn bilinear 0,03 dB. Từ đây dùng ảnh chuẩn 4×4.
+
 ## Còn thiếu để D1 xong
 
 - [x] Thêm dòng máy khác (16 dòng máy CC0 từ raw.pixls.us).
 - [x] File trong thư mục có dấu tiếng Việt: đọc được.
 - [x] Đo hậu xử lý tối thiểu: còn ~680 ms → xác nhận cần tự làm demosaic.
 - [x] D1b: demosaic Rust song song + gộp 2×2 / 3×3; LibRaw OpenMP; decode JPEG thu nhỏ theo DCT.
-- [ ] *(Phase 2)* demosaic X-Trans Markesteijn tự viết; đo xuất đầy đủ (gồm màu, resize, encode).
+- [ ] *(Phase 2)* demosaic X-Trans Markesteijn tự viết; demosaic Bayer chất lượng cao (RCD/DHT) thay MHC cho file xuất; đo xuất đầy đủ (gồm màu, resize, encode).
 - [ ] Đo lại trên Mac M-series (D5).

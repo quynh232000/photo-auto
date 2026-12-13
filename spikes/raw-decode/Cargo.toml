@@ -9,6 +9,7 @@ description = "Phase 0 spike D1: LibRaw decode timings (embedded preview, half-s
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 jpeg-decoder = { version = "0.3", default-features = false }
 rayon = "1"
+half = "2"
 walkdir = "2"
 
 [build-dependencies]

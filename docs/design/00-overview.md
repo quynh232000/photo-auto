@@ -52,6 +52,21 @@
 | CHANGELOG | git-cliff, **repo-wide** (TBD: tách theo app desktop/cloud?) | |
 | Tailwind class sort | Có → Biome `useSortedClasses` | |
 | Ngôn ngữ docs & commit | Docs: **tiếng Việt** (theo tài liệu gốc). Commit: English | Override docs |
+| Mô tả code (bắt buộc, chốt 2026-12-13) | Mọi **folder** có `README.md`; mọi **module/file** có doc header; mọi **function/type public** có doc comment. Viết **tiếng Việt**, tên định danh vẫn tiếng Anh. Chi tiết ở mục dưới | Thêm mới |
+
+### Quy ước mô tả code
+
+Mục đích: chủ dự án đọc từng phần mà hiểu được, không cần dò code.
+
+| Cấp | Ở đâu | Phải có |
+|---|---|---|
+| Folder (app, package, crate, module, spike) | `README.md` trong folder | Folder dùng để làm gì; danh sách file/thư mục con kèm một dòng mô tả; phụ thuộc vào ai, ai phụ thuộc vào nó; cách chạy/test (nếu có) |
+| Module / file | Đầu file: Rust `//!`, TS `/** @module … */` | Trách nhiệm của file; dữ liệu vào/ra chính; điều kiện, giả định quan trọng (đơn vị, không gian màu, luồng chạy) |
+| Function / type / struct | Ngay trên định nghĩa: Rust `///`, TS JSDoc `/** */` | Làm gì; ý nghĩa từng tham số (kèm đơn vị, khoảng giá trị); giá trị trả về; lỗi có thể xảy ra; ghi chú hiệu năng nếu nằm trên đường nóng |
+
+- Function nội bộ rất ngắn, tự giải thích qua tên (vd. `clamp01`) được miễn. Còn lại đều phải viết.
+- CI kiểm tra sau Phase 1: `#![warn(missing_docs)]` cho crate Rust, quy tắc lint JSDoc cho package TS.
+- Sửa code thì sửa mô tả trong cùng commit. Mô tả sai còn tệ hơn không có.
 
 ## Repo layout (dự kiến)
 
@@ -99,6 +114,7 @@ Chi tiết và lý do ở [01-architecture.md § Key technical decisions](./01-a
 9. **Tên thương mại "Moc Studio" khai báo tập trung** trong `config/brand.json`, không viết cứng trong code. Định danh kỹ thuật (bundle id, thư mục dữ liệu, prefix `pa-*`) tách riêng và cố định sau bản phát hành đầu.
 10. **LibRaw chỉ `unpack` (build OpenMP); ảnh làm việc và demosaic tự viết bằng Rust** (ADR-12), dựa trên số đo spike D1/D1b.
 11. **Ảnh nhỏ qua `pa://`, ảnh lớn (texture f16) qua kênh khung ảnh riêng:** SharedBuffer trên Windows, HTTP loopback dự phòng (ADR-09, sửa theo spike D2).
+12. **Bước 7–10 của pipeline màu (curve, HSL, vibrance, LUT) nướng thành một LUT 3D 65³, dùng chung cho preview và export** (ADR-03, theo spike D3). Màu GLSL và Rust khớp ΔE TB 0,001; GPU tích hợp kéo thanh trượt đạt 60 fps.
 
 ## Open items (TBD)
 

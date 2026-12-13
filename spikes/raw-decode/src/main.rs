@@ -1,6 +1,8 @@
 //! Phase 0 spike D1 — LibRaw decode timings.
 //!
 //! Usage: raw-decode <input_dir> [--half N] [--full N] [--label NAME] [--out DIR]
+//!        raw-decode <input_dir> --export-working <dir> [--edge 2560] [--max 40]   (D3)
+//!        raw-decode <input_dir> --demosaic-quality N [--label NAME]             (D3)
 //!
 //! Passes (read-only on the input directory):
 //!   1. per-file, sequential: open, embedded thumbnail, JPEG decode, resize to 320 px
@@ -12,6 +14,7 @@ mod d1b;
 mod demosaic;
 mod ffi;
 mod raw;
+mod working;
 
 use rayon::prelude::*;
 use std::collections::BTreeMap;
@@ -43,6 +46,14 @@ struct Args {
     d1b: bool,
     /// Earlier raw-decode CSV used as LibRaw full-size baseline in D1b.
     baseline: Option<PathBuf>,
+    /// D3: write Rec.2020 linear f16 working images here, then exit.
+    export_working: Option<PathBuf>,
+    /// D3: long edge of exported working images.
+    edge: usize,
+    /// D3: max number of files to export.
+    max: usize,
+    /// D3: if > 0, score demosaic quality on this many Bayer files, then exit.
+    demosaic_quality: usize,
 }
 
 /// Full-size unpack vs process split for several LibRaw demosaic algorithms.
@@ -89,6 +100,10 @@ fn parse_args() -> Result<Args, String> {
         demosaic_bench: 0,
         d1b: false,
         baseline: None,
+        export_working: None,
+        edge: 2560,
+        max: 40,
+        demosaic_quality: 0,
     };
     let mut input = None;
     while let Some(x) = it.next() {
@@ -101,6 +116,10 @@ fn parse_args() -> Result<Args, String> {
             "--baseline" => a.baseline = Some(PathBuf::from(val("--baseline")?)),
             "--demosaic-bench" => a.demosaic_bench = val("--demosaic-bench")?.parse().map_err(|e| format!("--demosaic-bench: {e}"))?,
             "--out" => a.out = PathBuf::from(val("--out")?),
+            "--export-working" => a.export_working = Some(PathBuf::from(val("--export-working")?)),
+            "--edge" => a.edge = val("--edge")?.parse().map_err(|e| format!("--edge: {e}"))?,
+            "--max" => a.max = val("--max")?.parse().map_err(|e| format!("--max: {e}"))?,
+            "--demosaic-quality" => a.demosaic_quality = val("--demosaic-quality")?.parse().map_err(|e| format!("--demosaic-quality: {e}"))?,
             "-h" | "--help" => return Err(String::new()),
             _ if input.is_none() => input = Some(PathBuf::from(x)),
             _ => return Err(format!("unexpected argument: {x}")),
@@ -301,6 +320,14 @@ fn main() {
     if files.is_empty() {
         eprintln!("no RAW files under {}", args.input.display());
         std::process::exit(1);
+    }
+    if let Some(dir) = &args.export_working {
+        working::export_working(&files, &args.input, dir, args.edge, args.max);
+        return;
+    }
+    if args.demosaic_quality > 0 {
+        working::demosaic_quality(&files, &args.input, args.demosaic_quality, &args.out, &args.label);
+        return;
     }
     if args.d1b {
         d1b::run(&files, &args.input, &args.out, &args.label, args.baseline.as_deref());

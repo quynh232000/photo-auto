@@ -29,7 +29,7 @@ Thứ tự **cố định**. Preview (GLSL) và export (Rust) đều phải theo
 
 | # | Bước | Không gian | Tham số recipe | Ghi chú |
 |---|---|---|---|---|
-| 0 | Unpack + black/white level + demosaic | camera RGB tuyến tính | `demosaic` | LibRaw (OpenMP) **chỉ** `unpack`; phần còn lại tự viết (ADR-12). Ảnh làm việc: gộp 2×2 / 3×3. Full-size: Malvar–He–Cutler (Bayer), Markesteijn (X-Trans, Phase 2). Chất lượng chốt ở D3. Highlight recovery: blend |
+| 0 | Unpack + black/white level + demosaic | camera RGB tuyến tính | `demosaic` | LibRaw (OpenMP) **chỉ** `unpack`; phần còn lại tự viết (ADR-12). Nhân WB as-shot **trước** demosaic. Ảnh làm việc: gộp 2×2 / 3×3. Full-size: MHC (nhanh), thuật toán chất lượng cao (RCD/DHT, Phase 2) cho file xuất; Markesteijn cho X-Trans (Phase 2). Highlight recovery: blend |
 | 1 | Camera → XYZ → **Rec.2020 tuyến tính** | scene-linear | `camera_profile` | ma trận LibRaw hoặc profile riêng theo dòng máy |
 | 2 | **White balance** | scene-linear | `normalize.temp/tint` + `basic.temp_offset/tint_offset` | dùng Bradford CAT. Temp/Tint quy đổi qua quỹ tích Planck |
 | 3 | **Exposure** | scene-linear | `normalize.ev` + `basic.exposure` | nhân 2^EV |
@@ -45,11 +45,20 @@ Thứ tự **cố định**. Preview (GLSL) và export (Rust) đều phải theo
 
 **Các phép hình học (thực hiện trước bước 4, trên dữ liệu tuyến tính):** Inpaint (cache) → BodyReshape (warp + composite) → Crop/Rotate. Lý do: thao tác cục bộ theo mask cần chạy trước thay đổi tông để blend đúng vật lý.
 
+**Bước 7–10 nướng thành LUT 3D (ADR-03, chốt sau D3):** tone curve, HSL, vibrance/saturation và creative LUT là một hàm thuần của giá trị display. `pa-color` lấy mẫu hàm này trên lưới **65³** rồi tra bằng nội suy tứ diện. Preview (GLSL) và export (Rust) dùng cùng cách, nên hai bên khớp tới ΔE max 0,07. Sai số của lưới 65³ so với tính trực tiếp (ΔE P99 0,31) được chấp nhận như một phần của đặc tả. Thứ tự và công thức của từng bước 7–10 vẫn giữ nguyên như bảng trên; chúng chỉ chạy lúc **nướng**, không chạy cho từng điểm ảnh.
+
 **Không gian display-referred (bước 7–11):** primaries Rec.709, hàm truyền **gamma 2.4 thuần** (BT.1886, đen = 0). Mọi phép từ Tone Curve tới retouch da đều tính trên mã này. Chỉ ở bước 12 mới đổi sang OETF của đích (sRGB piecewise, Adobe RGB 2.2, Display P3 sRGB-TRC).
 
 **Ngưỡng tương đương (ADR-03):** golden set ≥ 40 ảnh × ≥ 12 recipe. So sánh **ở cùng độ phân giải**: bản CPU render từ cùng ảnh làm việc half-size với bản GLSL (không so preview half-res với file xuất full-size). Bài kiểm tra full-size và half-size riêng chỉ để xác nhận phép cục bộ không phụ thuộc độ phân giải (ngưỡng nới hơn, TBD ở Phase 0).
 
-**Công thức chờ chốt ở Phase 0 (TBD, phải ghi vào `pa-color` trước khi viết shader):** tham số đường cong filmic bước 6 · xấp xỉ quỹ tích Planck dùng để đổi Temp/Tint (bước 2) · tâm và độ rộng 8 dải HSL trong OkLCh (bước 8) · thuật toán highlight recovery "blend" (bước 0) · hệ số bán kính guided filter (bước 4). ΔE2000 trung bình ≤ 0,5, P99 ≤ 1,5. Shader dùng `highp float` và texture RGBA16F. LUT được nạp dạng 3D texture **có nội suy tứ diện tự viết** (không dùng trilinear của phần cứng, vì sẽ lệch khỏi bản CPU).
+**Công thức chờ chốt (TBD):**
+- tham số đường cong filmic bước 6;
+- xấp xỉ quỹ tích Planck dùng để đổi Temp/Tint (bước 2);
+- tâm và độ rộng 8 dải HSL trong OkLCh (bước 8);
+- thuật toán highlight recovery "blend" (bước 0);
+- hệ số bán kính guided filter (bước 4).
+
+Spike D3 đã dùng **giá trị tạm v0** cho các mục trên (trừ bước 0 và bước 4), liệt kê trong [README của spike](../../spikes/color-equivalence/README.md#pipeline-v0). Phase 1 tinh chỉnh tiếp bằng cách so với ảnh photographer đã chỉnh. Bước 4 (guided filter) chưa được đo, nên phải có spike nhỏ đầu Phase 1 cho bước này. ΔE2000 trung bình ≤ 0,5, P99 ≤ 1,5. Shader dùng `highp float` và texture RGBA16F. LUT được nạp dạng 3D texture **có nội suy tứ diện tự viết** (không dùng trilinear của phần cứng, vì sẽ lệch khỏi bản CPU).
 
 ## 3. EditRecipe — schema
 

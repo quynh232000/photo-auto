@@ -50,7 +50,7 @@ P7 Body reshape                                                       ███�
   | D1 | `spikes/raw-decode` | LibRaw qua FFI Rust: embedded JPEG, half-size, full-size trên toàn bộ RAW mẫu | đọc được mọi dòng máy mẫu (hoặc lùi về embedded JPEG đúng cách); embedded preview ≤ 50 ms/ảnh; ghi bảng thời gian theo dòng máy<br>**Lần 1 (2026-12-13):** Sony A7 III ×368 đạt preview/nhập/half-size; full-size AHD không đạt ngân sách xuất → đề xuất ở 05 §2 bước 0. Còn thiếu các dòng máy khác.<br>**Lần 2 (16 dòng máy CC0):** đọc được mọi file, kể cả đường dẫn có dấu; nhập đạt khi chọn ảnh nhúng nhỏ nhất; half-size và full-size không đạt (Fujifilm X-Trans chậm nhất) → đề xuất spike D1b. |
   | D1b | `spikes/raw-decode --d1b` | LibRaw chỉ unpack (OpenMP) + demosaic/gộp điểm tự viết bằng Rust | **Xong (2026-12-13):** mở Develop P95 1,13 s ✅; xuất 1,04 ảnh/s @45 MP với 3 ảnh cùng lúc ✅ (chỉ phần giải mã); NEF/CR2 unpack ~1–1,2 s là mức sàn → ADR-12 |
   | D2 | `spikes/tauri-protocol` | Tauri v2 + React, truyền ảnh RGBA f16 qua `pa://` lên texture WebGL2 | **Xong trên Windows (2026-12-13):** `pa://` và `invoke` kẹt ~80 MB/s (~450 ms) ❌; WebView2 SharedBuffer 25 ms ✅, HTTP loopback 91 ms ✅ → sửa ADR-09. macOS đo ở D5 |
-  | D3 | `spikes/color-equivalence` | Shader GLSL (exposure, WB, tone curve, LUT 33³) và bản Rust CPU cùng phép, so ΔE2000 ở cùng độ phân giải | ΔE trung bình ≤ 0,5, P99 ≤ 1,5 (ADR-03); kéo thanh trượt ≥ 50 fps ở 2560 px trên cả GPU rời và GPU tích hợp |
+  | D3 | `spikes/color-equivalence` (+ `raw-decode --demosaic-quality`) | Shader GLSL (exposure, WB, tone curve, LUT 33³) và bản Rust CPU cùng phép, so ΔE2000 ở cùng độ phân giải | **Xong (2026-12-13):** ΔE TB 0,0011, P99 0,003 ✅ (40 ảnh × 13 recipe). Kéo thanh trượt: Intel UHD đạt 60 fps chỉ khi bước 7–10 nướng thành LUT 65³ (tính trực tiếp 44–46 fps ❌); GTX 1650 Ti 1–4 ms/khung ✅ → bổ sung ADR-03. Demosaic: MHC kém AHD 1,5 dB, phải WB trước demosaic → bổ sung ADR-12 |
   | D4 | `spikes/ort-ep` | YuNet (phát hiện mặt) + 1 model embedding qua `ort` trên DirectML (GPU rời và GPU tích hợp), CUDA, CPU | kết quả khớp CPU (sai lệch tensor < 1e-3); GPU lỗi thì tự hạ xuống CPU; ghi tốc độ ảnh/giây |
   | D5 | — | Chạy lại D1–D4 trên Mac M-series (CoreML, WKWebView) | kết quả tương đương hoặc ghi rõ khác biệt |
   | D6 | — | Báo cáo số đo so với ngân sách hiệu năng, bảng license đã xác minh, go/no-go ADR-02/ADR-03, cập nhật docs | chủ dự án duyệt báo cáo |
@@ -78,6 +78,7 @@ P7 Body reshape                                                       ███�
 - **Ngoài phạm vi:** watermark (TBD), xuất lên dịch vụ ngoài.
 - **Sản phẩm bàn giao:** alpha 2. Người dùng làm được trọn job "nhập → áp preset → xuất".
 - **Tiêu chí xong:** 1.000 ảnh xuất không lỗi; ΔE file xuất so với preview trong ngưỡng; tốc độ ≥ 1 ảnh/giây (45 MP, 8 nhân).
+- **Rủi ro đã biết (D3):** pipeline màu v0 trên CPU (f32 vô hướng) chỉ đạt ~17 MP/s, tức ~2,6 s cho phần màu của một ảnh 45 MP trên máy 4 nhân. Cần SIMD (`wide`/`std::simd`), xấp xỉ nhanh cho `pow`/`log2`/`exp2`, và LUT 1D cho các hàm truyền; nếu vẫn thiếu thì dùng wgpu compute.
 - **Phụ thuộc:** Phase 1.
 
 ### Phase 3 — AI Culling (4–5 tuần)

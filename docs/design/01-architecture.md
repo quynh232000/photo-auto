@@ -187,6 +187,15 @@ Moc Studio là một **ứng dụng desktop local-first**. Mọi việc nặng (
 
 ### ADR-03 · Một đặc tả màu, hai bản cài đặt, kiểm thử tương đương
 - **Decision:** `pa-color` định nghĩa thứ tự và công thức từng phép (xem [05 §2](./05-pipeline-spec.md#2-pipeline-màu-color-pipeline)). Preview dùng GLSL (WebGL2, float texture). Xuất file dùng Rust CPU (SIMD + rayon), giai đoạn sau có thể chuyển sang wgpu compute. CI chạy bộ golden image: ΔE2000 trung bình ≤ 0,5 và P99 ≤ 1,5 giữa preview (đọc lại bằng headless WebGL) và bản xuất.
+- **Bổ sung sau spike D3 (2026-12-13): bước 7–10 nướng thành một LUT 3D.**
+  - Tone curve, HSL, vibrance/saturation và creative LUT chỉ phụ thuộc vào giá trị display, nên `pa-color` **định nghĩa** chúng là một LUT 3D 65³, tra bằng nội suy tứ diện. Preview và export dùng **cùng** cách này.
+  - Khi một tham số của bước 7–10 đổi thì nướng lại LUT: GPU ~1,4 ms; CPU dùng rayon. Mỗi điểm ảnh chỉ còn tính bước 2–6 và tra LUT một lần.
+  - **Số đo D3** (40 ảnh × 13 recipe, Intel UHD):
+    - GLSL khớp Rust: ΔE TB 0,0011, P99 0,003, max 0,07.
+    - Kéo thanh trượt với preset nặng ở 2560 px: từ 46 fps (tính trực tiếp, không đạt) lên **60 fps** (9,4 ms/khung).
+    - Sai số của chính LUT 65³ so với tính trực tiếp: ΔE TB 0,019, P99 0,31, max 2,3 (chỉ vài điểm ảnh ở recipe cực đoan). Sai số này là một phần của đặc tả, không phải độ lệch giữa hai engine.
+  - Hệ quả: cần golden test "nướng vs tính trực tiếp" để kích thước LUT không bị giảm âm thầm. Có thể tăng lên 97³ nếu người dùng thấy dải màu (banding) ở HSL.
+  - Chi tiết: [spikes/color-equivalence](../../spikes/color-equivalence/README.md).
 - **Why:** bản gốc dùng WebGL cho preview và libvips cho xuất. Libvips không có các phép kiểu Lightroom (tone curve tham số, HSL, highlights/shadows cục bộ, 3D LUT tứ diện), nên hai engine sẽ cho ra hai màu khác nhau. Lệch giữa màn hình và file xuất là lỗi tệ nhất với photographer.
 - **Alternatives considered:** render preview bằng Rust/wgpu rồi stream frame lên webview (độ trễ IPC, khó đạt 50 fps). Chỉ dùng WGSL qua WebGPU trong webview (WebGPU trên WKWebView/WebView2 chưa đủ ổn định để làm nền tảng; xem lại năm 2027).
 
@@ -228,7 +237,7 @@ Moc Studio là một **ứng dụng desktop local-first**. Mọi việc nặng (
   - nén LZ4 (tốn CPU cả hai đầu, ảnh thật nén kém);
   - chỉ dùng HTTP loopback (đạt nhưng sát ngân sách, P95 126 ms; khi ép GPU rời thì rớt lên 160 ms; mở thêm một cổng TCP cần token và thêm bề mặt tấn công);
   - stream frame render sẵn từ Rust (đã loại ở ADR-02).
-- **GPU của WebView:** trên laptop Optimus, WebView2 mặc định dùng iGPU (Intel UHD), kể cả khi WebGL xin `powerPreference: "high-performance"`. Cờ `--force_high_performance_gpu` (`additionalBrowserArgs` của cửa sổ Tauri) ép được sang GPU rời, nhưng upload chậm hơn (16 → 47 ms) vì khung hình phải copy về iGPU để hiển thị. Đây là một **cài đặt** của app (mặc định chốt sau khi đo chi phí shader ở D3), không viết cứng.
+- **GPU của WebView:** trên laptop Optimus, WebView2 mặc định dùng iGPU (Intel UHD), kể cả khi WebGL xin `powerPreference: "high-performance"`. Cờ `--force_high_performance_gpu` (`additionalBrowserArgs` của cửa sổ Tauri) ép được sang GPU rời, nhưng upload chậm hơn (16 → 47 ms) vì khung hình phải copy về iGPU để hiển thị. Đây là một **cài đặt** của app, không viết cứng. **Mặc định (sau D3): dùng GPU rời nếu có.** Lý do: kéo thanh trượt nhanh hơn 6–10 lần (1–4 ms so với 9–11 ms trên Intel UHD), đổi lại mở ảnh chậm hơn khoảng 30 ms. Bước 4 (guided filter nhiều pass) chưa đo, nên cần dư địa này.
 
 ### ADR-10 · Cloud backend NestJS + PostgreSQL + R2
 - **Decision:** theo chuẩn backend của team (modular-backend: NestJS, Drizzle). Bỏ phương án Laravel.
@@ -255,10 +264,23 @@ Moc Studio là một **ứng dụng desktop local-first**. Mọi việc nặng (
 ### ADR-12 · LibRaw chỉ unpack; ảnh làm việc và demosaic tự viết bằng Rust
 - **Decision:** dùng LibRaw build OpenMP, chỉ gọi `libraw_unpack` để lấy dữ liệu CFA. `pa-raw` tạo mặt phẳng CFA f32 (trừ black level, chuẩn hoá) rồi:
   - **ảnh làm việc** (Develop, Normalize): gộp 2×2 cho Bayer (½ cạnh), siêu điểm 3×3 cho X-Trans (⅓ cạnh), song song theo hàng;
-  - **full-size** (Export): demosaic tự viết, song song theo hàng/ô. Bayer: Malvar–He–Cutler (mặc định, chờ D3 so chất lượng với AHD). X-Trans: Markesteijn tự viết (Phase 2); trước đó dùng LibRaw 1-pass.
+  - **full-size** (Export): demosaic tự viết, song song theo hàng/ô.
+    - Bayer: Malvar–He–Cutler (MHC) làm đường nhanh. Phase 2 tự viết thêm một thuật toán chất lượng cao (ứng viên RCD, DHT) làm mặc định cho file xuất.
+    - X-Trans: Markesteijn tự viết (Phase 2); trước đó dùng LibRaw 1-pass.
+  - **Nhân hệ số WB as-shot vào mặt phẳng CFA trước khi demosaic** (sau đó chia lại nếu pipeline cần dữ liệu chưa WB). Demosaic dựa trên tương quan giữa các kênh, nên chạy trên dữ liệu chưa WB sẽ kém hẳn (D3a).
   - Xuất chạy **2–3 ảnh cùng lúc** để che thời gian `unpack` đơn luồng (NEF, CR2).
 - **Why (spike D1/D1b, i5-10300H 4 nhân):** `dcraw_process` của LibRaw đơn luồng và chậm (AHD 3–8 s/ảnh, X-Trans 3-pass 17–28 s). Cách mới: mở Develop P95 1,13 s (trước 2,2 s), xuất 1,04 ảnh/s @45 MP với 3 ảnh cùng lúc (trước ~0,24). OpenMP giảm `unpack` Fujifilm 3,7×, Canon CR3 ~3×. Chi tiết: [spikes/raw-decode](../../spikes/raw-decode/README.md).
-- **Hệ quả:** chất lượng demosaic thuộc trách nhiệm của mình → thêm golden test demosaic (D3). Bộ cài phải kèm VC++ runtime (`VCOMP140.DLL`). Định dạng không phải CFA (sRAW, DNG tuyến tính) cần đường riêng (TBD).
+- **Chất lượng demosaic (spike D3a, 10 file Bayer, ảnh chuẩn gộp 4×4):**
+  | Thuật toán | CPSNR |
+  |---|---:|
+  | bilinear | 32,6 dB |
+  | MHC chạy trên dữ liệu chưa WB | 32,1 dB |
+  | **MHC chạy trên dữ liệu đã WB** | **34,2 dB** |
+  | LibRaw AHD | 35,7 dB |
+  | LibRaw DHT | 36,6 dB |
+
+  MHC đủ cho ảnh làm việc và bản xuất nháp. File xuất cuối của ảnh cưới cần thuật toán tốt hơn.
+- **Hệ quả:** chất lượng demosaic thuộc trách nhiệm của mình → golden test demosaic dùng chính bài đo D3a (ghép mosaic lại → dựng → CPSNR, ΔE). Bộ cài phải kèm VC++ runtime (`VCOMP140.DLL`). Định dạng không phải CFA (sRAW, DNG tuyến tính) cần đường riêng (TBD).
 - **Alternatives considered:** giữ `dcraw_process` (không đạt ngân sách); demosaic trên GPU ngay (để sau, khi đã có wgpu ở `pa-render`); rawspeed/rawloader (ít định dạng hơn LibRaw).
 
 ## Open architecture questions (TBD)
