@@ -1,0 +1,36 @@
+# Lefthook — git hooks. Sequential for predictable ordering.
+
+# Interactive conventional-commit authoring via commitizen.
+# `cz --hook` writes the message file; the LEFTHOOK guard stops the nested
+# git invocation from re-triggering hooks (recursion guard).
+prepare-commit-msg:
+  commands:
+    commitizen:
+      interactive: true
+      env:
+        LEFTHOOK: "0"
+      run: exec < /dev/tty && pnpm exec cz --hook || true
+
+# Validate the final message against conventional-commits.
+commit-msg:
+  commands:
+    commitlint:
+      run: pnpm exec commitlint --edit {1}
+
+# Lint + format staged files, then re-stage the fixes.
+pre-commit:
+  parallel: false
+  commands:
+    biome:
+      priority: 1
+      glob: "*.{js,jsx,ts,tsx,json,jsonc,css}"
+      run: pnpm exec biome check --write --no-errors-on-unmatched {staged_files}
+      stage_fixed: true
+    rustfmt:
+      priority: 2
+      glob: "{apps,crates}/**/*.rs"
+      run: rustfmt --edition 2024 {staged_files}
+      stage_fixed: true
+    brand:
+      priority: 3
+      run: node scripts/check-brand.mjs

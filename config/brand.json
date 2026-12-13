@@ -1,0 +1,8 @@
+{
+  "$comment": "Nguồn duy nhất của thông tin thương hiệu (ADR-11). Chỉ lớp HIỂN THỊ ở đây; định danh ổn định (bundle id, thư mục dữ liệu, .pa.json, pa-*) không chứa tên thương mại và không nằm trong file này.",
+  "productName": "Moc Studio",
+  "shortName": "Moc",
+  "tagline": "",
+  "website": "",
+  "supportEmail": ""
+}

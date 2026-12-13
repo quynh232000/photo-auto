@@ -1,0 +1,45 @@
+# CI cho monorepo: kiểm tra TS (Biome, types, vòng phụ thuộc), Rust (fmt, clippy, test),
+# thương hiệu (ADR-11) và commit message. Phiên bản Node/pnpm lấy từ .mise.toml.
+# Build app desktop trên Windows + macOS được thêm khi apps/desktop tồn tại (Phase 1).
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  ts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec biome ci .
+      - run: pnpm check:types
+      - run: pnpm check:cycles
+      - run: pnpm check:brand
+
+  rust:
+    # Workspace Cargo rỗng thì cargo báo lỗi "no members": chỉ chạy khi đã có crate.
+    if: hashFiles('crates/*/Cargo.toml') != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # rustup đọc rust-toolchain.toml và tự cài đúng phiên bản + rustfmt/clippy.
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+
+  commitlint:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: jdx/mise-action@v2
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec commitlint --from "${{ github.event.pull_request.base.sha }}" --to HEAD

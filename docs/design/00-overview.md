@@ -45,7 +45,7 @@
 |---|---|---|
 | Package manager | pnpm (TS) · Cargo workspace (Rust) | Thêm Cargo |
 | Monorepo build | Turborepo (TS) · Cargo (Rust), Turborepo gọi task Cargo | Thêm Cargo |
-| Lint + format | Biome (TS) · rustfmt + clippy (Rust) · ruff (Python offline tools) | Thêm cho Rust/Python |
+| Lint + format | Biome (TS, gồm cả kiểm vòng import `noImportCycles` thay cho madge) · rustfmt + clippy (Rust) · ruff (Python offline tools) | Thêm cho Rust/Python; bỏ madge (chưa hỗ trợ TS 7) |
 | Git hooks | Lefthook | |
 | Runtime version mgr | mise (Node, pnpm, Rust toolchain, Python) | Thêm Rust/Python |
 | Commit | conventional commits + commitizen | |

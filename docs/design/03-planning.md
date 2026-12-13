@@ -62,6 +62,7 @@ P7 Body reshape                                                       ███�
 - **Mục tiêu:** nhập một job thật vài nghìn ảnh, duyệt mượt, chỉnh màu real-time.
 - **Trong phạm vi:**
   - Khởi tạo monorepo (repo-scaffold), CI build Windows + macOS.
+    - **Xong phần khung (2026-12-13):** workspace pnpm + Turborepo + Cargo (`crates/*`, loại trừ `spikes/`), khoá Node 26 / pnpm 12 (mise) và Rust 1.100.1 (`rust-toolchain.toml`), Biome (gồm `noImportCycles`, thay madge vì madge chưa hỗ trợ TypeScript 7), Lefthook, commitlint (thêm type `spike`), git-cliff, `config/brand.json` + `pnpm check:brand`, CI GitHub Actions (TS, Rust khi có crate, commitlint cho PR). Build Windows + macOS thêm vào CI khi có `apps/desktop`.
   - `pa-catalog` (schema v1, migration), `pa-raw`, `pa-jobs` (hàng đợi bền vững, lớp tài nguyên).
   - W1 Nhập: thumbnail/preview, lưới ảo hoá, cờ/sao/nhãn màu, bộ lọc, phím tắt.
   - Develop: các thanh trượt cơ bản, Tone Curve (tham số + điểm), HSL 8 kênh, LUT `.cube`, histogram, trước/sau, undo/redo, copy/paste/sync.

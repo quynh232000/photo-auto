@@ -1,0 +1,24 @@
+# Cargo workspace của các crate core `pa-*` (xem crates/README.md) và phần Rust của app
+# desktop (apps/desktop/src-tauri, thêm vào `members` khi tạo app).
+# spikes/ bị loại trừ: mỗi spike là project độc lập, không bao giờ import vào sản phẩm.
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+exclude = ["spikes"]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.100"
+license = "LicenseRef-Proprietary"
+publish = false
+
+[workspace.lints.rust]
+# Quy ước mô tả code (00-overview): mọi item public phải có doc comment.
+missing_docs = "warn"
+unsafe_op_in_unsafe_fn = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.release]
+debug = 1

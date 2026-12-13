@@ -1,0 +1,21 @@
+# crates/
+
+Cargo workspace của core Rust. Mỗi crate là một thư mục `pa-<tên>/` có `Cargo.toml` (kế thừa `[workspace.package]` và `[workspace.lints]` từ `Cargo.toml` gốc) và `README.md` riêng.
+
+| Crate          | Trách nhiệm                                                                              | ADR            |
+| -------------- | ---------------------------------------------------------------------------------------- | -------------- |
+| `pa-raw`       | FFI LibRaw (chỉ `unpack`, API đường dẫn UTF-16), EXIF, ảnh nhúng, ảnh làm việc, demosaic | ADR-12         |
+| `pa-color`     | đặc tả + bản CPU của pipeline màu, LUT 3D nướng sẵn                                      | ADR-03, ADR-05 |
+| `pa-catalog`   | SQLite (sqlx, WAL), migration, repository                                                | ADR-04         |
+| `pa-jobs`      | hàng đợi job bền vững, lập lịch theo tài nguyên                                          |                |
+| `pa-render`    | render xuất file full-size (CPU/wgpu) + libvips                                          | ADR-03, ADR-06 |
+| `pa-ai`        | registry model, tiền/hậu xử lý, `ort`                                                    | ADR-02         |
+| `pa-ai-worker` | binary tiến trình AI, supervisor chọn EP và hạ cấp                                       | ADR-02         |
+| `pa-license`   | xác thực token license, HWID                                                             |                |
+| `pa-brand`     | hằng số thương hiệu sinh từ `config/brand.json`                                          | ADR-11         |
+
+**Quy tắc:**
+
+- Mọi item public phải có doc comment tiếng Việt (`missing_docs` bật toàn workspace; CI chạy clippy `-D warnings`).
+- Crate không phụ thuộc Tauri; chỉ `apps/desktop/src-tauri` nối crate với UI.
+- `spikes/` bị loại khỏi workspace; không copy code spike vào đây mà viết lại theo ADR.

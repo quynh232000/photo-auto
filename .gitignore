@@ -61,3 +61,8 @@ desktop.ini
 
 # Tauri generated schemas (spikes)
 spikes/*/src-tauri/gen/
+
+# Tooling
+coverage/
+*.log
+CHANGELOG.tmp.md

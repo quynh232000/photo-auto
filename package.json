@@ -1,0 +1,43 @@
+{
+  "name": "photo-auto",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "^12.29.0"
+    }
+  },
+  "scripts": {
+    "build": "turbo run build",
+    "dev": "turbo run dev",
+    "lint": "biome check .",
+    "format": "biome format --write .",
+    "check": "biome check --write .",
+    "check:types": "turbo run check-types",
+    "check:brand": "node scripts/check-brand.mjs",
+    "check:rust": "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings",
+    "test": "turbo run test",
+    "test:rust": "cargo test --workspace",
+    "commit": "cz",
+    "changelog": "git-cliff -o CHANGELOG.md",
+    "prepare": "lefthook install"
+  },
+  "config": {
+    "commitizen": {
+      "path": "cz-conventional-changelog"
+    }
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.10",
+    "@commitlint/cli": "^21.3.0",
+    "@commitlint/config-conventional": "^21.3.0",
+    "commitizen": "^6.1.0",
+    "cz-conventional-changelog": "^6.1.3",
+    "git-cliff": "^2.14.2",
+    "lefthook": "^2.3.2",
+    "turbo": "^2.11.14",
+    "typescript": "^7.0.2"
+  }
+}

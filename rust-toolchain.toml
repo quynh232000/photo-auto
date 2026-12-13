@@ -1,0 +1,5 @@
+# KhoÃ¡ phiÃªn báº£n Rust cho má»i crate trong workspace (khÃ´ng Ã¡p dá»¥ng cho spikes/, vá»‘n tá»± quáº£n lÃ½).
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

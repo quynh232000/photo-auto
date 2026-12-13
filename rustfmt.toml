@@ -1,0 +1,3 @@
+# Định dạng Rust chung cho workspace.
+edition = "2024"
+max_width = 120

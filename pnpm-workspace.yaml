@@ -1,0 +1,8 @@
+# Workspace pnpm: chỉ apps/* và packages/*. spikes/ là project độc lập, không thuộc workspace.
+packages:
+  - "apps/*"
+  - "packages/*"
+
+# pnpm 11+ chặn script cài đặt mặc định; chỉ cho phép gói cần thiết.
+allowBuilds:
+  lefthook: true
