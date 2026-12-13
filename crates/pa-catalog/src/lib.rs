@@ -1,0 +1,40 @@
+//! `pa-catalog`: catalog SQLite của một dự án (ADR-04, 02-domain).
+//!
+//! Một dự án = một thư mục có `catalog.db` (WAL) và các thư mục cache/mask. SQLite là nguồn
+//! sự thật cho ảnh, cờ/sao/nhãn và recipe; sidecar `.pa.json` chỉ là bản sao do tầng khác ghi.
+//! Chỉ Rust core ghi catalog; UI đọc qua lệnh Tauri.
+//!
+//! ```no_run
+//! # async fn demo() -> pa_catalog::Result<()> {
+//! use pa_catalog::{Catalog, Flag, FlagSource, Page, PhotoFilter};
+//! let cat = Catalog::create(std::path::Path::new("D:/dự án/Cưới A&B"), "Cưới A&B").await?;
+//! let src = cat.add_source(std::path::Path::new("E:/DCIM/100MSDCF")).await?;
+//! let ids = cat.upsert_photos(src, &[/* NewPhoto từ bước quét + pa-raw */]).await?;
+//! cat.set_flag(&ids, Flag::Pick, FlagSource::User).await?;
+//! let first = cat.list_photos(&PhotoFilter::default(), Page { offset: 0, limit: 200 }).await?;
+//! # Ok(()) }
+//! ```
+//!
+//! | Module | Nội dung |
+//! |---|---|
+//! | `catalog` | [`Catalog`] (create/open, pool, migration), [`CatalogPaths`], dự án, thư mục nguồn |
+//! | `photos` | nhập theo lô, liệt kê/lọc/đếm, cờ/sao/nhãn |
+//! | `recipes` | recipe hiện tại, lịch sử chỉnh |
+//! | `model` | kiểu domain: [`Photo`], [`NewPhoto`], [`Flag`], [`StoredRecipe`]… |
+//! | `error` | [`CatalogError`] |
+//!
+//! Schema nằm ở `migrations/` (nhúng vào binary). Đổi schema = thêm file migration mới,
+//! không sửa file cũ. Bảng cho phân tích AI, burst, cụm cảnh, job, xuất sẽ thêm ở các phase sau.
+
+mod catalog;
+mod error;
+mod model;
+mod photos;
+mod recipes;
+
+pub use catalog::{Catalog, CatalogPaths, DB_FILE};
+pub use error::{CatalogError, Result};
+pub use model::{
+    ColorLabel, DecodeSupport, Flag, FlagSource, HistoryEntry, NewPhoto, Page, Photo, PhotoFilter, PhotoId, Project,
+    Source, SourceId, StoredRecipe,
+};
