@@ -3,13 +3,16 @@
  * Cửa duy nhất để UI nói chuyện với Rust core (thay cho `http` của web app thường).
  *
  * - `command(name, args)`: gọi `#[tauri::command]` có kiểu, lỗi luôn là `IpcError`.
+ * - `subscribe(event, handler)`: đăng ký nhận Tauri event từ Rust.
+ * - `paAssetUrl(bucket, fileHash)`: dựng URL `pa://` cho ảnh nhỏ (thumbnail/preview).
  * - `setWindowTitle(title)`: đặt tiêu đề cửa sổ chính.
  *
- * Chỉ dành cho JSON nhỏ. Ảnh lớn (khung f16, tile, mask) **không** đi qua đây mà qua kênh
- * khung ảnh `loadFrame(key)` (ADR-09, sẽ thêm khi làm Develop). Thuộc `core/`: không được
- * import từ `modules/`.
+ * Chỉ dành cho JSON nhỏ và ảnh cache nhỏ. Ảnh lớn (khung f16, tile, mask) **không** đi
+ * qua đây mà qua kênh khung ảnh `loadFrame(key)` (ADR-09, sẽ thêm khi làm Develop).
+ * Thuộc `core/`: không được import từ `modules/`.
  */
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 /** Lỗi khi gọi lệnh Rust: tên lệnh + thông điệp gốc từ Rust (hoặc lỗi của webview). */
@@ -41,6 +44,41 @@ export async function command<T>(name: string, args?: Record<string, unknown>): 
   } catch (e) {
     throw new IpcError(name, e);
   }
+}
+
+/**
+ * Đăng ký nhận một Tauri event từ Rust core.
+ * @param event tên event (vd. `"jobs:event"`)
+ * @param handler hàm xử lý payload
+ * @returns hàm huỷ đăng ký (no-op nếu đang chạy ngoài Tauri)
+ */
+export async function subscribe<T>(
+  event: string,
+  handler: (payload: T) => void,
+): Promise<() => void> {
+  try {
+    return await listen<T>(event, (ev) => handler(ev.payload));
+  } catch {
+    // Chạy trong trình duyệt thường (không có Tauri runtime) thì bỏ qua.
+    return () => {};
+  }
+}
+
+/** Nhóm ảnh cache nhỏ phục vụ qua giao thức `pa://`. */
+export type PaAssetBucket = "thumbs" | "previews";
+
+/**
+ * Dựng URL tải ảnh cache nhỏ qua giao thức `pa://` (ADR-09).
+ * WebView2 trên Windows ánh xạ custom scheme `pa://` thành `http://pa.localhost/…`;
+ * macOS/Linux dùng `pa://localhost/…`.
+ * @param bucket nhóm cache (`thumbs` 320 px hoặc `previews` 2048 px)
+ * @param fileHash mã băm hex của ảnh (từ `Photo.fileHash`)
+ * @returns URL dùng trực tiếp cho `<img src>`
+ */
+export function paAssetUrl(bucket: PaAssetBucket, fileHash: string): string {
+  const isWindows = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent);
+  const origin = isWindows ? "http://pa.localhost" : "pa://localhost";
+  return `${origin}/${bucket}/${encodeURIComponent(fileHash)}.jpg`;
 }
 
 /**

@@ -5,6 +5,12 @@
 //! `pa://` và kênh khung ảnh (ADR-09).
 
 mod commands;
+mod import;
+mod protocol;
+mod state;
+
+use state::AppState;
+use tauri::{Manager, RunEvent};
 
 /// Khởi tạo và chạy app (chặn tới khi cửa sổ cuối cùng đóng).
 ///
@@ -12,8 +18,32 @@ mod commands;
 /// Khi Tauri không khởi tạo được (thiếu WebView2 runtime, cấu hình hỏng): app không thể
 /// chạy tiếp, nên dừng với thông báo rõ ràng.
 pub fn run() {
-    tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![commands::app_info])
-        .run(tauri::generate_context!())
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .manage(AppState::new())
+        .register_uri_scheme_protocol("pa", protocol::handle_pa_protocol)
+        .invoke_handler(tauri::generate_handler![
+            commands::app_info,
+            commands::pick_folder,
+            commands::project_current,
+            commands::project_create,
+            commands::project_open,
+            commands::project_close,
+            commands::project_sources,
+            commands::library_import_source,
+            commands::library_list_photos,
+            commands::library_set_flag,
+            commands::library_set_rating,
+            commands::library_set_color_label,
+            commands::jobs_counts,
+        ])
+        .build(tauri::generate_context!())
         .expect("không khởi tạo được ứng dụng Tauri");
+
+    app.run(|handle, event| {
+        if let RunEvent::Exit = event {
+            let state = handle.state::<AppState>();
+            tauri::async_runtime::block_on(state.close_project());
+        }
+    });
 }

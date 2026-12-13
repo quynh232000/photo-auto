@@ -7,8 +7,11 @@ Rust shell của app desktop (crate `pa-desktop`, thuộc Cargo workspace gốc)
 | `Cargo.toml`                | crate `pa-desktop` (lib `pa_desktop_lib` + binary), kế thừa lint workspace (`missing_docs`) |
 | `build.rs`                  | `tauri_build::build()`                                                                      |
 | `src/main.rs`               | điểm vào, ẩn console ở bản release (Windows)                                                |
-| `src/lib.rs`                | `run()`: dựng `tauri::Builder`, đăng ký lệnh                                                |
-| `src/commands.rs`           | lệnh cho UI: `app_info`                                                                     |
+| `src/lib.rs`                | `run()`: dựng `tauri::Builder`, đăng ký `AppState`, `pa://`, lệnh và đóng dự án khi thoát   |
+| `src/state.rs`              | `AppState`: quản lý dự án đang mở (`Catalog` + `JobRunner`) và phát event `jobs:event`      |
+| `src/import.rs`             | job nhập thư mục nguồn (`import_source`): quét RAW/JPEG, đọc EXIF, sinh thumb/preview cache |
+| `src/protocol.rs`           | handler giao thức `pa://` phục vụ ảnh cache nhỏ (`thumbs/`, `previews/`) theo ADR-09        |
+| `src/commands.rs`           | lệnh cho UI: `app_info`, `pick_folder`, `project_*`, `library_*`, `jobs_counts`             |
 | `tauri.conf.json`           | cấu hình Tauri: cửa sổ, CSP, dev URL, icon. **Không** có `productName` (ADR-11)             |
 | `tauri.brand.conf.json`     | sinh tự động từ `config/brand.json` (`pnpm brand-config`), gitignore                        |
 | `capabilities/default.json` | quyền của cửa sổ chính                                                                      |
