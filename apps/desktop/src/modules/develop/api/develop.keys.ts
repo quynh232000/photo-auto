@@ -15,4 +15,6 @@ export const developKeys = {
   history: (photoId: number) => [...developKeys.all, "history", photoId] as const,
   /** Danh sách preset của dự án hiện tại. */
   presets: () => [...developKeys.all, "presets"] as const,
+  /** Danh sách ảnh trong dự án (dùng cho sidebar trái và filmstrip). */
+  photoList: () => [...developKeys.all, "photoList"] as const,
 };

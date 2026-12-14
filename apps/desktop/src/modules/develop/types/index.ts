@@ -4,6 +4,22 @@
  */
 import type { EditRecipe } from "@photo-auto/gl-pipeline";
 
+/** Ảnh gọn từ `library_list_photos` dùng cho filmstrip. */
+export interface DevelopPhotoListItem {
+  /** Định danh ảnh. */
+  id: number;
+  /** Đường dẫn file gốc. */
+  sourcePath: string;
+  /** Mã băm hex (dùng cho URL thumbnail `pa://`). */
+  fileHash: string;
+  /** Số sao (0–5). */
+  rating: number;
+  /** Cờ Pick/Reject/None. */
+  flag: string;
+  /** Nhãn màu. */
+  colorLabel: string;
+}
+
 /** Thông tin ảnh tối thiểu gắn với khung ảnh làm việc. */
 export interface DevelopPhotoMeta {
   /** Định danh ảnh. */

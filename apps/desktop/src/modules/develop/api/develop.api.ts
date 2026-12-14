@@ -5,6 +5,7 @@
 import type { EditRecipe } from "@photo-auto/gl-pipeline";
 import { command } from "@/core/ipc";
 import type {
+  DevelopPhotoListItem,
   FrameDescriptor,
   HistoryEntry,
   LoadedCubeLut,
@@ -74,3 +75,17 @@ export const deletePreset = (id: string) => command<void>("presets_delete", { id
  */
 export const importXmpPresets = (folderMode: boolean) =>
   command<number>("presets_import_xmp", { folderMode });
+
+/**
+ * Lấy danh sách ảnh trong dự án (gọn, dùng cho sidebar trái và filmstrip).
+ * Tái dùng lệnh `library_list_photos` với lọc tối thiểu.
+ * @param filter bộ lọc (mặc định lấy tất cả)
+ * @param limit số ảnh tối đa
+ */
+export async function listProjectPhotos(limit = 500): Promise<DevelopPhotoListItem[]> {
+  const page = await command<{
+    items: DevelopPhotoListItem[];
+    total: number;
+  }>("library_list_photos", { filter: {}, page: { offset: 0, limit } });
+  return page.items;
+}

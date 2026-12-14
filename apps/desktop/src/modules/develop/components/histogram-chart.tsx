@@ -1,6 +1,7 @@
 /**
  * @module modules/develop/components/histogram-chart
  * Biểu đồ Histogram RGB + Luma (SVG 64 cột) cập nhật real-time khi kéo thanh trượt.
+ * Phiên bản chuyên nghiệp với gradient fill và overlay blending.
  */
 import type { HistogramData } from "@photo-auto/gl-pipeline";
 
@@ -10,50 +11,86 @@ export interface HistogramChartProps {
   data: HistogramData | null;
 }
 
+/** Tạo đường SVG area cho một mảng giá trị histogram. */
 function buildAreaPath(values: Float32Array, width: number, height: number): string {
   const n = values.length;
   if (n < 2) return "";
   const parts: string[] = [`M 0 ${height}`];
   for (let i = 0; i < n; i++) {
     const x = (i / (n - 1)) * width;
-    const y = height - (values[i] ?? 0) * (height - 4);
+    const y = height - (values[i] ?? 0) * (height - 2);
     parts.push(`L ${x.toFixed(1)} ${y.toFixed(1)}`);
   }
   parts.push(`L ${width} ${height} Z`);
   return parts.join(" ");
 }
 
-/** Biểu đồ Histogram RGB + độ sáng đặt ở đầu thanh công cụ Develop. */
+/** Biểu đồ Histogram RGB + độ sáng chuyên nghiệp. */
 export function HistogramChart({ data }: HistogramChartProps) {
-  const w = 260;
-  const h = 76;
+  const w = 280;
+  const h = 80;
 
   return (
-    <div className="overflow-hidden rounded border border-neutral-800 bg-neutral-950 p-1.5">
+    <div className="rounded-md bg-[#111114] p-2">
       <svg
         viewBox={`0 0 ${w} ${h}`}
-        className="block h-[76px] w-full"
+        className="block w-full"
+        style={{ height: 80 }}
         role="img"
         aria-label="Histogram RGB"
       >
-        {/* Vạch chia 25% / 50% / 75% */}
-        <line x1={w * 0.25} y1={0} x2={w * 0.25} y2={h} stroke="#262626" strokeWidth={1} />
-        <line x1={w * 0.5} y1={0} x2={w * 0.5} y2={h} stroke="#262626" strokeWidth={1} />
-        <line x1={w * 0.75} y1={0} x2={w * 0.75} y2={h} stroke="#262626" strokeWidth={1} />
+        <defs>
+          <linearGradient id="hist-r" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="rgb(239, 68, 68)" stopOpacity="0.5" />
+            <stop offset="100%" stopColor="rgb(239, 68, 68)" stopOpacity="0.08" />
+          </linearGradient>
+          <linearGradient id="hist-g" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="rgb(34, 197, 94)" stopOpacity="0.5" />
+            <stop offset="100%" stopColor="rgb(34, 197, 94)" stopOpacity="0.08" />
+          </linearGradient>
+          <linearGradient id="hist-b" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="rgb(59, 130, 246)" stopOpacity="0.5" />
+            <stop offset="100%" stopColor="rgb(59, 130, 246)" stopOpacity="0.08" />
+          </linearGradient>
+        </defs>
+
+        {/* Vạch chia */}
+        {[0.25, 0.5, 0.75].map((pct) => (
+          <line
+            key={pct}
+            x1={w * pct}
+            y1={0}
+            x2={w * pct}
+            y2={h}
+            stroke="#222228"
+            strokeWidth={0.5}
+          />
+        ))}
 
         {data && (
           <>
-            <path d={buildAreaPath(data.r, w, h)} fill="rgba(239, 68, 68, 0.35)" />
-            <path d={buildAreaPath(data.g, w, h)} fill="rgba(34, 197, 94, 0.35)" />
-            <path d={buildAreaPath(data.b, w, h)} fill="rgba(59, 130, 246, 0.35)" />
+            <path d={buildAreaPath(data.r, w, h)} fill="url(#hist-r)" />
+            <path d={buildAreaPath(data.g, w, h)} fill="url(#hist-g)" />
+            <path d={buildAreaPath(data.b, w, h)} fill="url(#hist-b)" />
             <path
               d={buildAreaPath(data.luma, w, h)}
-              fill="rgba(229, 229, 229, 0.16)"
-              stroke="rgba(229, 229, 229, 0.55)"
-              strokeWidth={1}
+              fill="rgba(255, 255, 255, 0.06)"
+              stroke="rgba(255, 255, 255, 0.3)"
+              strokeWidth={0.8}
             />
           </>
         )}
+
+        {/* Nhãn zones */}
+        <text x={4} y={h - 3} fontSize="7" fill="#444">
+          Shadows
+        </text>
+        <text x={w / 2 - 14} y={h - 3} fontSize="7" fill="#444">
+          Mids
+        </text>
+        <text x={w - 42} y={h - 3} fontSize="7" fill="#444">
+          Highlights
+        </text>
       </svg>
     </div>
   );
