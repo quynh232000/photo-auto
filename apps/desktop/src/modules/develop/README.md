@@ -6,7 +6,7 @@ Module Develop (chỉnh màu không phá huỷ real-time, Phase 1): tải ảnh 
 
 Theo các app chỉnh ảnh chuyên nghiệp: Toolbar trên cùng; panel trái (Preset, Lịch sử, Sao chép/Dán); vùng ảnh ở giữa với thanh Trước/Sau và zoom; panel phải (Histogram + thông số chụp, Cơ bản, Tone Curve, HSL, LUT); filmstrip dưới cùng là nơi duy nhất để chuyển ảnh.
 
-Phím tắt: `←`/`→` ảnh trước/sau, `\` Trước/Sau toàn ảnh, `Y` bật/tắt thanh quét Trước/Sau, `Z` Vừa khung ↔ 100%, `Ctrl+Z`/`Ctrl+Y`, `Ctrl+Shift+C`/`V` sao chép/dán chỉnh sửa, `Ctrl+Shift+R` đặt lại, `Tab` ẩn/hiện hai panel, `F6` filmstrip, `F7` panel trái, `F8` panel phải, `Esc` về Thư viện.
+Phím tắt: `←`/`→` ảnh trước/sau, `\` Trước/Sau toàn ảnh, `Y` bật/tắt thanh quét Trước/Sau, `Z` Vừa khung ↔ 100%, `Ctrl+Z`/`Ctrl+Y`, `Ctrl+Shift+C`/`V` sao chép/dán chỉnh sửa, `Ctrl+Shift+R` đặt lại, `Ctrl+Shift+E` mở hộp thoại Xuất, `Tab` ẩn/hiện hai panel, `F6` filmstrip, `F7` panel trái, `F8` panel phải, `Esc` về Thư viện.
 
 ## Tệp
 
@@ -18,7 +18,7 @@ Phím tắt: `←`/`→` ảnh trước/sau, `\` Trước/Sau toàn ảnh, `Y` b
 | `api/develop.api.ts` | Hàm gọi lệnh Tauri (`develop_*`) qua `@/core/ipc` |
 | `store/develop.store.ts` | State UI cục bộ (Zustand): `recipe` đang chỉnh, `beforeMode`, LUT đang nạp, ngăn xếp Undo/Redo |
 | `components/develop-workspace.tsx` | Component gốc của route `/develop/:photoId`: ghép bố cục, tải dữ liệu, tự lưu, phím tắt, chuyển ảnh |
-| `components/develop-toolbar.tsx` | Thanh trên: quay lại, tên ảnh + vị trí, Undo/Redo, ẩn/hiện panel, sidecar, trạng thái lưu, Xuất |
+| `components/develop-toolbar.tsx` | Thanh trên: quay lại, tên ảnh + vị trí, Undo/Redo, ẩn/hiện panel, sidecar, trạng thái lưu, nút "Xuất…" (mở hộp thoại Xuất qua prop `onExport`) |
 | `components/develop-left-panel.tsx` | Panel trái: Preset (tìm, áp, tạo, nhập `.xmp`, xoá), Lịch sử, Sao chép/Dán |
 | `components/develop-canvas.tsx` | Vùng ảnh WebGL2 bọc `GlColorPipeline`: tải `Uint16Array` từ `FrameServer`, zoom Vừa khung/1:1, kéo để di chuyển, thanh Trước/Sau |
 | `components/develop-controls.tsx` | Panel phải: Histogram + thông số chụp, Cơ bản, Tone Curve (điểm/tham số), HSL 8 kênh, LUT `.cube`, Đặt lại tất cả |

@@ -17,7 +17,7 @@
  *
  * Phím tắt: `←`/`→` ảnh trước/sau, `\` Trước/Sau toàn ảnh, `Y` thanh quét Trước/Sau,
  * `Z` Vừa khung ↔ 100%, `Ctrl+Z`/`Ctrl+Y`,
- * `Ctrl+Shift+C`/`V` sao chép/dán chỉnh sửa, `Ctrl+Shift+R` đặt lại, `Tab` ẩn/hiện hai panel,
+ * `Ctrl+Shift+C`/`V` sao chép/dán chỉnh sửa, `Ctrl+Shift+R` đặt lại, `Ctrl+Shift+E` xuất, `Tab` ẩn/hiện hai panel,
  * `F6` filmstrip, `F7` panel trái, `F8` panel phải, `Esc` về Thư viện.
  */
 import { defaultRecipe } from "@photo-auto/gl-pipeline";
@@ -54,6 +54,12 @@ import { DevelopToolbar, type PanelVisibility } from "./develop-toolbar";
 export interface DevelopWorkspaceProps {
   /** Định danh ảnh cần chỉnh sửa. */
   photoId: number;
+  /**
+   * Mở hộp thoại Xuất (do lớp `app` nối với module `export`).
+   * @param currentPhotoId ảnh đang chỉnh
+   * @param currentFileName tên file ảnh đang chỉnh (để hiện tên file ví dụ)
+   */
+  onExport: (currentPhotoId: number, currentFileName: string) => void;
 }
 
 /** Trích tên file từ đường dẫn. */
@@ -63,7 +69,7 @@ function basename(path: string): string {
 }
 
 /** Màn hình Develop chỉnh màu real-time cho một ảnh. */
-export function DevelopWorkspace({ photoId }: DevelopWorkspaceProps) {
+export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [hasClipboard, setHasClipboard] = useState(() => getCopiedRecipe() !== null);
@@ -125,7 +131,6 @@ export function DevelopWorkspace({ photoId }: DevelopWorkspaceProps) {
   }, [allPhotos, filter]);
   const currentIndex = visiblePhotos.findIndex((p) => p.id === photoId);
   const currentListItem = allPhotos.find((p) => p.id === photoId);
-  const exportCount = allPhotos.filter((p) => p.flag === "pick" || p.rating > 0).length;
 
   const frame = frameQuery.data ?? null;
   const fileName = frame
@@ -198,6 +203,12 @@ export function DevelopWorkspace({ photoId }: DevelopWorkspaceProps) {
     [visiblePhotos, currentIndex, goToPhoto],
   );
 
+  /** Mở hộp thoại Xuất; lưu chỉnh sửa đang chờ trước để file xuất có recipe mới nhất. */
+  const openExport = useCallback(() => {
+    if (useDevelopStore.getState().dirty && !saveMut.isPending) saveMut.mutate();
+    onExport(photoId, fileName);
+  }, [onExport, photoId, fileName, saveMut]);
+
   const togglePanel = useCallback((panel: keyof PanelVisibility) => {
     setPanels((p) => ({ ...p, [panel]: !p[panel] }));
   }, []);
@@ -237,6 +248,9 @@ export function DevelopWorkspace({ photoId }: DevelopWorkspaceProps) {
       } else if (mod && e.shiftKey && key === "v") {
         e.preventDefault();
         pasteEdits();
+      } else if (mod && e.shiftKey && key === "e") {
+        e.preventDefault();
+        openExport();
       } else if (mod && e.shiftKey && key === "r") {
         e.preventDefault();
         store.resetRecipe();
@@ -273,7 +287,7 @@ export function DevelopWorkspace({ photoId }: DevelopWorkspaceProps) {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [navigate, copyEdits, pasteEdits, stepPhoto, togglePanel]);
+  }, [navigate, copyEdits, pasteEdits, stepPhoto, togglePanel, openExport]);
 
   const handleRestoreHistory = async (seq: number) => {
     const restored = await loadHistoryRecipe(photoId, seq);
@@ -292,7 +306,6 @@ export function DevelopWorkspace({ photoId }: DevelopWorkspaceProps) {
         canUndo={canUndo}
         canRedo={canRedo}
         panels={panels}
-        exportCount={exportCount}
         sidecarBusy={sidecarMut.isPending}
         onBack={() => void navigate("/library")}
         onUndo={undo}
@@ -300,7 +313,7 @@ export function DevelopWorkspace({ photoId }: DevelopWorkspaceProps) {
         onTogglePanel={togglePanel}
         onSidecar={() => sidecarMut.mutate()}
         onSave={() => saveMut.mutate()}
-        onExport={() => void navigate("/export")}
+        onExport={openExport}
       />
 
       <div className="flex min-h-0 flex-1">

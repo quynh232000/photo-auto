@@ -9,9 +9,13 @@ import type { ExportBatchReport, ExportProfile } from "../types";
 export const pickExportFolder = () =>
   command<string | null>("pick_folder", { title: "Chọn thư mục lưu ảnh xuất" });
 
-/** Lấy danh sách id ảnh khớp bộ lọc cờ (`"pick"` hoặc toàn bộ). */
-export async function fetchPhotoIds(scope: "pick" | "all"): Promise<number[]> {
-  const filter = scope === "pick" ? { flag: "pick" } : {};
+/**
+ * Lấy danh sách id ảnh của dự án theo nhóm.
+ * @param scope `"pick"` ảnh đã Pick, `"rated"` ảnh có từ 1 sao, `"all"` toàn bộ
+ * @returns id ảnh (tối đa 5000, giới hạn trang của `pa-catalog`)
+ */
+export async function fetchPhotoIds(scope: "pick" | "rated" | "all"): Promise<number[]> {
+  const filter = scope === "pick" ? { flag: "pick" } : scope === "rated" ? { minRating: 1 } : {};
   const page = await command<{ items: Array<{ id: number }>; total: number }>(
     "library_list_photos",
     { filter, page: { offset: 0, limit: 5000 } },
@@ -38,3 +42,6 @@ export const cancelExport = (jobId: number) => command<void>("export_cancel", { 
 
 /** Lấy báo cáo tiến độ/kết quả lượt xuất gần nhất. */
 export const getExportReport = () => command<ExportBatchReport | null>("export_report");
+
+/** Mở thư mục `path` trong trình quản lý file của hệ điều hành. */
+export const revealFolder = (path: string) => command<void>("reveal_folder", { path });

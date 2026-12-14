@@ -29,6 +29,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
             commands::pick_folder,
+            commands::reveal_folder,
             commands::project_current,
             commands::project_create,
             commands::project_open,

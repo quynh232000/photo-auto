@@ -2,7 +2,7 @@
  * @module modules/develop/components/develop-toolbar
  * Thanh trên cùng của Develop: quay lại Thư viện, tên ảnh + vị trí trong cuộn phim,
  * Hoàn tác/Làm lại, ẩn/hiện panel trái · filmstrip · panel phải, xuất sidecar,
- * trạng thái lưu tự động và nút Xuất.
+ * trạng thái lưu tự động và nút Xuất (mở hộp thoại Xuất, `Ctrl+Shift+E`).
  * Thông số chụp nằm dưới histogram; Trước/Sau và zoom nằm ở thanh dưới ảnh.
  */
 import type { ReactNode } from "react";
@@ -37,8 +37,6 @@ export interface DevelopToolbarProps {
   canRedo: boolean;
   /** Trạng thái ẩn/hiện panel. */
   panels: PanelVisibility;
-  /** Số ảnh đã đánh dấu (Pick hoặc có sao) sẵn sàng xuất. */
-  exportCount: number;
   /** Đang ghi sidecar. */
   sidecarBusy: boolean;
   /** Quay lại Thư viện. */
@@ -53,7 +51,7 @@ export interface DevelopToolbarProps {
   onSidecar: () => void;
   /** Lưu ngay. */
   onSave: () => void;
-  /** Mở màn hình Xuất. */
+  /** Mở hộp thoại Xuất. */
   onExport: () => void;
 }
 
@@ -68,7 +66,6 @@ export function DevelopToolbar({
   canUndo,
   canRedo,
   panels,
-  exportCount,
   sidecarBusy,
   onBack,
   onUndo,
@@ -173,15 +170,22 @@ export function DevelopToolbar({
       <button
         type="button"
         onClick={onExport}
-        disabled={exportCount === 0}
-        title={
-          exportCount > 0
-            ? `Xuất ${exportCount} ảnh đã đánh dấu (Pick hoặc có sao)`
-            : "Chưa có ảnh nào được đánh dấu Pick hoặc gắn sao"
-        }
-        className="rounded-md bg-sky-600 px-3 py-1 text-[11px] font-medium text-white transition-colors hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-35"
+        title="Xuất ảnh (Ctrl+Shift+E)"
+        className="flex items-center gap-1.5 rounded-md bg-sky-600 px-3 py-1 text-[11px] font-medium text-white transition-colors hover:bg-sky-500"
       >
-        Xuất{exportCount > 0 ? ` (${exportCount})` : ""}
+        <svg
+          className="h-3.5 w-3.5"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M8 10V2M5 5l3-3 3 3M3 10v3.5h10V10" />
+        </svg>
+        Xuất…
       </button>
     </header>
   );

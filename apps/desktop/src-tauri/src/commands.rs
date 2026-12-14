@@ -63,6 +63,32 @@ pub fn app_info(app: AppHandle) -> AppInfo {
     }
 }
 
+/// Mở một thư mục trong trình quản lý file của hệ điều hành (Explorer / Finder / xdg-open).
+///
+/// Dùng sau khi xuất ảnh ("Mở thư mục"). Chỉ nhận thư mục đã tồn tại; không chạy file.
+///
+/// # Errors
+/// Khi `path` không phải thư mục hoặc không khởi chạy được trình quản lý file.
+#[tauri::command]
+pub async fn reveal_folder(path: String) -> Result<(), String> {
+    let dir = PathBuf::from(&path);
+    if !dir.is_dir() {
+        return Err(format!("Không tìm thấy thư mục: {path}"));
+    }
+    let program = if cfg!(target_os = "windows") {
+        "explorer"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    std::process::Command::new(program)
+        .arg(&dir)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("Không mở được thư mục: {e}"))
+}
+
 /// Mở hộp thoại chọn thư mục gốc của hệ điều hành. Trả `None` nếu người dùng bấm Huỷ.
 #[tauri::command]
 pub async fn pick_folder(app: AppHandle, title: Option<String>) -> Result<Option<String>, String> {

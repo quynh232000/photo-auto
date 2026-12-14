@@ -1,12 +1,14 @@
 /**
  * @module app/layout
  * Khung cửa sổ: thanh điều hướng bên trái + vùng trang (`<Outlet />`). Đặt tiêu đề cửa sổ theo
- * tên sản phẩm (ADR-11) khi khởi động.
+ * tên sản phẩm (ADR-11) khi khởi động. Gắn hộp thoại Xuất và khung tiến độ xuất (module `export`)
+ * để dùng được từ mọi màn.
  */
 import { useEffect } from "react";
 import { NavLink, Outlet } from "react-router";
 import { brand } from "@/core/config";
 import { setWindowTitle } from "@/core/ipc";
+import { ExportDialog, ExportProgressDock } from "@/modules/export";
 
 /** Các mục điều hướng chính. Thêm mục khi có route mới. */
 const NAV = [
@@ -42,6 +44,9 @@ export function RootLayout() {
       <main className="flex-1 overflow-hidden">
         <Outlet />
       </main>
+      {/* Xuất ảnh: hộp thoại mở từ mọi màn + khung tiến độ nổi khi đang xuất. */}
+      <ExportDialog />
+      <ExportProgressDock />
     </div>
   );
 }
