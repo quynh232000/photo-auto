@@ -11,6 +11,7 @@ publish = false
 
 [dependencies]
 image = { version = "0.25", default-features = false, features = ["jpeg", "tiff"] }
+jpeg-encoder = { version = "0.7.1", features = ["simd"] }
 pa-color = { path = "../pa-color" }
 pa-raw = { path = "../pa-raw" }
 rayon = "1.11"

@@ -9,12 +9,25 @@ Render full-size và xuất ảnh hàng loạt cho `photo-auto` (Phase 2, ADR-03
 | `src/lib.rs` | Export công khai |
 | `src/demosaic.rs` | Demosaic full-size tự viết bằng Rust (Malvar–He–Cutler 5×5 cho Bayer, nội suy X-Trans), nhân WB as-shot trước demosaic |
 | `src/profile.rs` | `ExportProfile`, `ExportFormat` (JPEG / TIFF 16-bit), `ConflictPolicy`, ghép mẫu tên file `{name}` / `{seq}` |
-| `src/render.rs` | Chạy `pa-color` CPU full-size, resize Lanczos3 tuỳ chọn, ghi file nguyên tử (`.tmp` → rename) |
+| `src/render.rs` | Chạy `pa-color` CPU full-size, resize Lanczos3 tuỳ chọn, ghi file nguyên tử (`.tmp` → rename); `render_raw_to_file_timed` trả thêm thời gian từng khâu (`RenderTimings`) |
+| `examples/export_bench.rs` | Benchmark xuất trên bộ RAW mẫu: thời gian từng khâu (tuần tự) và thông lượng khi chạy K ảnh đồng thời |
 | `src/error.rs` | Kiểu lỗi `RenderError` |
+
+## Phụ thuộc
+
+- `pa-raw` (unpack LibRaw), `pa-color` (pipeline màu CPU).
+- `jpeg-encoder` (MIT/Apache-2.0, feature `simd`: AVX2 tự phát hiện lúc chạy) để encode JPEG, nhanh hơn encoder của `image`.
+- `image` (resize Lanczos3, encode TIFF 16-bit, đọc JPEG đầu vào), `rayon`.
 
 ## Kiểm tra
 
 ```powershell
 $env:CARGO_TARGET_DIR = 'D:\dev\target\photo-auto'
 cargo test -p pa-render
+```
+
+Đo tốc độ xuất (kết quả: [docs/reports/phase-2-export-bench.md](../../docs/reports/phase-2-export-bench.md)):
+
+```powershell
+cargo run -p pa-render --release --example export_bench -- D:\dev\raw-samples\pixls --max 25 --jobs 1,2,3
 ```

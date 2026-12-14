@@ -81,6 +81,8 @@ P7 Body reshape                                                       ███�
 - **Sản phẩm bàn giao:** alpha 2. Người dùng làm được trọn job "nhập → áp preset → xuất".
 - **Tiêu chí xong:** 1.000 ảnh xuất không lỗi; ΔE file xuất so với preview trong ngưỡng; tốc độ ≥ 1 ảnh/giây (45 MP, 8 nhân).
 - **Rủi ro đã biết (D3):** pipeline màu v0 trên CPU (f32 vô hướng) chỉ đạt ~17 MP/s, tức ~2,6 s cho phần màu của một ảnh 45 MP trên máy 4 nhân. Cần SIMD (`wide`/`std::simd`), xấp xỉ nhanh cho `pow`/`log2`/`exp2`, và LUT 1D cho các hàm truyền; nếu vẫn thiếu thì dùng wgpu compute.
+- **Đo trước tối ưu (2026-12-14, máy dev i5-10300H):** 0,13 ảnh/s @45 MP khi chạy 3 ảnh đồng thời, thiếu khoảng 4× so với mục tiêu tương đương trên máy dev (~0,5 ảnh/s). Màu chiếm 53% (11 MP/s), encode JPEG 26%, demosaic 13% (45 MP/s), unpack 8%. Chi tiết: [báo cáo đo xuất](../reports/phase-2-export-bench.md).
+- **Tối ưu bước 1–2 (2026-12-14, máy dev):** khâu màu dùng bảng tra 1D + ma trận gộp + nội suy tứ diện nhanh (11 → 44 MP/s), encode JPEG chuyển sang `jpeg-encoder` SIMD (nhanh 2,6×). Tuần tự 6,5 s → 2,46 s/ảnh 37 MP; 3 ảnh đồng thời đạt ~0,46 ảnh/s @45 MP (mục tiêu ~0,5). Golden test ADR-03 vẫn ĐẠT. Còn lại: demosaic, chạy chồng ảnh.
 - **Phụ thuộc:** Phase 1.
 
 ### Phase 3 — AI Culling (4–5 tuần)

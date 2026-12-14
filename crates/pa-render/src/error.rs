@@ -13,6 +13,10 @@ pub enum RenderError {
     #[error("lỗi mã hoá ảnh: {0}")]
     Image(#[from] image::ImageError),
 
+    /// Lỗi encode JPEG (crate `jpeg-encoder`).
+    #[error("lỗi mã hoá JPEG: {0}")]
+    Jpeg(#[from] jpeg_encoder::EncodingError),
+
     /// Lỗi I/O hệ thống file.
     #[error("lỗi I/O: {0}")]
     Io(#[from] std::io::Error),

@@ -7,10 +7,16 @@
 //!    → cắt `[0, 1]` → gamma `1 / 2.4`.
 //! 5. Bước 7–10: tra LUT nướng 65³ bằng nội suy tứ diện (ADR-03).
 //! 6. Bước 12: gamma `2.4` → sRGB OETF từng đoạn.
+//!
+//! **Hot path (Phase 2):** các hàm một biến (bước 5+6 gộp, gamma `1/2.4`, bước 12) được nướng
+//! sẵn thành [`TransferLut`]: bảng tra đánh chỉ số bằng bit của số `f32` (mũ + 10 bit đầu của
+//! phần định trị), tức 1024 mẫu mỗi quãng tám, nội suy tuyến tính. Sai số tương đối ~1e-7,
+//! không thấy được ở 8/16-bit, nhưng bỏ được 9 `powf` + 3 `log2`/`exp2` mỗi điểm ảnh.
+//! Bản tính trực tiếp vẫn giữ ở [`ColorPipeline::process_pixel_exact`] để kiểm chứng.
 
 use crate::delta_e::linear_to_srgb;
 use crate::lut::{Lut3D, bake_display_lut};
-use crate::matrix::{Mat3, REC2020_TO_SRGB, mul_vec, wb_exposure_matrix};
+use crate::matrix::{Mat3, REC2020_TO_SRGB, mul_mat, mul_vec, wb_exposure_matrix};
 use crate::recipe::EditRecipe;
 use rayon::prelude::*;
 
@@ -18,7 +24,92 @@ use rayon::prelude::*;
 const REINHARD_WHITE: f32 = 16.0;
 const REINHARD_WHITE_SQ: f32 = REINHARD_WHITE * REINHARD_WHITE;
 
-/// Pipeline màu đã chuẩn bị sẵn (ma trận WB/EV + LUT 65³ nướng sẵn cho bước 7–10).
+/// Số bit định trị dùng làm chỉ số trong một quãng tám của [`TransferLut`] (1024 mẫu/quãng tám).
+const LUT_MANTISSA_BITS: u32 = 10;
+/// Quãng tám thấp nhất được lập bảng (`2^-24`): dưới mức này coi hàm là tuyến tính qua gốc.
+const LUT_MIN_EXP: i32 = -24;
+
+/// Bảng tra một hàm một biến `f: [0, ∞) → ℝ` trên khoảng `[2^-24, 2^max_exp]`.
+///
+/// Chỉ số lấy thẳng từ bit `f32`: `(bits(x) − bits(2^-24)) >> (23 − 10)`, phần bit còn lại là
+/// hệ số nội suy. Vì trong một quãng tám phần định trị tỉ lệ tuyến tính với `x`, đây là nội suy
+/// tuyến tính đúng nghĩa theo `x`, với bước lưới tương đối `2^-10`.
+#[derive(Debug, Clone)]
+struct TransferLut {
+    /// Giá trị hàm tại các mốc (thêm một mốc cuối để nội suy).
+    table: Vec<f32>,
+    /// Bit của `2^-24`.
+    min_bits: u32,
+    /// `2^max_exp`: trên ngưỡng này gọi hàm trực tiếp (hiếm, chỉ vùng cháy sáng cực mạnh).
+    max_x: f32,
+    /// `f(2^-24) / 2^-24`: hệ số tuyến tính cho `x` rất nhỏ.
+    low_slope: f32,
+}
+
+impl TransferLut {
+    /// Lập bảng cho `f` trên `[2^-24, 2^max_exp]`.
+    fn build(max_exp: i32, f: impl Fn(f32) -> f32) -> Self {
+        let min_x = (LUT_MIN_EXP as f32).exp2();
+        let min_bits = min_x.to_bits();
+        let max_x = (max_exp as f32).exp2();
+        let steps = ((max_exp - LUT_MIN_EXP) as usize) << LUT_MANTISSA_BITS;
+        let shift = 23 - LUT_MANTISSA_BITS;
+        let table = (0..=steps)
+            .map(|i| f(f32::from_bits(min_bits + ((i as u32) << shift))))
+            .collect();
+        Self {
+            table,
+            min_bits,
+            max_x,
+            low_slope: f(min_x) / min_x,
+        }
+    }
+
+    /// Tra `f(x)`; `exact` dùng cho `x > 2^max_exp`.
+    #[inline]
+    fn eval(&self, x: f32, exact: impl Fn(f32) -> f32) -> f32 {
+        let bits = x.to_bits();
+        if x <= 0.0 || bits < self.min_bits {
+            return x.max(0.0) * self.low_slope;
+        }
+        if x >= self.max_x {
+            return exact(x);
+        }
+        let shift = 23 - LUT_MANTISSA_BITS;
+        let off = bits - self.min_bits;
+        let i = (off >> shift) as usize;
+        let frac = (off & ((1 << shift) - 1)) as f32 * (1.0 / (1u32 << shift) as f32);
+        let a = self.table[i];
+        let b = self.table[i + 1];
+        a + (b - a) * frac
+    }
+}
+
+/// Bước 5 + 6 gộp cho một kênh: contrast quanh 0.18 rồi Reinhard mở rộng.
+#[inline]
+fn tone_exact(x: f32, contrast_k: f32) -> f32 {
+    let x = x.max(0.0);
+    let c = if (contrast_k - 1.0).abs() > 1e-6 && x > 0.0 {
+        0.18 * (contrast_k * (x / 0.18).log2()).exp2()
+    } else {
+        x
+    };
+    (c * (1.0 + c / REINHARD_WHITE_SQ)) / (1.0 + c)
+}
+
+/// Gamma hiển thị `x^(1/2.4)` trên `[0, 1]`.
+#[inline]
+fn gamma_exact(x: f32) -> f32 {
+    x.clamp(0.0, 1.0).powf(1.0 / 2.4)
+}
+
+/// Bước 12: Rec.709 gamma 2.4 → tuyến tính → sRGB OETF từng đoạn.
+#[inline]
+fn output_exact(x: f32) -> f32 {
+    linear_to_srgb(x.clamp(0.0, 1.0).powf(2.4))
+}
+
+/// Pipeline màu đã chuẩn bị sẵn (ma trận WB/EV, bảng tra hàm truyền, LUT 65³ cho bước 7–10).
 #[derive(Debug, Clone)]
 pub struct ColorPipeline {
     /// Ma trận gộp bước 2 (WB Bradford) + bước 3 (Exposure) trên Rec.2020 tuyến tính.
@@ -27,10 +118,17 @@ pub struct ColorPipeline {
     contrast_k: f32,
     /// LUT 3D 65³ nướng sẵn các bước 7–10 (ADR-03).
     baked_lut: Lut3D,
+    /// Bảng tra bước 5 + 6 (contrast + Reinhard), miền `[2^-24, 2^12]`.
+    tone_lut: TransferLut,
+    /// Bảng tra gamma `1/2.4`, miền `[2^-24, 1]`.
+    gamma_lut: TransferLut,
+    /// Bảng tra bước 12, miền `[2^-24, 1]`.
+    output_lut: TransferLut,
 }
 
 impl ColorPipeline {
-    /// Dựng pipeline từ [`EditRecipe`] và LUT sáng tạo tuỳ chọn (nướng LUT 65³ bằng `rayon`).
+    /// Dựng pipeline từ [`EditRecipe`] và LUT sáng tạo tuỳ chọn (nướng LUT 65³ bằng `rayon`,
+    /// lập ba bảng hàm truyền ~ 85 nghìn mẫu, tổng cỡ vài ms).
     pub fn build(recipe: &EditRecipe, creative_lut: Option<&Lut3D>) -> Self {
         let wb_exp_mat = wb_exposure_matrix(recipe.effective_temp(), recipe.effective_tint(), recipe.effective_ev());
         let contrast_k = 1.0 + recipe.basic.contrast / 200.0;
@@ -39,6 +137,9 @@ impl ColorPipeline {
             wb_exp_mat,
             contrast_k,
             baked_lut,
+            tone_lut: TransferLut::build(12, |x| tone_exact(x, contrast_k)),
+            gamma_lut: TransferLut::build(0, gamma_exact),
+            output_lut: TransferLut::build(0, output_exact),
         }
     }
 
@@ -47,50 +148,44 @@ impl ColorPipeline {
         &self.wb_exp_mat
     }
 
+    /// Ma trận gộp "không gian đầu vào → Rec.2020" với WB + Exposure, dùng cho
+    /// [`Self::process_with_matrix`] để bớt một phép nhân ma trận mỗi điểm ảnh.
+    /// `input_to_rec2020`: ma trận đầu vào (ví dụ camera → Rec.2020).
+    pub fn fused_input_matrix(&self, input_to_rec2020: &Mat3) -> Mat3 {
+        mul_mat(&self.wb_exp_mat, input_to_rec2020)
+    }
+
     /// LUT hiển thị 65³ đã nướng (bước 7–10).
     pub fn baked_lut(&self) -> &Lut3D {
         &self.baked_lut
     }
 
-    /// Xử lý một điểm ảnh Rec.2020 tuyến tính → sRGB `[0, 1]`.
+    /// Xử lý một điểm ảnh Rec.2020 tuyến tính → sRGB `[0, 1]` (đường nhanh, bảng tra).
     #[inline]
     pub fn process_pixel(&self, rec2020_rgb: [f32; 3]) -> [f32; 3] {
-        // Bước 2 + 3: WB + Exposure.
-        let mut c = mul_vec(&self.wb_exp_mat, rec2020_rgb);
+        self.process_with_matrix(&self.wb_exp_mat, rec2020_rgb)
+    }
 
-        // Bước 5: Contrast quanh mức xám trung tính 0.18 (cắt âm về 0 trước khi lấy log2).
-        for v in &mut c {
-            let x = v.max(0.0);
-            *v = if (self.contrast_k - 1.0).abs() > 1e-6 && x > 0.0 {
-                0.18 * (self.contrast_k * (x / 0.18).log2()).exp2()
-            } else {
-                x
-            };
-        }
+    /// Như [`Self::process_pixel`] nhưng nhận ma trận đầu vào đã gộp WB + Exposure
+    /// (từ [`Self::fused_input_matrix`]). Hot path của xuất full-size.
+    #[inline]
+    pub fn process_with_matrix(&self, fused: &Mat3, rgb: [f32; 3]) -> [f32; 3] {
+        let k = self.contrast_k;
+        // Bước 2 + 3 (+ ma trận đầu vào), rồi bước 5 + 6 theo từng kênh.
+        let c = mul_vec(fused, rgb).map(|v| self.tone_lut.eval(v, |x| tone_exact(x, k)));
+        // Rec.2020 → Rec.709 tuyến tính, cắt [0, 1], gamma 1/2.4.
+        let g24 = mul_vec(&REC2020_TO_SRGB, c).map(|v| self.gamma_lut.eval(v.min(1.0), gamma_exact));
+        // Bước 7–10: LUT 65³ nội suy tứ diện.
+        let graded = self.baked_lut.sample_tetrahedral_unit(g24);
+        // Bước 12.
+        graded.map(|v| self.output_lut.eval(v.min(1.0), output_exact))
+    }
 
-        // Bước 6: Reinhard mở rộng từng kênh (chạm 1.0 tại x = 16).
-        for v in &mut c {
-            let x = v.max(0.0);
-            *v = (x * (1.0 + x / REINHARD_WHITE_SQ)) / (1.0 + x);
-        }
-
-        // Chuyển Rec.2020 tuyến tính → Rec.709 tuyến tính, cắt [0, 1], mã hoá gamma 1/2.4.
-        let rec709_lin = mul_vec(&REC2020_TO_SRGB, c);
-        let display_g24 = [
-            rec709_lin[0].clamp(0.0, 1.0).powf(1.0 / 2.4),
-            rec709_lin[1].clamp(0.0, 1.0).powf(1.0 / 2.4),
-            rec709_lin[2].clamp(0.0, 1.0).powf(1.0 / 2.4),
-        ];
-
-        // Bước 7–10: tra LUT 65³ nướng sẵn bằng nội suy tứ diện.
-        let graded = self.baked_lut.sample_tetrahedral(display_g24);
-
-        // Bước 12: Rec.709 gamma 2.4 → tuyến tính → sRGB OETF từng đoạn.
-        [
-            linear_to_srgb(graded[0].clamp(0.0, 1.0).powf(2.4)),
-            linear_to_srgb(graded[1].clamp(0.0, 1.0).powf(2.4)),
-            linear_to_srgb(graded[2].clamp(0.0, 1.0).powf(2.4)),
-        ]
+    /// Bản tính trực tiếp (không bảng tra) của [`Self::process_pixel`], dùng làm chuẩn trong test.
+    pub fn process_pixel_exact(&self, rec2020_rgb: [f32; 3]) -> [f32; 3] {
+        let c = mul_vec(&self.wb_exp_mat, rec2020_rgb).map(|v| tone_exact(v, self.contrast_k));
+        let g24 = mul_vec(&REC2020_TO_SRGB, c).map(gamma_exact);
+        self.baked_lut.sample_tetrahedral(g24).map(output_exact)
     }
 
     /// Xử lý song song một bộ đệm ảnh RGB Rec.2020 tuyến tính (`3 * pixels` phần tử `f32`)
@@ -121,6 +216,53 @@ mod tests {
     use crate::delta_e::delta_e_srgb;
     use crate::lut::eval_display_steps_7_to_10;
     use crate::recipe::HslBand;
+
+    #[test]
+    fn fast_path_matches_exact_within_16bit() {
+        let mut recipe = EditRecipe::default();
+        recipe.basic.contrast = 35.0;
+        recipe.basic.exposure = 0.7;
+        recipe.basic.temp_offset = 900.0;
+        let pipe = ColorPipeline::build(&recipe, None);
+        // LCG tất định: cường độ log-uniform 2^-20 … 2^10, cộng vài giá trị biên.
+        let mut state = 0x1234_5678_9abc_def0u64;
+        let mut next = || {
+            state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            (state >> 40) as f32 / (1u64 << 24) as f32
+        };
+        // Sai lệch lớn nhất, tách theo vùng: bình thường (kênh ≤ 16, điểm trắng Reinhard) và
+        // cháy sáng cực mạnh (ở đó ma trận Rec.2020 → 709 trừ hai số lớn, khuếch đại sai số).
+        let mut worst_normal = 0.0f32;
+        let mut worst_extreme = 0.0f32;
+        let mut check = |px: [f32; 3]| {
+            let fast = pipe.process_pixel(px);
+            let exact = pipe.process_pixel_exact(px);
+            let d = (0..3).map(|c| (fast[c] - exact[c]).abs()).fold(0.0f32, f32::max);
+            if px.iter().all(|&v| v <= 16.0) {
+                worst_normal = worst_normal.max(d);
+            } else {
+                worst_extreme = worst_extreme.max(d);
+            }
+        };
+        for px in [
+            [0.0; 3],
+            [1e-9; 3],
+            [0.18; 3],
+            [1.0; 3],
+            [16.0; 3],
+            [5000.0, 0.0, 1.0],
+            [-0.1, 0.5, 2.0],
+        ] {
+            check(px);
+        }
+        for _ in 0..200_000 {
+            let level = (-20.0 + 30.0 * next()).exp2();
+            check([next() * level, next() * level, next() * level]);
+        }
+        // Nửa bước 16-bit là 7.6e-6; nửa bước 8-bit là 2e-3.
+        assert!(worst_normal < 4e-6, "sai lệch vùng thường: {worst_normal}");
+        assert!(worst_extreme < 1e-4, "sai lệch vùng cháy sáng: {worst_extreme}");
+    }
 
     #[test]
     fn identity_recipe_keeps_black_and_maps_midgray_smoothly() {

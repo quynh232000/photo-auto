@@ -4,7 +4,7 @@
 //! |---|---|
 //! | `demosaic` | [`demosaic_cfa`]: Malvar–He–Cutler 5×5 (Bayer) và X-Trans, nhân WB trước demosaic |
 //! | `profile` | [`ExportProfile`], [`ExportFormat`], [`ConflictPolicy`], [`resolve_output_path`] |
-//! | `render` | [`render_raw_to_file`], [`render_jpeg_to_file`], [`RenderedOutput`] |
+//! | `render` | [`render_raw_to_file`], [`render_raw_to_file_timed`] + [`RenderTimings`], [`render_jpeg_to_file`], [`RenderedOutput`] |
 //! | `error` | [`RenderError`] |
 
 mod demosaic;
@@ -15,4 +15,4 @@ mod render;
 pub use demosaic::demosaic_cfa;
 pub use error::{RenderError, Result};
 pub use profile::{ConflictPolicy, ExportFormat, ExportProfile, resolve_output_path};
-pub use render::{RenderedOutput, render_jpeg_to_file, render_raw_to_file};
+pub use render::{RenderTimings, RenderedOutput, render_jpeg_to_file, render_raw_to_file, render_raw_to_file_timed};

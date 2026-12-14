@@ -4,16 +4,43 @@
 use crate::demosaic::demosaic_cfa;
 use crate::error::Result;
 use crate::profile::{ExportFormat, ExportProfile};
-use image::codecs::jpeg::JpegEncoder;
 use image::codecs::tiff::TiffEncoder;
 use image::imageops::FilterType;
 use image::{ExtendedColorType, ImageBuffer, ImageEncoder, ImageReader, Rgb};
-use pa_color::{ColorPipeline, EditRecipe, Lut3D, SRGB_TO_REC2020, camera_to_rec2020, mul_vec, srgb_to_linear};
+use pa_color::{ColorPipeline, EditRecipe, Lut3D, SRGB_TO_REC2020, camera_to_rec2020, srgb_to_linear};
 use pa_raw::{Orientation, RawFile};
 use rayon::prelude::*;
 use std::fs::File;
 use std::io::BufWriter;
 use std::path::Path;
+use std::time::{Duration, Instant};
+
+/// Thời gian từng khâu khi xuất một ảnh RAW (đo bằng đồng hồ thực, gồm cả thời gian chờ luồng).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct RenderTimings {
+    /// Mở file + `unpack` của LibRaw (đơn luồng).
+    pub unpack: Duration,
+    /// Demosaic full-size (song song theo hàng).
+    pub demosaic: Duration,
+    /// Camera → Rec.2020, xoay theo EXIF, pipeline màu `pa-color` (song song theo hàng),
+    /// gồm cả [`Self::color_build`].
+    pub color: Duration,
+    /// Phần của `color` dành cho dựng `ColorPipeline` (nướng LUT 65³ + bảng hàm truyền).
+    pub color_build: Duration,
+    /// Lượng tử hoá về 8/16-bit + resize Lanczos3 (nếu có).
+    pub resize: Duration,
+    /// Mã hoá JPEG/TIFF và ghi file nguyên tử.
+    pub encode: Duration,
+    /// Số điểm ảnh của ảnh sau demosaic (để tính MP/s).
+    pub pixels: usize,
+}
+
+impl RenderTimings {
+    /// Tổng thời gian các khâu.
+    pub fn total(&self) -> Duration {
+        self.unpack + self.demosaic + self.color + self.resize + self.encode
+    }
+}
 
 /// Thông tin kết quả sau khi xuất một ảnh thành công.
 #[derive(Debug, Clone)]
@@ -46,14 +73,41 @@ pub fn render_raw_to_file(
     dest_path: &Path,
     profile: &ExportProfile,
 ) -> Result<RenderedOutput> {
+    render_raw_to_file_timed(source_path, recipe, creative_lut, dest_path, profile).map(|(out, _)| out)
+}
+
+/// Như [`render_raw_to_file`] nhưng trả thêm [`RenderTimings`] từng khâu (dùng cho benchmark
+/// `examples/export_bench.rs` và log hiệu năng). Chi phí đo không đáng kể (vài `Instant::now`).
+///
+/// # Errors
+/// Lỗi đọc/giải mã RAW hoặc ghi file.
+pub fn render_raw_to_file_timed(
+    source_path: &Path,
+    recipe: &EditRecipe,
+    creative_lut: Option<&Lut3D>,
+    dest_path: &Path,
+    profile: &ExportProfile,
+) -> Result<(RenderedOutput, RenderTimings)> {
+    let mut t = RenderTimings::default();
+    let t0 = Instant::now();
     let mut raw = RawFile::open(source_path)?;
     let meta = raw.metadata();
     let cam_color = raw.camera_color();
     let cfa = raw.unpack()?;
+    t.unpack = t0.elapsed();
 
+    let t0 = Instant::now();
     let cam_rgb = demosaic_cfa(&cfa, cam_color.as_shot_wb);
+    drop(cfa);
+    t.demosaic = t0.elapsed();
+    t.pixels = cam_rgb.width * cam_rgb.height;
+
+    let t0 = Instant::now();
     let to_rec2020 = camera_to_rec2020(&cam_color.cam_to_srgb);
     let pipeline = ColorPipeline::build(recipe, creative_lut);
+    t.color_build = t0.elapsed();
+    // Gộp camera → Rec.2020 với WB + Exposure: một phép nhân ma trận mỗi điểm ảnh.
+    let fused = pipeline.fused_input_matrix(&to_rec2020);
     let orientation = meta.orientation;
 
     let (dst_w, dst_h) = if orientation.swaps_axes() {
@@ -70,18 +124,20 @@ pub fn render_raw_to_file(
             for dx in 0..dst_w {
                 let (sx, sy) = map_oriented_coords(dx, dy, cam_rgb.width, cam_rgb.height, orientation);
                 let idx = (sy * cam_rgb.width + sx) * 3;
-                let rec2020 = mul_vec(
-                    &to_rec2020,
+                let out = pipeline.process_with_matrix(
+                    &fused,
                     [cam_rgb.data[idx], cam_rgb.data[idx + 1], cam_rgb.data[idx + 2]],
                 );
-                let out = pipeline.process_pixel(rec2020);
                 row[dx * 3] = out[0];
                 row[dx * 3 + 1] = out[1];
                 row[dx * 3 + 2] = out[2];
             }
         });
+    drop(cam_rgb);
+    t.color = t0.elapsed();
 
-    encode_srgb_buffer(&srgb_f32, dst_w as u32, dst_h as u32, dest_path, profile)
+    let out = encode_srgb_buffer_timed(&srgb_f32, dst_w as u32, dst_h as u32, dest_path, profile, &mut t)?;
+    Ok((out, t))
 }
 
 /// Xuất một ảnh JPEG (chế độ `PreviewOnly`) qua cùng `ColorPipeline` sang `dest_path`.
@@ -99,17 +155,19 @@ pub fn render_jpeg_to_file(
     let (w, h) = img.dimensions();
     let raw_pixels = img.as_raw();
     let pipeline = ColorPipeline::build(recipe, creative_lut);
+    let fused = pipeline.fused_input_matrix(&SRGB_TO_REC2020);
+    // Đầu vào 8-bit chỉ có 256 mức: giải mã sRGB → tuyến tính bằng bảng.
+    let to_linear: [f32; 256] = std::array::from_fn(|v| srgb_to_linear(v as f32 / 255.0));
 
     let mut srgb_f32 = vec![0.0f32; (w as usize) * (h as usize) * 3];
     srgb_f32.par_chunks_exact_mut(3).enumerate().for_each(|(px_idx, dst)| {
         let i = px_idx * 3;
         let lin = [
-            srgb_to_linear(f32::from(raw_pixels[i]) / 255.0),
-            srgb_to_linear(f32::from(raw_pixels[i + 1]) / 255.0),
-            srgb_to_linear(f32::from(raw_pixels[i + 2]) / 255.0),
+            to_linear[usize::from(raw_pixels[i])],
+            to_linear[usize::from(raw_pixels[i + 1])],
+            to_linear[usize::from(raw_pixels[i + 2])],
         ];
-        let rec2020 = mul_vec(&SRGB_TO_REC2020, lin);
-        let out = pipeline.process_pixel(rec2020);
+        let out = pipeline.process_with_matrix(&fused, lin);
         dst[0] = out[0];
         dst[1] = out[1];
         dst[2] = out[2];
@@ -127,6 +185,26 @@ fn encode_srgb_buffer(
     dest_path: &Path,
     profile: &ExportProfile,
 ) -> Result<RenderedOutput> {
+    encode_srgb_buffer_timed(
+        srgb_f32,
+        width,
+        height,
+        dest_path,
+        profile,
+        &mut RenderTimings::default(),
+    )
+}
+
+/// Như [`encode_srgb_buffer`], ghi thời gian khâu resize và encode vào `t`.
+fn encode_srgb_buffer_timed(
+    srgb_f32: &[f32],
+    width: u32,
+    height: u32,
+    dest_path: &Path,
+    profile: &ExportProfile,
+    t: &mut RenderTimings,
+) -> Result<RenderedOutput> {
+    let t0 = Instant::now();
     if let Some(parent) = dest_path.parent() {
         std::fs::create_dir_all(parent)?;
     }
@@ -143,11 +221,15 @@ fn encode_srgb_buffer(
                 ImageBuffer::from_raw(width, height, u8_buf).expect("buffer size matches");
             let final_img = maybe_resize_u8(img, profile.max_long_edge);
             let dims = final_img.dimensions();
+            t.resize = t0.elapsed();
 
+            // `jpeg-encoder` (AVX2 khi CPU hỗ trợ, tự phát hiện lúc chạy): nhanh hơn encoder của
+            // crate `image` khoảng 2–3×. Lấy mẫu màu 4:2:0 như trước để dung lượng file tương đương.
             let file = File::create(&tmp_path)?;
-            let mut writer = BufWriter::new(file);
-            let mut enc = JpegEncoder::new_with_quality(&mut writer, quality.clamp(1, 100));
-            enc.encode_image(&final_img)?;
+            let writer = BufWriter::with_capacity(1 << 20, file);
+            let (w16, h16) = jpeg_dims(dims)?;
+            let enc = jpeg_encoder::Encoder::new(writer, quality.clamp(1, 100));
+            enc.encode(final_img.as_raw(), w16, h16, jpeg_encoder::ColorType::Rgb)?;
             dims
         }
         ExportFormat::Tiff16 => {
@@ -160,6 +242,7 @@ fn encode_srgb_buffer(
                 ImageBuffer::from_raw(width, height, u16_buf).expect("buffer size matches");
             let final_img = maybe_resize_u16(img, profile.max_long_edge);
             let dims = final_img.dimensions();
+            t.resize = t0.elapsed();
 
             let file = File::create(&tmp_path)?;
             let writer = BufWriter::new(file);
@@ -175,12 +258,25 @@ fn encode_srgb_buffer(
     }
     std::fs::rename(&tmp_path, dest_path)?;
     let bytes = std::fs::metadata(dest_path)?.len();
+    t.encode = t0.elapsed().saturating_sub(t.resize);
 
     Ok(RenderedOutput {
         width: out_w,
         height: out_h,
         bytes,
     })
+}
+
+/// Kích thước JPEG tối đa 65 535 px mỗi cạnh (giới hạn của định dạng).
+///
+/// Lỗi: [`crate::RenderError::InvalidConfig`] nếu một cạnh vượt giới hạn.
+fn jpeg_dims((w, h): (u32, u32)) -> Result<(u16, u16)> {
+    match (u16::try_from(w), u16::try_from(h)) {
+        (Ok(w), Ok(h)) => Ok((w, h)),
+        _ => Err(crate::error::RenderError::InvalidConfig(format!(
+            "ảnh {w}×{h} vượt giới hạn 65535 px mỗi cạnh của JPEG"
+        ))),
+    }
 }
 
 fn maybe_resize_u8(img: ImageBuffer<Rgb<u8>, Vec<u8>>, max_long_edge: Option<u32>) -> ImageBuffer<Rgb<u8>, Vec<u8>> {

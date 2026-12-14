@@ -117,6 +117,51 @@ impl Lut3D {
         self.data[(b * self.size + g) * self.size + r]
     }
 
+    /// Như [`Self::sample_tetrahedral`] cho LUT có miền `[0, 1]³` (LUT nướng 65³ luôn như vậy):
+    /// bỏ phép chia theo miền và `floor` (trên x86-64 cơ bản là lời gọi hàm thư viện), truy cập
+    /// bằng chỉ số phẳng. Cho kết quả trùng với [`Self::sample_tetrahedral`] (cùng tứ diện, cùng
+    /// trọng số). Hot path của xuất full-size.
+    #[inline]
+    pub fn sample_tetrahedral_unit(&self, rgb: [f32; 3]) -> [f32; 3] {
+        let s = self.size;
+        let n = (s - 1) as f32;
+        // Chỉ số ô thấp `i ∈ [0, s-2]` và phần lẻ; tại biên trên dùng ô cuối với phần lẻ 1.
+        let cell = |v: f32| {
+            let x = v.clamp(0.0, 1.0) * n;
+            let i = (x as usize).min(s - 2);
+            (i, x - i as f32)
+        };
+        let (r0, fr) = cell(rgb[0]);
+        let (g0, fg) = cell(rgb[1]);
+        let (b0, fb) = cell(rgb[2]);
+        let (dr, dg, db) = (1, s, s * s);
+        let base = (b0 * s + g0) * s + r0;
+        let d = &self.data;
+
+        let c000 = d[base];
+        let c111 = d[base + dr + dg + db];
+        let (c1, c2, w0, w1, w2, w3) = if fr >= fg {
+            if fg >= fb {
+                (d[base + dr], d[base + dr + dg], 1.0 - fr, fr - fg, fg - fb, fb)
+            } else if fr >= fb {
+                (d[base + dr], d[base + dr + db], 1.0 - fr, fr - fb, fb - fg, fg)
+            } else {
+                (d[base + db], d[base + dr + db], 1.0 - fb, fb - fr, fr - fg, fg)
+            }
+        } else if fb > fg {
+            (d[base + db], d[base + dg + db], 1.0 - fb, fb - fg, fg - fr, fr)
+        } else if fb > fr {
+            (d[base + dg], d[base + dg + db], 1.0 - fg, fg - fb, fb - fr, fr)
+        } else {
+            (d[base + dg], d[base + dr + dg], 1.0 - fg, fg - fr, fr - fb, fb)
+        };
+        [
+            w0 * c000[0] + w1 * c1[0] + w2 * c2[0] + w3 * c111[0],
+            w0 * c000[1] + w1 * c1[1] + w2 * c2[1] + w3 * c111[1],
+            w0 * c000[2] + w1 * c1[2] + w2 * c2[2] + w3 * c111[2],
+        ]
+    }
+
     /// Nội suy tứ diện (tetrahedral interpolation) chính xác tại `rgb` ∈ `[0, 1]³`.
     ///
     /// Khớp 1-1 với hàm `sampleLutTetrahedral` trong GLSL (`packages/gl-pipeline`).
@@ -253,6 +298,31 @@ pub fn bake_display_lut(recipe: &EditRecipe, creative_lut: Option<&Lut3D>) -> Lu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unit_fast_path_matches_general_sampler() {
+        let mut lut = Lut3D::identity(17);
+        for (i, c) in lut.data.iter_mut().enumerate() {
+            let k = i as f32 * 0.618;
+            *c = [c[0] * 0.9 + 0.05 * k.sin(), c[1].powf(1.2), c[2] * 0.8 + 0.1 * c[0]];
+        }
+        let mut state = 7u64;
+        let mut next = || {
+            state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            (state >> 40) as f32 / (1u64 << 24) as f32 * 1.2 - 0.1
+        };
+        for _ in 0..50_000 {
+            let rgb = [next(), next(), next()];
+            let a = lut.sample_tetrahedral(rgb);
+            let b = lut.sample_tetrahedral_unit(rgb);
+            for c in 0..3 {
+                assert!((a[c] - b[c]).abs() < 1e-5, "{rgb:?}: {a:?} vs {b:?}");
+            }
+        }
+        for rgb in [[0.0; 3], [1.0; 3], [1.0, 0.0, 0.5]] {
+            assert_eq!(lut.sample_tetrahedral(rgb), lut.sample_tetrahedral_unit(rgb));
+        }
+    }
 
     #[test]
     fn parses_valid_cube_and_interpolates() {
