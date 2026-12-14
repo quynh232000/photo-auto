@@ -15,3 +15,7 @@ thiserror = "2.0.21"
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+# Ví dụ `golden` (golden-image test ADR-03) ghi/đọc manifest JSON.
+serde_json = "1.0.157"

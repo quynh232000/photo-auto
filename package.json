@@ -20,6 +20,7 @@
     "check:rust": "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings",
     "test": "turbo run test",
     "test:rust": "cargo test --workspace",
+    "test:golden": "node scripts/golden-color.mjs",
     "commit": "cz",
     "changelog": "git-cliff -o CHANGELOG.md",
     "prepare": "lefthook install"

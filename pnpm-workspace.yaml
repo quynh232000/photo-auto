@@ -6,3 +6,5 @@ packages:
 # pnpm 11+ chặn script cài đặt mặc định; chỉ cho phép gói cần thiết.
 allowBuilds:
   lefthook: true
+  # esbuild (devDependency của gl-pipeline, dùng cho golden-image test) kiểm tra binary nền tảng khi cài.
+  esbuild: true

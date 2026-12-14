@@ -16,10 +16,17 @@
 | `src/delta_e.rs` | Đo sai lệch màu CIEDE2000 (ΔE2000) và OETF sRGB |
 | `src/xmp.rs` | Bộ đọc preset Lightroom / Camera Raw (`.xmp`) quy đổi sang `EditRecipe` |
 | `src/error.rs` | Kiểu lỗi `ColorError` |
+| `examples/golden.rs` | Golden-image test ADR-03: `export` (ảnh test sinh bằng thuật toán, 11 recipe, kết quả CPU) và `compare` (ΔE2000 với kết quả GPU, `report.json`) |
 
 ## Kiểm tra
 
 ```powershell
 $env:CARGO_TARGET_DIR = 'D:\dev\target\photo-auto'
 cargo test -p pa-color
+```
+
+Golden-image test ADR-03 (CPU so với GPU `@photo-auto/gl-pipeline`, ngưỡng ΔE2000 mean ≤ 0,5, P99 ≤ 1,5 cho từng recipe), chạy từ gốc repo:
+
+```powershell
+mise exec -- pnpm test:golden        # thư mục làm việc: $env:CARGO_TARGET_DIR\golden-color
 ```

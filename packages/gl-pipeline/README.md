@@ -11,9 +11,13 @@
 | `src/math.ts` | Ma trận WB Bradford + Exposure (Kim 2002) và lấy mẫu Tone Curve 1024 điểm (Fritsch–Carlson) |
 | `src/shaders.ts` | Vertex shader toàn màn hình, fragment shader nướng LUT 65³ (bước 7–10) và fragment shader hiển thị (bước 2–6 + nội suy tứ diện + sRGB) |
 | `src/gl-pipeline.ts` | Lớp `GlColorPipeline`: quản lý ngữ cảnh WebGL2, nạp ảnh làm việc `RGBA16F`, nướng LUT 65³ vào atlas `RGBA32F` và vẽ lên canvas |
+| `golden/run-gpu.mjs` | Bước GPU của golden-image test ADR-03: đóng gói `src/` bằng esbuild, render từng recipe trong trình duyệt headless (`playwright-core`, Edge/Chrome có sẵn), ghi điểm ảnh để `pa-color` so ΔE2000 |
 
 ## Kiểm tra
 
 ```powershell
 mise exec -- pnpm check:types
+mise exec -- pnpm test:golden   # ở gốc repo; so với pa-color CPU
 ```
+
+Biến môi trường của `golden/run-gpu.mjs`: `PA_GOLDEN_BROWSER` (`msedge` mặc định trên Windows, `chrome` nơi khác, hoặc `chromium`), `PA_GOLDEN_BROWSER_PATH` (file chạy trình duyệt), `PA_GOLDEN_SWIFTSHADER=1` (WebGL phần mềm như CI).

@@ -68,6 +68,7 @@ P7 Body reshape                                                       ███�
   - Develop: các thanh trượt cơ bản, Tone Curve (tham số + điểm), HSL 8 kênh, LUT `.cube`, histogram, trước/sau, undo/redo, copy/paste/sync.
   - Preset: tạo từ ảnh hiện tại, nhập `.cube`, áp hàng loạt.
   - `.pa.json` sidecar (tuỳ chọn), golden-image test trong CI.
+    - **Golden-image test xong (2026-12-14):** `pnpm test:golden` (`crates/pa-color/examples/golden.rs` + `packages/gl-pipeline/golden/run-gpu.mjs`), job `golden` trong CI (Chrome headless + SwiftShader). Ảnh test 384×256 sinh bằng thuật toán, 11 recipe (WB, EV, contrast, curve, HSL, vibrance/sat, LUT sáng tạo, tổ hợp cực đoan). Máy dev (i5-10300H, Intel UHD qua ANGLE D3D11, và SwiftShader): mọi ca đạt, ΔE2000 mean ≤ 0,003, P99 = 0, max ≤ 1,14 (ngưỡng ADR-03: mean ≤ 0,5, P99 ≤ 1,5).
 - **Ngoài phạm vi:** AI, xuất file, license.
 - **Sản phẩm bàn giao:** bản build nội bộ (alpha) cho 2–3 photographer quen dùng thử phần duyệt/chỉnh.
 - **Tiêu chí xong:** nhập 3.000 RAW 24–45 MP không treo UI; đạt ngân sách hiệu năng develop; ΔE preview so với CPU trong ngưỡng ADR-03; không crash trong phiên 2 giờ.

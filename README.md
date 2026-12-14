@@ -31,6 +31,7 @@ pnpm install          # cài devDependencies và bật git hooks (lefthook)
 | `pnpm check:brand`             | chặn tên thương mại viết cứng ngoài `config/brand.json`                         |
 | `pnpm check:rust`              | `cargo fmt --check` + `clippy -D warnings` cho workspace Rust                   |
 | `pnpm test` / `pnpm test:rust` | test TS / Rust                                                                  |
+| `pnpm test:golden`             | golden-image test ADR-03: preview GPU so với export CPU (ΔE2000)                |
 | `pnpm commit`                  | viết commit message có hướng dẫn (commitizen)                                   |
 | `pnpm changelog`               | sinh `CHANGELOG.md` từ commit (git-cliff)                                       |
 
