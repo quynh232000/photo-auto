@@ -108,6 +108,50 @@ Kiểm chứng:
 
 Mục tiêu máy 8 nhân (≥ 1 ảnh/s @45 MP) vẫn cần đo trên máy tham chiếu; ở đó khâu đơn luồng chiếm tỉ trọng lớn hơn nên số ảnh đồng thời tối ưu có thể khác 3.
 
+## Bước 5: tối ưu khâu màu (2026-12-19, cùng máy, cùng bộ ảnh)
+
+Đo riêng khâu màu bằng `examples/color_bench.rs` (8 ảnh, 8 luồng, MP/s):
+
+| Đo | MP/s |
+| --- | --- |
+| Vòng lặp màu đầy đủ (vô hướng), ảnh ngang | 53 |
+| Như trên, ảnh xoay 90° đọc nguồn theo cột | 38 |
+| Như trên, xoay 90° theo dải 16 hàng | 53 |
+| Chỉ nội suy LUT 65³ / 33³ / 17³ | 145 / 153 / 148 |
+| Chỉ LUT 65³: rẽ nhánh / không rẽ nhánh (cùng lượt đo) | 141 / 167 |
+
+- **Giả thuyết thiếu cache do LUT 65³: sai.** Đổi cỡ LUT gần như không đổi tốc độ; LUT 3D chỉ chiếm ~1/3 khâu màu.
+- **Ảnh dọc chậm hơn 35%** vì mỗi hàng đích đọc một cột nguồn. Sửa: chia dải 16 hàng, đi theo cột trong dải.
+- **Nội suy tứ diện rẽ nhánh** (chọn 1 trong 6 tứ diện) bị đoán nhánh sai trên ảnh có nhiễu. Bản không rẽ nhánh (sắp bằng min/max) nhanh hơn 18%, trùng bit.
+- Phần còn lại (2 ma trận + 9 lần tra bảng 1D, vô hướng) là phần lớn nhất.
+
+Thay đổi (kết quả số **trùng bit** với trước, test `simd_matches_scalar_bitwise` trên 200k đầu vào gồm âm, 0, < 2^-24, > 2^12, ±∞):
+
+1. Vòng lặp màu theo dải 16 hàng; ảnh xoay đi theo cột trong dải.
+2. Lượng tử 8/16-bit ngay trong vòng lặp: bỏ bộ đệm f32 toàn ảnh (444 MB với ảnh 37 MP, ~1,3 GB khi 3 ảnh đồng thời) và một lượt đọc/ghi.
+3. Bảng gamma và bước 12 lập tới 2 thay vì 1: điểm ảnh bị cắt đúng về 1,0 (cháy sáng, váy trắng) tra bảng thay vì `powf`.
+4. Nội suy tứ diện không rẽ nhánh.
+5. Đường AVX2 (`pa-color/src/simd.rs`, phát hiện lúc chạy): 8 điểm ảnh một lần, bảng 1D và LUT 3D đọc bằng `vgatherdps`, cùng thứ tự phép tính, không FMA. Chỉ số luôn kẹp trong bảng trước khi gather.
+
+Kết quả toàn quy trình (`export_bench`, 24 ảnh, CSV: [simd](data/export-bench-2026-12-19-dev-pixls-simd.csv)):
+
+| Khâu (tuần tự, TB 36,9 MP) | Trước | Sau |
+| --- | --- | --- |
+| Unpack | 544 ms | 502 ms |
+| Demosaic | 101 ms | 97 ms |
+| **Màu** | 864 ms (43 MP/s) | **341 ms (108 MP/s)** |
+| Encode JPEG | 619 ms | 599 ms |
+| **Tổng** | 2,13 s | **1,54 s** |
+
+| Ảnh đồng thời | Trước (≈ @45 MP) | Sau (≈ @45 MP) | CPU sau |
+| --- | --- | --- | --- |
+| 3 | 0,57–0,64 | **0,91** | 69% |
+| 4 | 0,61–0,64 | 0,88 | 71% |
+
+Golden test ADR-03 vẫn ĐẠT 11/11, số ΔE không đổi (mean ≤ 0,003, max ≤ 1,14).
+
+**Nút cổ chai mới:** hai khâu đơn luồng, unpack LibRaw (33%) và encode JPEG (39%). CPU chỉ còn 69–71% nên không còn bão hoà; tăng K không giúp, nhiều khả năng do băng thông bộ nhớ hoặc hạ xung. Hướng tiếp: encode JPEG song song theo dải (restart marker), đo trên máy tham chiếu 8 nhân.
+
 ## Lỗi phát hiện khi đọc code (đã sửa)
 
 `apps/desktop/src-tauri/src/export.rs` từng luôn truyền `None` cho LUT sáng tạo, nên file xuất bỏ qua LUT `.cube` dù preview có LUT. Đã sửa (2026-12-19): kho LUT theo nội dung, job xuất tra LUT theo `lut_ref.hash`.

@@ -35,15 +35,15 @@ const LUT_MIN_EXP: i32 = -24;
 /// hệ số nội suy. Vì trong một quãng tám phần định trị tỉ lệ tuyến tính với `x`, đây là nội suy
 /// tuyến tính đúng nghĩa theo `x`, với bước lưới tương đối `2^-10`.
 #[derive(Debug, Clone)]
-struct TransferLut {
+pub(crate) struct TransferLut {
     /// Giá trị hàm tại các mốc (thêm một mốc cuối để nội suy).
-    table: Vec<f32>,
+    pub(crate) table: Vec<f32>,
     /// Bit của `2^-24`.
-    min_bits: u32,
+    pub(crate) min_bits: u32,
     /// `2^max_exp`: trên ngưỡng này gọi hàm trực tiếp (hiếm, chỉ vùng cháy sáng cực mạnh).
-    max_x: f32,
+    pub(crate) max_x: f32,
     /// `f(2^-24) / 2^-24`: hệ số tuyến tính cho `x` rất nhỏ.
-    low_slope: f32,
+    pub(crate) low_slope: f32,
 }
 
 impl TransferLut {
@@ -67,7 +67,7 @@ impl TransferLut {
 
     /// Tra `f(x)`; `exact` dùng cho `x > 2^max_exp`.
     #[inline]
-    fn eval(&self, x: f32, exact: impl Fn(f32) -> f32) -> f32 {
+    pub(crate) fn eval(&self, x: f32, exact: impl Fn(f32) -> f32) -> f32 {
         let bits = x.to_bits();
         if x <= 0.0 || bits < self.min_bits {
             return x.max(0.0) * self.low_slope;
@@ -87,7 +87,7 @@ impl TransferLut {
 
 /// Bước 5 + 6 gộp cho một kênh: contrast quanh 0.18 rồi Reinhard mở rộng.
 #[inline]
-fn tone_exact(x: f32, contrast_k: f32) -> f32 {
+pub(crate) fn tone_exact(x: f32, contrast_k: f32) -> f32 {
     let x = x.max(0.0);
     let c = if (contrast_k - 1.0).abs() > 1e-6 && x > 0.0 {
         0.18 * (contrast_k * (x / 0.18).log2()).exp2()
@@ -99,13 +99,13 @@ fn tone_exact(x: f32, contrast_k: f32) -> f32 {
 
 /// Gamma hiển thị `x^(1/2.4)` trên `[0, 1]`.
 #[inline]
-fn gamma_exact(x: f32) -> f32 {
+pub(crate) fn gamma_exact(x: f32) -> f32 {
     x.clamp(0.0, 1.0).powf(1.0 / 2.4)
 }
 
 /// Bước 12: Rec.709 gamma 2.4 → tuyến tính → sRGB OETF từng đoạn.
 #[inline]
-fn output_exact(x: f32) -> f32 {
+pub(crate) fn output_exact(x: f32) -> f32 {
     linear_to_srgb(x.clamp(0.0, 1.0).powf(2.4))
 }
 
@@ -115,15 +115,15 @@ pub struct ColorPipeline {
     /// Ma trận gộp bước 2 (WB Bradford) + bước 3 (Exposure) trên Rec.2020 tuyến tính.
     wb_exp_mat: Mat3,
     /// Hệ số tương phản `k = 1 + contrast / 200`.
-    contrast_k: f32,
+    pub(crate) contrast_k: f32,
     /// LUT 3D 65³ nướng sẵn các bước 7–10 (ADR-03).
-    baked_lut: Lut3D,
+    pub(crate) baked_lut: Lut3D,
     /// Bảng tra bước 5 + 6 (contrast + Reinhard), miền `[2^-24, 2^12]`.
-    tone_lut: TransferLut,
-    /// Bảng tra gamma `1/2.4`, miền `[2^-24, 1]`.
-    gamma_lut: TransferLut,
-    /// Bảng tra bước 12, miền `[2^-24, 1]`.
-    output_lut: TransferLut,
+    pub(crate) tone_lut: TransferLut,
+    /// Bảng tra gamma `1/2.4`, miền `[2^-24, 2]` (đầu vào đã cắt ≤ 1).
+    pub(crate) gamma_lut: TransferLut,
+    /// Bảng tra bước 12, miền `[2^-24, 2]` (đầu vào đã cắt ≤ 1).
+    pub(crate) output_lut: TransferLut,
 }
 
 impl ColorPipeline {
@@ -138,8 +138,10 @@ impl ColorPipeline {
             contrast_k,
             baked_lut,
             tone_lut: TransferLut::build(12, |x| tone_exact(x, contrast_k)),
-            gamma_lut: TransferLut::build(0, gamma_exact),
-            output_lut: TransferLut::build(0, output_exact),
+            // Miền tới 2 (không phải 1): đầu vào bị cắt về đúng 1.0 (cháy sáng, màu bão hoà) vẫn
+            // tra bảng, trúng đúng mốc f(1), thay vì rơi vào nhánh `powf` chậm.
+            gamma_lut: TransferLut::build(1, gamma_exact),
+            output_lut: TransferLut::build(1, output_exact),
         }
     }
 
@@ -179,6 +181,22 @@ impl ColorPipeline {
         let graded = self.baked_lut.sample_tetrahedral_unit(g24);
         // Bước 12.
         graded.map(|v| self.output_lut.eval(v.min(1.0), output_exact))
+    }
+
+    /// Xử lý **tại chỗ** một dãy điểm ảnh (cùng đầu vào với [`Self::process_with_matrix`]), kết
+    /// quả trùng bit với gọi [`Self::process_with_matrix`] cho từng điểm. Hot path của xuất
+    /// full-size: trên x86-64 có AVX2 (phát hiện lúc chạy) xử lý 8 điểm ảnh một lần
+    /// (module `simd`), không có thì chạy bản vô hướng. Lô 32–256 điểm là vừa (nằm gọn trong L1).
+    ///
+    /// Khác biệt duy nhất với bản vô hướng: đầu vào `NaN` cho ra số hữu hạn thay vì panic
+    /// (demosaic không bao giờ sinh `NaN`).
+    pub fn process_batch_with_matrix(&self, fused: &Mat3, px: &mut [[f32; 3]]) {
+        if crate::simd::process_batch(self, fused, px) {
+            return;
+        }
+        for p in px {
+            *p = self.process_with_matrix(fused, *p);
+        }
     }
 
     /// Bản tính trực tiếp (không bảng tra) của [`Self::process_pixel`], dùng làm chuẩn trong test.

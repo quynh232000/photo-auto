@@ -27,7 +27,7 @@ pub struct RenderTimings {
     pub color: Duration,
     /// Phần của `color` dành cho dựng `ColorPipeline` (nướng LUT 65³ + bảng hàm truyền).
     pub color_build: Duration,
-    /// Lượng tử hoá về 8/16-bit + resize Lanczos3 (nếu có).
+    /// Resize Lanczos3 (nếu có). Lượng tử hoá 8/16-bit nay nằm trong [`Self::color`].
     pub resize: Duration,
     /// Mã hoá JPEG/TIFF và ghi file nguyên tử.
     pub encode: Duration,
@@ -116,27 +116,23 @@ pub fn render_raw_to_file_timed(
         (cam_rgb.width, cam_rgb.height)
     };
 
-    let mut srgb_f32 = vec![0.0f32; dst_w * dst_h * 3];
-    srgb_f32
-        .par_chunks_exact_mut(dst_w * 3)
-        .enumerate()
-        .for_each(|(dy, row)| {
-            for dx in 0..dst_w {
-                let (sx, sy) = map_oriented_coords(dx, dy, cam_rgb.width, cam_rgb.height, orientation);
-                let idx = (sy * cam_rgb.width + sx) * 3;
-                let out = pipeline.process_with_matrix(
-                    &fused,
-                    [cam_rgb.data[idx], cam_rgb.data[idx + 1], cam_rgb.data[idx + 2]],
-                );
-                row[dx * 3] = out[0];
-                row[dx * 3 + 1] = out[1];
-                row[dx * 3 + 2] = out[2];
-            }
-        });
+    // Ảnh xoay 90°: đi theo cột đích trong mỗi dải để đọc nguồn theo hàng (liền bộ nhớ).
+    let quantized = render_quantized(
+        dst_w,
+        dst_h,
+        profile.format,
+        orientation.swaps_axes(),
+        |dx, dy| {
+            let (sx, sy) = map_oriented_coords(dx, dy, cam_rgb.width, cam_rgb.height, orientation);
+            let idx = (sy * cam_rgb.width + sx) * 3;
+            [cam_rgb.data[idx], cam_rgb.data[idx + 1], cam_rgb.data[idx + 2]]
+        },
+        |px| pipeline.process_batch_with_matrix(&fused, px),
+    );
     drop(cam_rgb);
     t.color = t0.elapsed();
 
-    let out = encode_srgb_buffer_timed(&srgb_f32, dst_w as u32, dst_h as u32, dest_path, profile, &mut t)?;
+    let out = encode_quantized(quantized, dst_w as u32, dst_h as u32, dest_path, profile, &mut t)?;
     Ok((out, t))
 }
 
@@ -159,45 +155,145 @@ pub fn render_jpeg_to_file(
     // Đầu vào 8-bit chỉ có 256 mức: giải mã sRGB → tuyến tính bằng bảng.
     let to_linear: [f32; 256] = std::array::from_fn(|v| srgb_to_linear(v as f32 / 255.0));
 
-    let mut srgb_f32 = vec![0.0f32; (w as usize) * (h as usize) * 3];
-    srgb_f32.par_chunks_exact_mut(3).enumerate().for_each(|(px_idx, dst)| {
-        let i = px_idx * 3;
-        let lin = [
-            to_linear[usize::from(raw_pixels[i])],
-            to_linear[usize::from(raw_pixels[i + 1])],
-            to_linear[usize::from(raw_pixels[i + 2])],
-        ];
-        let out = pipeline.process_with_matrix(&fused, lin);
-        dst[0] = out[0];
-        dst[1] = out[1];
-        dst[2] = out[2];
-    });
+    let width = w as usize;
+    let quantized = render_quantized(
+        width,
+        h as usize,
+        profile.format,
+        false,
+        |x, y| {
+            let i = (y * width + x) * 3;
+            [
+                to_linear[usize::from(raw_pixels[i])],
+                to_linear[usize::from(raw_pixels[i + 1])],
+                to_linear[usize::from(raw_pixels[i + 2])],
+            ]
+        },
+        |px| pipeline.process_batch_with_matrix(&fused, px),
+    );
 
-    encode_srgb_buffer(&srgb_f32, w, h, dest_path, profile)
+    encode_quantized(quantized, w, h, dest_path, profile, &mut RenderTimings::default())
 }
 
-/// Resize (nếu có `max_long_edge`) và mã hoá bộ đệm sRGB `[0, 1]` ra JPEG hoặc TIFF 16-bit
-/// bằng ghi nguyên tử (`*.tmp` → rename).
-fn encode_srgb_buffer(
-    srgb_f32: &[f32],
-    width: u32,
-    height: u32,
-    dest_path: &Path,
-    profile: &ExportProfile,
-) -> Result<RenderedOutput> {
-    encode_srgb_buffer_timed(
-        srgb_f32,
+/// Số hàng đích mỗi tác vụ rayon của vòng lặp màu.
+///
+/// Với ảnh xoay 90°, trong một dải các điểm ảnh liền nhau theo cột đích lấy từ cùng một hàng
+/// nguồn: đi theo cột trong dải thì đọc nguồn liên tục, thay vì mỗi điểm một dòng cache khác
+/// (đo trên máy dev: ảnh dọc chậm hơn ảnh ngang ~35% khi đọc theo cột).
+const BAND_ROWS: usize = 16;
+
+/// Bộ đệm sRGB đã lượng tử theo định dạng xuất, xếp RGB liền nhau theo hàng.
+enum Quantized {
+    /// 8-bit cho JPEG.
+    U8(Vec<u8>),
+    /// 16-bit cho TIFF.
+    U16(Vec<u16>),
+}
+
+/// Số điểm ảnh mỗi lô đưa vào `pa-color` (`process_batch_with_matrix`): đủ lớn cho đường AVX2,
+/// đủ nhỏ để lô nằm gọn trong L1 (64 × 12 byte).
+const BATCH: usize = 64;
+
+/// Dựng ảnh đích `width × height` và lượng tử **ngay trong vòng lặp** theo `format` (không giữ bộ
+/// đệm f32 trung gian: bớt ~12 byte/điểm ảnh bộ nhớ và một lượt đọc/ghi toàn ảnh). Song song theo
+/// dải [`BAND_ROWS`] hàng.
+///
+/// - `source(dx, dy)`: điểm ảnh đầu vào (chưa xử lý màu) của điểm đích `(dx, dy)`.
+/// - `process`: xử lý màu tại chỗ một lô điểm ảnh, ra sRGB `[0, 1]`.
+/// - `column_order`: trong mỗi dải đi theo cột thay vì theo hàng (dùng khi nguồn bị xoay 90°).
+fn render_quantized(
+    width: usize,
+    height: usize,
+    format: ExportFormat,
+    column_order: bool,
+    source: impl Fn(usize, usize) -> [f32; 3] + Sync,
+    process: impl Fn(&mut [[f32; 3]]) + Sync,
+) -> Quantized {
+    let bands = Bands {
         width,
         height,
-        dest_path,
-        profile,
-        &mut RenderTimings::default(),
-    )
+        column_order,
+        source: &source,
+        process: &process,
+    };
+    match format {
+        ExportFormat::Jpeg { .. } => Quantized::U8(bands.fill(|v| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8)),
+        ExportFormat::Tiff16 => Quantized::U16(bands.fill(|v| (v.clamp(0.0, 1.0) * 65535.0 + 0.5) as u16)),
+    }
 }
 
-/// Như [`encode_srgb_buffer`], ghi thời gian khâu resize và encode vào `t`.
-fn encode_srgb_buffer_timed(
-    srgb_f32: &[f32],
+/// Tham số chung của [`render_quantized`].
+struct Bands<'a, S, P> {
+    width: usize,
+    height: usize,
+    column_order: bool,
+    source: &'a S,
+    process: &'a P,
+}
+
+impl<S, P> Bands<'_, S, P>
+where
+    S: Fn(usize, usize) -> [f32; 3] + Sync,
+    P: Fn(&mut [[f32; 3]]) + Sync,
+{
+    /// Gom tối đa [`BATCH`] điểm ảnh theo thứ tự duyệt, xử lý màu cả lô, rồi lượng tử vào đúng
+    /// vị trí trong dải.
+    fn fill<T: Copy + Default + Send>(&self, quantize: impl Fn(f32) -> T + Sync) -> Vec<T> {
+        let row_len = self.width * 3;
+        let mut buf = vec![T::default(); row_len * self.height];
+        if row_len == 0 {
+            return buf;
+        }
+        buf.par_chunks_mut(row_len * BAND_ROWS)
+            .enumerate()
+            .for_each(|(band, chunk)| {
+                let y0 = band * BAND_ROWS;
+                let rows = chunk.len() / row_len;
+                let mut px = [[0.0f32; 3]; BATCH];
+                let mut at = [0usize; BATCH];
+                let mut n = 0;
+                let flush = |px: &mut [[f32; 3]; BATCH], at: &[usize; BATCH], n: usize, chunk: &mut [T]| {
+                    (self.process)(&mut px[..n]);
+                    for (o, &i) in px[..n].iter().zip(&at[..n]) {
+                        chunk[i] = quantize(o[0]);
+                        chunk[i + 1] = quantize(o[1]);
+                        chunk[i + 2] = quantize(o[2]);
+                    }
+                };
+                let mut visit = |dx: usize, r: usize, chunk: &mut [T]| {
+                    px[n] = (self.source)(dx, y0 + r);
+                    at[n] = r * row_len + dx * 3;
+                    n += 1;
+                    if n == BATCH {
+                        flush(&mut px, &at, n, chunk);
+                        n = 0;
+                    }
+                };
+                if self.column_order {
+                    for dx in 0..self.width {
+                        for r in 0..rows {
+                            visit(dx, r, chunk);
+                        }
+                    }
+                } else {
+                    for r in 0..rows {
+                        for dx in 0..self.width {
+                            visit(dx, r, chunk);
+                        }
+                    }
+                }
+                if n > 0 {
+                    flush(&mut px, &at, n, chunk);
+                }
+            });
+        buf
+    }
+}
+
+/// Resize (nếu có `max_long_edge`) và mã hoá bộ đệm đã lượng tử ra JPEG hoặc TIFF 16-bit bằng
+/// ghi nguyên tử (`*.tmp` → rename); ghi thời gian khâu resize và encode vào `t`.
+fn encode_quantized(
+    quantized: Quantized,
     width: u32,
     height: u32,
     dest_path: &Path,
@@ -210,15 +306,10 @@ fn encode_srgb_buffer_timed(
     }
 
     let tmp_path = dest_path.with_extension(format!("{}.tmp", profile.format.extension()));
-    let (out_w, out_h) = match profile.format {
-        ExportFormat::Jpeg { quality } => {
-            let mut u8_buf = vec![0u8; srgb_f32.len()];
-            u8_buf.par_iter_mut().zip(srgb_f32.par_iter()).for_each(|(d, &s)| {
-                *d = (s.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
-            });
-
+    let (out_w, out_h) = match (quantized, profile.format) {
+        (Quantized::U8(buf), ExportFormat::Jpeg { quality }) => {
             let img: ImageBuffer<Rgb<u8>, Vec<u8>> =
-                ImageBuffer::from_raw(width, height, u8_buf).expect("buffer size matches");
+                ImageBuffer::from_raw(width, height, buf).expect("buffer size matches");
             let final_img = maybe_resize_u8(img, profile.max_long_edge);
             let dims = final_img.dimensions();
             t.resize = t0.elapsed();
@@ -232,14 +323,9 @@ fn encode_srgb_buffer_timed(
             enc.encode(final_img.as_raw(), w16, h16, jpeg_encoder::ColorType::Rgb)?;
             dims
         }
-        ExportFormat::Tiff16 => {
-            let mut u16_buf = vec![0u16; srgb_f32.len()];
-            u16_buf.par_iter_mut().zip(srgb_f32.par_iter()).for_each(|(d, &s)| {
-                *d = (s.clamp(0.0, 1.0) * 65535.0 + 0.5) as u16;
-            });
-
+        (Quantized::U16(buf), ExportFormat::Tiff16) => {
             let img: ImageBuffer<Rgb<u16>, Vec<u16>> =
-                ImageBuffer::from_raw(width, height, u16_buf).expect("buffer size matches");
+                ImageBuffer::from_raw(width, height, buf).expect("buffer size matches");
             let final_img = maybe_resize_u16(img, profile.max_long_edge);
             let dims = final_img.dimensions();
             t.resize = t0.elapsed();
@@ -251,6 +337,7 @@ fn encode_srgb_buffer_timed(
             enc.write_image(&raw_bytes, dims.0, dims.1, ExtendedColorType::Rgb16)?;
             dims
         }
+        _ => unreachable!("render_quantized chọn kiểu mẫu theo đúng profile.format"),
     };
 
     if dest_path.exists() {
@@ -320,10 +407,14 @@ mod tests {
     #[test]
     fn encodes_jpeg_and_tiff16_atomically() {
         let dir = tempdir().expect("tempdir");
-        let buf = vec![0.5f32; 16 * 12 * 3];
+        let gray = |_: usize, _: usize| [0.5f32; 3];
+        let keep = |_: &mut [[f32; 3]]| {};
+        let mut t = RenderTimings::default();
 
         let jpg = dir.path().join("out.jpg");
-        let r1 = encode_srgb_buffer(&buf, 16, 12, &jpg, &ExportProfile::default()).expect("jpg");
+        let prof_jpg = ExportProfile::default();
+        let q = render_quantized(16, 12, prof_jpg.format, false, gray, keep);
+        let r1 = encode_quantized(q, 16, 12, &jpg, &prof_jpg, &mut t).expect("jpg");
         assert_eq!((r1.width, r1.height), (16, 12));
         assert!(r1.bytes > 0 && jpg.exists());
 
@@ -333,9 +424,38 @@ mod tests {
             max_long_edge: Some(8),
             ..ExportProfile::default()
         };
-        let r2 = encode_srgb_buffer(&buf, 16, 12, &tif, &prof_tif).expect("tif");
+        let q = render_quantized(16, 12, prof_tif.format, false, gray, keep);
+        let r2 = encode_quantized(q, 16, 12, &tif, &prof_tif, &mut t).expect("tif");
         assert_eq!((r2.width, r2.height), (8, 6));
         assert!(r2.bytes > 0 && tif.exists());
+    }
+
+    /// Đi theo cột hay theo hàng trong dải đều cho cùng kết quả, kể cả dải cuối thiếu hàng.
+    #[test]
+    fn banded_fill_is_order_independent() {
+        let (w, h) = (37, 2 * BAND_ROWS + 5);
+        let f = |x: usize, y: usize| {
+            [
+                x as f32 / w as f32,
+                y as f32 / h as f32,
+                ((x * 7 + y) % 11) as f32 / 10.0,
+            ]
+        };
+        // Xử lý theo lô phải ghi đúng vị trí: đảo kênh để lộ lỗi ghép sai chỗ.
+        let swap = |px: &mut [[f32; 3]]| px.iter_mut().for_each(|p| p.reverse());
+        let fmt = ExportFormat::Tiff16;
+        let (Quantized::U16(a), Quantized::U16(b)) = (
+            render_quantized(w, h, fmt, false, f, swap),
+            render_quantized(w, h, fmt, true, f, swap),
+        ) else {
+            panic!("TIFF phải ra u16");
+        };
+        assert_eq!(a, b);
+        let i = (5 * w + 3) * 3;
+        assert_eq!(
+            a[i..i + 3],
+            [f(3, 5)[2], f(3, 5)[1], f(3, 5)[0]].map(|v| (v * 65535.0 + 0.5) as u16)
+        );
     }
 
     /// Trung bình kênh R/B của một file JPEG đã xuất.

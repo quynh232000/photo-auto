@@ -11,8 +11,9 @@
 | `src/matrix.rs` | Ma trận Rec.2020 ↔ Rec.709/XYZ, WB Bradford từ Temp/Tint (Kim 2002) gộp Exposure |
 | `src/curve.rs` | Đường cong tham số + spline Fritsch–Carlson đơn điệu (1024 mẫu) |
 | `src/oklch.rs` | Chuyển đổi Oklab/OkLCh, HSL 8 dải raised-cosine và Vibrance bảo vệ tông da |
-| `src/lut.rs` | Bộ đọc file `.cube`, nội suy tứ diện, nướng LUT hiển thị 65³ cho bước 7–10 |
-| `src/pipeline.rs` | `ColorPipeline` xử lý điểm ảnh và bộ đệm ảnh song song bằng `rayon` |
+| `src/lut.rs` | Bộ đọc file `.cube`, nội suy tứ diện (bản miền `[0,1]` không rẽ nhánh), nướng LUT hiển thị 65³ cho bước 7–10 |
+| `src/pipeline.rs` | `ColorPipeline` xử lý điểm ảnh, lô điểm ảnh (`process_batch_with_matrix`) và bộ đệm ảnh song song bằng `rayon` |
+| `src/simd.rs` | Đường AVX2 (phát hiện lúc chạy) cho `process_batch_with_matrix`: 8 điểm ảnh một lần, bảng tra đọc bằng gather, trùng bit với bản vô hướng (test `simd_matches_scalar_bitwise`) |
 | `src/delta_e.rs` | Đo sai lệch màu CIEDE2000 (ΔE2000) và OETF sRGB |
 | `src/xmp.rs` | Bộ đọc preset Lightroom / Camera Raw (`.xmp`) quy đổi sang `EditRecipe` |
 | `src/error.rs` | Kiểu lỗi `ColorError` |

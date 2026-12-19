@@ -136,25 +136,34 @@ impl Lut3D {
         let (b0, fb) = cell(rgb[2]);
         let (dr, dg, db) = (1, s, s * s);
         let base = (b0 * s + g0) * s + r0;
+        // Không rẽ nhánh: sắp (fr, fg, fb) bằng min/max thay vì chọn 1 trong 6 tứ diện bằng `if`
+        // (dữ liệu ảnh có nhiễu làm CPU đoán sai nhánh liên tục). Cùng tứ diện, cùng trọng số với
+        // cách chọn bằng nhánh; khi hoà, góc khác nhau nhưng trọng số của nó bằng 0. Bản AVX2 ở
+        // `simd.rs` làm đúng các phép này theo cùng thứ tự.
+        let hi = fr.max(fg).max(fb);
+        let lo = fr.min(fg).min(fb);
+        let mid = fr.min(fg).max(fr.max(fg).min(fb));
+        // Trục lớn nhất / nhỏ nhất; hoà thì ưu tiên r rồi g rồi b (trục lớn), b rồi g rồi r (trục nhỏ).
+        let o_hi = if fr >= fg && fr >= fb {
+            dr
+        } else if fg >= fb {
+            dg
+        } else {
+            db
+        };
+        let o_lo = if fb <= fg && fb <= fr {
+            db
+        } else if fg <= fr {
+            dg
+        } else {
+            dr
+        };
         let d = &self.data;
-
         let c000 = d[base];
         let c111 = d[base + dr + dg + db];
-        let (c1, c2, w0, w1, w2, w3) = if fr >= fg {
-            if fg >= fb {
-                (d[base + dr], d[base + dr + dg], 1.0 - fr, fr - fg, fg - fb, fb)
-            } else if fr >= fb {
-                (d[base + dr], d[base + dr + db], 1.0 - fr, fr - fb, fb - fg, fg)
-            } else {
-                (d[base + db], d[base + dr + db], 1.0 - fb, fb - fr, fr - fg, fg)
-            }
-        } else if fb > fg {
-            (d[base + db], d[base + dg + db], 1.0 - fb, fb - fg, fg - fr, fr)
-        } else if fb > fr {
-            (d[base + dg], d[base + dg + db], 1.0 - fg, fg - fb, fb - fr, fr)
-        } else {
-            (d[base + dg], d[base + dr + dg], 1.0 - fg, fg - fr, fr - fb, fb)
-        };
+        let c1 = d[base + o_hi];
+        let c2 = d[base + dr + dg + db - o_lo];
+        let (w0, w1, w2, w3) = (1.0 - hi, hi - mid, mid - lo, lo);
         [
             w0 * c000[0] + w1 * c1[0] + w2 * c2[0] + w3 * c111[0],
             w0 * c000[1] + w1 * c1[1] + w2 * c2[1] + w3 * c111[1],

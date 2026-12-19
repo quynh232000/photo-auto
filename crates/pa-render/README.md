@@ -9,7 +9,8 @@ Render full-size và xuất ảnh hàng loạt cho `photo-auto` (Phase 2, ADR-03
 | `src/lib.rs` | Export công khai |
 | `src/demosaic.rs` | Demosaic full-size tự viết bằng Rust (Malvar–He–Cutler 5×5 cho Bayer, nội suy X-Trans), nhân WB as-shot trước demosaic; nhánh nhanh cho vùng trong, nhánh biên phản chiếu (Bayer) / kẹp có dự phòng 5×5 (X-Trans) |
 | `src/profile.rs` | `ExportProfile`, `ExportFormat` (JPEG / TIFF 16-bit), `ConflictPolicy`; `plan_output_paths` lập tên file cho cả lô một lần (mẫu `{name}` / `{seq}`, trùng tên trong lô luôn thêm `_1`, chính sách trùng chỉ áp với file đã có trên đĩa) |
-| `src/render.rs` | Chạy `pa-color` CPU full-size, resize Lanczos3 tuỳ chọn, ghi file nguyên tử (`.tmp` → rename); `render_raw_to_file_timed` trả thêm thời gian từng khâu (`RenderTimings`) |
+| `src/render.rs` | Chạy `pa-color` CPU full-size theo dải 16 hàng (ảnh xoay 90° đi theo cột trong dải để đọc nguồn liền bộ nhớ), lô 64 điểm ảnh qua đường AVX2, lượng tử 8/16-bit ngay trong vòng lặp (không có bộ đệm f32 toàn ảnh); resize Lanczos3 tuỳ chọn, ghi file nguyên tử (`.tmp` → rename); `render_raw_to_file_timed` trả thêm thời gian từng khâu (`RenderTimings`) |
+| `examples/color_bench.rs` | Benchmark riêng khâu màu (bản vô hướng làm chuẩn): hướng gốc / xoay 90° theo cột / theo dải, nội suy LUT 65³/33³/17³, LUT không rẽ nhánh (kiểm trùng bit) |
 | `examples/export_bench.rs` | Benchmark xuất trên bộ RAW mẫu: thời gian từng khâu (tuần tự, bỏ bằng `--no-seq`) và thông lượng + mức dùng CPU (Windows) khi chạy K ảnh đồng thời |
 | `src/error.rs` | Kiểu lỗi `RenderError` |
 

@@ -16,7 +16,8 @@
 //! | `curve` | [`ToneCurveLut`] 1024 mẫu (tham số + Fritsch–Carlson) |
 //! | `oklch` | Oklab/OkLCh, HSL 8 dải, Vibrance bảo vệ tông da |
 //! | `lut` | [`Lut3D`] đọc `.cube`, nội suy tứ diện, [`bake_display_lut`] 65³ |
-//! | `pipeline` | [`ColorPipeline`] chạy điểm ảnh & bộ đệm bằng `rayon` |
+//! | `pipeline` | [`ColorPipeline`] chạy điểm ảnh, lô điểm ảnh & bộ đệm bằng `rayon` |
+//! | `simd` | đường AVX2 cho [`ColorPipeline::process_batch_with_matrix`] (trùng bit bản vô hướng) |
 //! | `delta_e` | [`ciede2000`], [`delta_e_srgb`], [`linear_to_srgb`], [`srgb_to_linear`] |
 //! | `error` | [`ColorError`] |
 
@@ -28,6 +29,7 @@ mod matrix;
 mod oklch;
 mod pipeline;
 mod recipe;
+mod simd;
 mod xmp;
 
 pub use curve::{CURVE_SAMPLES, ToneCurveLut};
