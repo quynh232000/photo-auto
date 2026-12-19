@@ -10,7 +10,7 @@ Render full-size và xuất ảnh hàng loạt cho `photo-auto` (Phase 2, ADR-03
 | `src/demosaic.rs` | Demosaic full-size tự viết bằng Rust (Malvar–He–Cutler 5×5 cho Bayer, nội suy X-Trans), nhân WB as-shot trước demosaic; nhánh nhanh cho vùng trong, nhánh biên phản chiếu (Bayer) / kẹp có dự phòng 5×5 (X-Trans) |
 | `src/profile.rs` | `ExportProfile`, `ExportFormat` (JPEG / TIFF 16-bit), `ConflictPolicy`; `plan_output_paths` lập tên file cho cả lô một lần (mẫu `{name}` / `{seq}`, trùng tên trong lô luôn thêm `_1`, chính sách trùng chỉ áp với file đã có trên đĩa) |
 | `src/render.rs` | Chạy `pa-color` CPU full-size, resize Lanczos3 tuỳ chọn, ghi file nguyên tử (`.tmp` → rename); `render_raw_to_file_timed` trả thêm thời gian từng khâu (`RenderTimings`) |
-| `examples/export_bench.rs` | Benchmark xuất trên bộ RAW mẫu: thời gian từng khâu (tuần tự) và thông lượng khi chạy K ảnh đồng thời |
+| `examples/export_bench.rs` | Benchmark xuất trên bộ RAW mẫu: thời gian từng khâu (tuần tự, bỏ bằng `--no-seq`) và thông lượng + mức dùng CPU (Windows) khi chạy K ảnh đồng thời |
 | `src/error.rs` | Kiểu lỗi `RenderError` |
 
 ## Phụ thuộc

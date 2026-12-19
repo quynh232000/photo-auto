@@ -9,6 +9,15 @@
 //! ```text
 //! cargo run -p pa-render --release --example export_bench -- <thư-mục-RAW>
 //!     [--max N] [--jobs 1,2,3] [--resize PX] [--tiff] [--out <thư-mục-ghi-ảnh>] [--csv <file>]
+//!     [--no-seq]
+//! ```
+//!
+//! Lượt thông lượng in thêm **mức dùng CPU** = thời gian CPU của tiến trình (user + kernel) /
+//! (thời gian thực × số luồng logic). Gần 100% nghĩa là CPU đã bão hoà: chạy thêm ảnh đồng thời
+//! hay chồng khâu không tăng được thông lượng, chỉ giảm khối lượng tính mới giúp được. Hiện chỉ
+//! đo được trên Windows.
+//!
+//! ```text
 //! ```
 //!
 //! Recipe dùng để đo là một preset cưới điển hình (WB, EV, curve, HSL, vibrance) để có
@@ -40,6 +49,8 @@ struct Args {
     out: PathBuf,
     /// File CSV kết quả tuần tự (tuỳ chọn).
     csv: Option<PathBuf>,
+    /// Bỏ lượt tuần tự (chỉ đo thông lượng).
+    no_seq: bool,
 }
 
 fn main() {
@@ -74,6 +85,52 @@ fn main() {
             .map_or("full-size".to_owned(), |px| format!("cạnh dài {px}px"))
     );
 
+    if !args.no_seq {
+        sequential_pass(&args, &files, &recipe);
+    }
+
+    // ── Lượt 2: thông lượng với K ảnh đồng thời ──
+    println!("\nthông lượng (ảnh chạy đồng thời → ảnh/s, MP/s, ước tính @45 MP):");
+    for &k in &args.jobs {
+        let next = AtomicUsize::new(0);
+        let errors = Mutex::new(0usize);
+        let mp_done = Mutex::new(0.0f64);
+        let cpu0 = process_cpu_time();
+        let start = Instant::now();
+        std::thread::scope(|s| {
+            for _ in 0..k {
+                s.spawn(|| {
+                    loop {
+                        let i = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(path) = files.get(i) else { break };
+                        let dest = args.out.join(format!("par_{i:04}.{}", args.profile.format.extension()));
+                        match render_raw_to_file_timed(path, &recipe, None, &dest, &args.profile) {
+                            Ok((_, t)) => *mp_done.lock().expect("mutex") += t.pixels as f64 / 1e6,
+                            Err(_) => *errors.lock().expect("mutex") += 1,
+                        }
+                        let _ = fs::remove_file(&dest);
+                    }
+                });
+            }
+        });
+        let secs = start.elapsed().as_secs_f64();
+        let cpu = match (cpu0, process_cpu_time()) {
+            (Some(a), Some(b)) => format!(" · CPU {:.0}%", 100.0 * (b - a).as_secs_f64() / (secs * threads as f64)),
+            _ => String::new(),
+        };
+        let mp = *mp_done.lock().expect("mutex");
+        let ok = files.len() - *errors.lock().expect("mutex");
+        println!(
+            "  K={k}: {:.2} ảnh/s · {:.1} MP/s · ≈ {:.2} ảnh/s @45 MP{cpu}  ({ok} ảnh trong {secs:.1} s)",
+            ok as f64 / secs,
+            mp / secs,
+            mp / secs / 45.0
+        );
+    }
+}
+
+/// Lượt 1: xuất tuần tự từng ảnh, in thời gian từng khâu, tuỳ chọn ghi CSV.
+fn sequential_pass(args: &Args, files: &[PathBuf], recipe: &EditRecipe) {
     // ── Lượt 1: tuần tự, từng khâu ──
     println!(
         "\n{:<28} {:>6} {:>8} {:>8} {:>8} {:>8} {:>8} {:>8}",
@@ -84,7 +141,7 @@ fn main() {
     let mut sum_mp = 0.0f64;
     for (i, path) in files.iter().enumerate() {
         let dest = args.out.join(format!("seq_{i:04}.{}", args.profile.format.extension()));
-        match render_raw_to_file_timed(path, &recipe, None, &dest, &args.profile) {
+        match render_raw_to_file_timed(path, recipe, None, &dest, &args.profile) {
             Ok((_, t)) => {
                 let mp = t.pixels as f64 / 1e6;
                 let name = path
@@ -167,40 +224,6 @@ fn main() {
         fs::write(csv, text).expect("ghi --csv");
         println!("đã ghi {}", csv.display());
     }
-
-    // ── Lượt 2: thông lượng với K ảnh đồng thời ──
-    println!("\nthông lượng (ảnh chạy đồng thời → ảnh/s, MP/s, ước tính @45 MP):");
-    for &k in &args.jobs {
-        let next = AtomicUsize::new(0);
-        let errors = Mutex::new(0usize);
-        let mp_done = Mutex::new(0.0f64);
-        let start = Instant::now();
-        std::thread::scope(|s| {
-            for _ in 0..k {
-                s.spawn(|| {
-                    loop {
-                        let i = next.fetch_add(1, Ordering::Relaxed);
-                        let Some(path) = files.get(i) else { break };
-                        let dest = args.out.join(format!("par_{i:04}.{}", args.profile.format.extension()));
-                        match render_raw_to_file_timed(path, &recipe, None, &dest, &args.profile) {
-                            Ok((_, t)) => *mp_done.lock().expect("mutex") += t.pixels as f64 / 1e6,
-                            Err(_) => *errors.lock().expect("mutex") += 1,
-                        }
-                        let _ = fs::remove_file(&dest);
-                    }
-                });
-            }
-        });
-        let secs = start.elapsed().as_secs_f64();
-        let mp = *mp_done.lock().expect("mutex");
-        let ok = files.len() - *errors.lock().expect("mutex");
-        println!(
-            "  K={k}: {:.2} ảnh/s · {:.1} MP/s · ≈ {:.2} ảnh/s @45 MP  ({ok} ảnh trong {secs:.1} s)",
-            ok as f64 / secs,
-            mp / secs,
-            mp / secs / 45.0
-        );
-    }
 }
 
 /// Recipe kiểu preset cưới (có curve + HSL để có chi phí nướng LUT như khi xuất thật).
@@ -255,6 +278,7 @@ fn parse_args() -> Result<Args, String> {
         },
         out: std::env::temp_dir().join("pa-export-bench"),
         csv: None,
+        no_seq: false,
     };
     while let Some(flag) = it.next() {
         let mut val = || it.next().ok_or(format!("thiếu giá trị cho {flag}"));
@@ -270,10 +294,44 @@ fn parse_args() -> Result<Args, String> {
             "--tiff" => args.profile.format = ExportFormat::Tiff16,
             "--out" => args.out = PathBuf::from(val()?),
             "--csv" => args.csv = Some(PathBuf::from(val()?)),
+            "--no-seq" => args.no_seq = true,
             other => return Err(format!("tham số lạ: {other}")),
         }
     }
     Ok(args)
+}
+
+/// Tổng thời gian CPU (user + kernel) của tiến trình từ lúc khởi động.
+#[cfg(windows)]
+fn process_cpu_time() -> Option<Duration> {
+    /// `FILETIME` của Win32: số khoảng 100 ns, tách hai nửa 32-bit.
+    #[repr(C)]
+    #[derive(Default)]
+    struct FileTime {
+        low: u32,
+        high: u32,
+    }
+    unsafe extern "system" {
+        fn GetCurrentProcess() -> isize;
+        fn GetProcessTimes(
+            process: isize,
+            creation: *mut FileTime,
+            exit: *mut FileTime,
+            kernel: *mut FileTime,
+            user: *mut FileTime,
+        ) -> i32;
+    }
+    let (mut c, mut e, mut k, mut u) = Default::default();
+    // SAFETY: con trỏ tới biến cục bộ hợp lệ; handle giả của tiến trình hiện tại không cần đóng.
+    let ok = unsafe { GetProcessTimes(GetCurrentProcess(), &mut c, &mut e, &mut k, &mut u) };
+    let ticks = |t: &FileTime| (u64::from(t.high) << 32) | u64::from(t.low);
+    (ok != 0).then(|| Duration::from_nanos((ticks(&k) + ticks(&u)) * 100))
+}
+
+/// Tổng thời gian CPU của tiến trình: chưa hỗ trợ ngoài Windows.
+#[cfg(not(windows))]
+fn process_cpu_time() -> Option<Duration> {
+    None
 }
 
 /// Thời gian dạng "1234 ms".

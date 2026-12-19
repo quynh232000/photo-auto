@@ -90,11 +90,24 @@ Kiểm chứng:
 - Bayer: điểm ngoài ảnh trước đây được kẹp về điểm biên, mang sai kênh màu, nên 2 px sát mép bị lệch màu (test `bayer_mhc_preserves_uniform_color` trượt). Nay phản chiếu kiểu reflect-101 (`-1 → 1`), giữ đúng kênh.
 - X-Trans: ở góc ảnh cửa sổ 3×3 có thể chỉ toàn G, nên R/B bằng 0 (điểm tối ở góc). Nay mở rộng ra 5×5 cho kênh bị thiếu.
 
-## Bước tiếp theo
+## Bước 4: chạy chồng ảnh (2026-12-19, cùng máy, cùng bộ ảnh)
 
-4. Chạy chồng ảnh: unpack (đơn luồng, nay chiếm 25%) ảnh sau song song với màu/encode ảnh trước.
-5. Sửa lỗi xuất bỏ qua LUT sáng tạo (bên dưới).
+Ý tưởng ban đầu: cho unpack (đơn luồng) của ảnh sau chạy song song với màu/encode của ảnh trước. Từ khi hàng đợi xuất chạy mỗi ảnh một job, tối đa 3 job cùng lúc (`EXPORT_CONCURRENCY`), các khâu đơn luồng (unpack, encode) của ảnh này đã tự chồng lên khâu song song (demosaic, màu) của ảnh khác. Đo lại để xem còn dư địa không. `export_bench --no-seq` in thêm mức dùng CPU = thời gian CPU của tiến trình / (thời gian thực × 8 luồng):
 
-## Lỗi phát hiện khi đọc code
+| Ảnh đồng thời | ảnh/s (37 MP TB) | ≈ ảnh/s @45 MP | CPU |
+| --- | --- | --- | --- |
+| 2 | 0,65 | 0,54 | 68% |
+| 3 | 0,78 | 0,64 | 84% |
+| 4 | 0,78 | 0,64 | 88% |
 
-`apps/desktop/src-tauri/src/export.rs` luôn truyền `None` cho LUT sáng tạo, nên file xuất bỏ qua LUT `.cube` dù preview có LUT. Cần sửa ở Phase 2.
+(Số lượt này cao hơn bảng "Sau 3" ở trên, 0,57 → 0,64 @45 MP, dù code render không đổi: máy nguội hơn. Dao động do hạ xung cỡ ±10%.)
+
+**Kết luận:** từ 3 lên 4 ảnh thông lượng không tăng, CPU 84–88% (4 nhân vật lý / 8 luồng HT gần như bão hoà). Chồng khâu chỉ có ích khi CPU còn rảnh, nên trên máy dev **không làm pipeline chồng khâu riêng**: 3 job đồng thời đã đạt mục đích đó. Muốn nhanh hơn phải giảm khối lượng tính.
+
+**CPU đi đâu** (lượt tuần tự 6 ảnh, 28,6 MP TB): dựng pipeline (nướng LUT 65³) chỉ 34 ms/ảnh; phần tính theo điểm ảnh 50 MP/s trên 8 luồng, tức khoảng 160 ns cho mỗi điểm ảnh mỗi luồng, quá chậm so với số phép tính (2 phép nhân ma trận, 9 lần tra bảng 1D, 1 lần nội suy tứ diện). Ước tính từ lượt K=3, khâu màu chiếm khoảng 3/4 thời gian CPU mỗi ảnh. Giả thuyết cần kiểm chứng: thiếu cache, vì LUT 65³ f32 nặng 3,3 MB mỗi ảnh, 3 ảnh đồng thời gần 10 MB, vượt L3 8 MB của máy dev. Hướng thử: lưu LUT nướng dạng u16 (1,6 MB), đo bằng profiler trước khi sửa.
+
+Mục tiêu máy 8 nhân (≥ 1 ảnh/s @45 MP) vẫn cần đo trên máy tham chiếu; ở đó khâu đơn luồng chiếm tỉ trọng lớn hơn nên số ảnh đồng thời tối ưu có thể khác 3.
+
+## Lỗi phát hiện khi đọc code (đã sửa)
+
+`apps/desktop/src-tauri/src/export.rs` từng luôn truyền `None` cho LUT sáng tạo, nên file xuất bỏ qua LUT `.cube` dù preview có LUT. Đã sửa (2026-12-19): kho LUT theo nội dung, job xuất tra LUT theo `lut_ref.hash`.
