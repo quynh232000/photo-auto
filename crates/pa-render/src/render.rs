@@ -3,6 +3,7 @@
 
 use crate::demosaic::demosaic_cfa;
 use crate::error::Result;
+use crate::jpeg::encode_rgb_parallel;
 use crate::profile::{ExportFormat, ExportProfile};
 use image::codecs::tiff::TiffEncoder;
 use image::imageops::FilterType;
@@ -11,7 +12,7 @@ use pa_color::{ColorPipeline, EditRecipe, Lut3D, SRGB_TO_REC2020, camera_to_rec2
 use pa_raw::{Orientation, RawFile};
 use rayon::prelude::*;
 use std::fs::File;
-use std::io::BufWriter;
+use std::io::{BufWriter, Write};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -29,7 +30,7 @@ pub struct RenderTimings {
     pub color_build: Duration,
     /// Resize Lanczos3 (nếu có). Lượng tử hoá 8/16-bit nay nằm trong [`Self::color`].
     pub resize: Duration,
-    /// Mã hoá JPEG/TIFF và ghi file nguyên tử.
+    /// Mã hoá JPEG (song song theo dải) / TIFF và ghi file nguyên tử.
     pub encode: Duration,
     /// Số điểm ảnh của ảnh sau demosaic (để tính MP/s).
     pub pixels: usize,
@@ -314,13 +315,13 @@ fn encode_quantized(
             let dims = final_img.dimensions();
             t.resize = t0.elapsed();
 
-            // `jpeg-encoder` (AVX2 khi CPU hỗ trợ, tự phát hiện lúc chạy): nhanh hơn encoder của
-            // crate `image` khoảng 2–3×. Lấy mẫu màu 4:2:0 như trước để dung lượng file tương đương.
+            // `jpeg-encoder` (AVX2 khi CPU hỗ trợ; 4:4:4 từ q90, 4:2:0 dưới q90), chạy song song theo dải 256 hàng rồi
+            // ghép bằng restart marker (xem `crate::jpeg`).
             let file = File::create(&tmp_path)?;
-            let writer = BufWriter::with_capacity(1 << 20, file);
+            let mut writer = BufWriter::with_capacity(1 << 20, file);
             let (w16, h16) = jpeg_dims(dims)?;
-            let enc = jpeg_encoder::Encoder::new(writer, quality.clamp(1, 100));
-            enc.encode(final_img.as_raw(), w16, h16, jpeg_encoder::ColorType::Rgb)?;
+            encode_rgb_parallel(&mut writer, final_img.as_raw(), w16, h16, quality.clamp(1, 100))?;
+            writer.flush()?;
             dims
         }
         (Quantized::U16(buf), ExportFormat::Tiff16) => {

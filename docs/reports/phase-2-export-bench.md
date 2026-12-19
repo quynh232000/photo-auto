@@ -83,7 +83,7 @@ Kiểm chứng:
 | 92 | 9,92 MB · 40,7 dB · 1,58 s | 10,16 MB · 40,8 dB · 0,57 s |
 | 95 | 13,47 MB · 42,2 dB · 1,66 s | 13,88 MB · 42,2 dB · 0,61 s |
 
-Ở q92/q95 (preset giao khách) chất lượng tương đương, file lớn hơn 2–3%. Ở q85 bảng lượng tử của `jpeg-encoder` mạnh hơn: file nhỏ hơn 21%, PSNR thấp hơn 2 dB. Nếu cần, chỉnh lại thang quality cho preset mạng xã hội.
+Ở q92/q95 (preset giao khách) chất lượng tương đương, file lớn hơn 2–3%. Ở q85 file nhỏ hơn 21%, PSNR thấp hơn 2 dB: `jpeg-encoder` dùng 4:2:0 dưới q90 và 4:4:4 từ q90 (phát hiện ở bước 6; nay đặt tường minh trong `pa-render/src/jpeg.rs`). Nếu cần, chỉnh lại thang quality cho preset mạng xã hội.
 
 ## Lỗi biên demosaic (đã sửa ở bước 3)
 
@@ -151,6 +151,33 @@ Kết quả toàn quy trình (`export_bench`, 24 ảnh, CSV: [simd](data/export-
 Golden test ADR-03 vẫn ĐẠT 11/11, số ΔE không đổi (mean ≤ 0,003, max ≤ 1,14).
 
 **Nút cổ chai mới:** hai khâu đơn luồng, unpack LibRaw (33%) và encode JPEG (39%). CPU chỉ còn 69–71% nên không còn bão hoà; tăng K không giúp, nhiều khả năng do băng thông bộ nhớ hoặc hạ xung. Hướng tiếp: encode JPEG song song theo dải (restart marker), đo trên máy tham chiếu 8 nhân.
+
+## Bước 6: encode JPEG song song (2026-12-19, cùng máy, cùng bộ ảnh)
+
+`pa-render/src/jpeg.rs`: cắt ảnh thành dải 256 hàng, encode từng dải song song (rayon) bằng `jpeg-encoder` với restart interval bằng đúng số MCU của dải, rồi ghép: header của dải đầu (sửa chiều cao SOF0) + dữ liệu entropy các dải + `RST0..7` xen giữa + EOI. Sau `RSTn` bộ giải mã đặt lại DC predictor và căn byte, nên file ghép **trùng từng byte** với encode một luồng có cùng restart interval (test `parallel_matches_single_thread_bytes`, cả 4:4:4 và 4:2:0, kích thước lẻ). Phí: ~3 byte mỗi dải (~70 byte cho ảnh 45 MP).
+
+Tuần tự (CSV: [jpeg-par](data/export-bench-2026-12-19-dev-pixls-jpeg-par.csv)):
+
+| Khâu (TB 36,9 MP) | Bước 5 | Bước 6 |
+| --- | --- | --- |
+| Unpack | 502 ms | 496 ms |
+| Demosaic | 97 ms | 89 ms |
+| Màu | 341 ms | 304 ms |
+| **Encode JPEG** | 599 ms | **156 ms** |
+| **Tổng / ảnh** | 1,54 s | **1,05 s** |
+
+Thông lượng, đo A/B xen kẽ 3 lượt mỗi bản (cùng exe, chỉ khác encode một luồng / song song), ảnh/s quy về 45 MP:
+
+| Ảnh đồng thời | Encode một luồng | Encode song song |
+| --- | --- | --- |
+| 3 | 0,90 / 0,94 / 0,94 (CPU 67–72%) | 0,91 / 1,07 / 1,03 (CPU 73–87%) |
+| 4 | 0,92 / 0,99 / 1,03 | 1,05 / 1,06 / 1,07 (CPU 85–88%) |
+
+- Thông lượng hàng loạt tăng ~8%: encode song song không bớt công CPU, chỉ lấp phần CPU còn trống. CPU nay 83–88%, gần bão hoà.
+- Độ trễ một ảnh giảm 32% (1,54 → 1,05 s), có lợi khi xuất ít ảnh hoặc xuất thử.
+- Kết quả dao động ±10% giữa các lượt vì máy dev là laptop (nhiệt độ, chế độ nguồn); một lượt bất thường (CPU 7%, 392 s) bị loại. Giữ `EXPORT_CONCURRENCY = 3`: K=4 chỉ nhỉnh hơn mà tốn thêm một ảnh trong RAM.
+
+**Nút cổ chai còn lại:** unpack LibRaw đơn luồng (47% thời gian tuần tự). Khi chạy đồng thời, các unpack đã chồng lên khâu khác nên giới hạn thực tế giờ là tổng công CPU. Còn lại: đo máy tham chiếu 8 nhân, chạy tiêu chí 1 000 ảnh.
 
 ## Lỗi phát hiện khi đọc code (đã sửa)
 

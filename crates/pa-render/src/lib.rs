@@ -5,10 +5,12 @@
 //! | `demosaic` | [`demosaic_cfa`]: Malvar–He–Cutler 5×5 (Bayer) và X-Trans, nhân WB trước demosaic |
 //! | `profile` | [`ExportProfile`], [`ExportFormat`], [`ConflictPolicy`], [`plan_output_paths`] (lập tên file cho cả lô) |
 //! | `render` | [`render_raw_to_file`], [`render_raw_to_file_timed`] + [`RenderTimings`], [`render_jpeg_to_file`], [`RenderedOutput`] |
+//! | `jpeg` | encode JPEG song song theo dải, ghép bằng restart marker (nội bộ) |
 //! | `error` | [`RenderError`] |
 
 mod demosaic;
 mod error;
+mod jpeg;
 mod profile;
 mod render;
 
