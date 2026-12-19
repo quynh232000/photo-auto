@@ -38,39 +38,41 @@ Nút cổ chai là khâu màu (53%) và encode JPEG (26%), đúng như rủi ro 
 
 Ước tính sau bước 1–3: khoảng 2 s/ảnh 37 MP trên máy dev, tức khoảng 0,4 ảnh/s @45 MP tuần tự, và có thể đạt 0,5 ảnh/s khi chạy chồng ảnh. Cần đo lại sau mỗi bước.
 
-## Sau tối ưu bước 1–2 (2026-12-14, cùng máy, cùng bộ ảnh)
+## Sau tối ưu bước 1–3 (2026-12-14, cùng máy, cùng bộ ảnh)
 
 | Bước | Thay đổi | CSV |
 | --- | --- | --- |
 | 1a | Màu: hàm truyền (contrast + Reinhard, gamma, sRGB OETF) thành bảng tra 1D có nội suy (`TransferLut`, 1024 mẫu mỗi quãng tám); gộp ma trận camera→Rec.2020 với WB/EV thành một ma trận | [color-lut](data/export-bench-2026-12-14-dev-pixls-color-lut.csv) |
 | 1b | Màu: nội suy tứ diện LUT 65³ miền `[0,1]` (`Lut3D::sample_tetrahedral_unit`) không chia, không `floor`, chỉ số phẳng: 15,4 → 27,9 MP/s mỗi luồng | [color-tetra](data/export-bench-2026-12-14-dev-pixls-color-tetra.csv) |
 | 2 | Encode: crate `jpeg-encoder` (SIMD AVX2) thay encoder của `image` | [jpeg-encoder](data/export-bench-2026-12-14-dev-pixls-jpeg-encoder.csv) |
+| 3 | Demosaic: nhánh nhanh cho vùng trong (đọc hàng dạng slice, WB tra theo vị trí trong mẫu, X-Trans dùng bảng hệ số 36 vị trí); sửa lỗi biên (xem dưới) | [demosaic](data/export-bench-2026-12-14-dev-pixls-demosaic.csv) |
 
 Thời gian trung bình mỗi ảnh (lượt tuần tự, 36,9 MP):
 
-| Khâu | Baseline | Sau 1a | Sau 1b | Sau 2 |
-| --- | --- | --- | --- | --- |
-| Unpack | 548 ms | | 522 ms | 531 ms |
-| Demosaic | 812 ms | | 792 ms | 416 ms* |
-| Màu | 3 433 ms (11 MP/s) | 999 ms (37 MP/s) | 855 ms (43 MP/s) | 840 ms (44 MP/s) |
-| Resize | 40 ms | | 40 ms | 40 ms |
-| Encode JPEG | 1 657 ms | | 1 647 ms | **628 ms** |
-| **Tổng** | 6,5 s | 3,98 s | 3,86 s | **2,46 s** |
+| Khâu | Baseline | Sau 1a | Sau 1b | Sau 2 | Sau 3 |
+| --- | --- | --- | --- | --- | --- |
+| Unpack | 548 ms | | 522 ms | 531 ms | 533 ms |
+| Demosaic | 812 ms (45 MP/s) | | 792 ms | 416 ms* | **107 ms** (343 MP/s) |
+| Màu | 3 433 ms (11 MP/s) | 999 ms (37 MP/s) | 855 ms (43 MP/s) | 840 ms (44 MP/s) | 836 ms |
+| Resize | 40 ms | | 40 ms | 40 ms | 41 ms |
+| Encode JPEG | 1 657 ms | | 1 647 ms | **628 ms** | 626 ms |
+| **Tổng** | 6,5 s | 3,98 s | 3,86 s | 2,46 s | **2,14 s** |
 
-\* Demosaic không đổi code giữa hai lượt; chênh lệch do máy hạ xung khi nóng (lượt cuối chạy khi máy nguội hơn). Coi số demosaic là dao động ±50%.
+\* Demosaic không đổi code giữa lượt 1b và 2; chênh lệch do máy hạ xung khi nóng (lượt 2 chạy khi máy nguội hơn). Số demosaic trước bước 3 dao động ±50%.
 
 Thông lượng (ước tính @45 MP):
 
-| Số ảnh đồng thời | Baseline | Sau 1b | Sau 2 |
-| --- | --- | --- | --- |
-| 1 | 0,09 | 0,16 | 0,33 |
-| 2 | 0,11 | 0,30 | 0,43 |
-| 3 | 0,13 | 0,34 | **0,46** |
+| Số ảnh đồng thời | Baseline | Sau 1b | Sau 2 | Sau 3 |
+| --- | --- | --- | --- | --- |
+| 1 | 0,09 | 0,16 | 0,33 | 0,38 |
+| 2 | 0,11 | 0,30 | 0,43 | 0,52 |
+| 3 | 0,13 | 0,34 | 0,46 | **0,57** |
 
-Mục tiêu máy dev ~0,5 ảnh/s: còn thiếu khoảng 10%. Nhanh hơn baseline 3,5×.
+**Đạt mục tiêu máy dev (~0,5 ảnh/s @45 MP) khi chạy 2–3 ảnh đồng thời.** Nhanh hơn baseline 4,4×. Tỉ trọng hiện tại: màu 39%, encode 29%, unpack 25% (đơn luồng), demosaic 5%. Mục tiêu gốc ≥ 1 ảnh/s trên máy tham chiếu 8 nhân cần đo trên máy đó.
 
 Kiểm chứng:
 
+- Demosaic (`pa-render`): test ảnh một màu cho cả 4 kiểu mẫu Bayer và X-Trans, gồm cả viền ảnh; test nhánh nhanh trùng nhánh biên trên ảnh ngẫu nhiên (sai số ≤ 1e-5).
 - Golden test ADR-03 (`pnpm test:golden`, Intel UHD): 11/11 ca ĐẠT, số ΔE không đổi so với trước tối ưu (mean ≤ 0,003, max ≤ 1,14).
 - `pa-color`: test `fast_path_matches_exact_within_16bit` (200k mẫu: sai số ≤ 4e-6 trong dải thường, ≤ 1e-4 với HDR rất gắt) và `unit_fast_path_matches_general_sampler` (50k mẫu, ≤ 1e-5).
 - Chất lượng JPEG (một ảnh ILCE-7M4 33 MP, PSNR so với ảnh 8-bit gốc):
@@ -83,10 +85,14 @@ Kiểm chứng:
 
 Ở q92/q95 (preset giao khách) chất lượng tương đương, file lớn hơn 2–3%. Ở q85 bảng lượng tử của `jpeg-encoder` mạnh hơn: file nhỏ hơn 21%, PSNR thấp hơn 2 dB. Nếu cần, chỉnh lại thang quality cho preset mạng xã hội.
 
+## Lỗi biên demosaic (đã sửa ở bước 3)
+
+- Bayer: điểm ngoài ảnh trước đây được kẹp về điểm biên, mang sai kênh màu, nên 2 px sát mép bị lệch màu (test `bayer_mhc_preserves_uniform_color` trượt). Nay phản chiếu kiểu reflect-101 (`-1 → 1`), giữ đúng kênh.
+- X-Trans: ở góc ảnh cửa sổ 3×3 có thể chỉ toàn G, nên R/B bằng 0 (điểm tối ở góc). Nay mở rộng ra 5×5 cho kênh bị thiếu.
+
 ## Bước tiếp theo
 
-3. Demosaic: nhánh nhanh vùng trong, sửa lỗi kẹp biên làm sai parity CFA (test `bayer_mhc_preserves_uniform_color` đang trượt từ trước).
-4. Chạy chồng ảnh: unpack (đơn luồng) ảnh sau song song với màu/encode ảnh trước.
+4. Chạy chồng ảnh: unpack (đơn luồng, nay chiếm 25%) ảnh sau song song với màu/encode ảnh trước.
 5. Sửa lỗi xuất bỏ qua LUT sáng tạo (bên dưới).
 
 ## Lỗi phát hiện khi đọc code
