@@ -31,7 +31,7 @@ async fn idempotent_enqueue() {
 
     // Xong rồi: không chạy lại.
     let claimed = cat.claim_job(ResourceClass::Cpu, &["thumb"]).await.unwrap().unwrap();
-    assert!(cat.complete_job(claimed.id).await.unwrap());
+    assert!(cat.complete_job(claimed.id, None).await.unwrap());
     let d = cat.enqueue_job(&job).await.unwrap();
     assert_eq!((d.outcome, d.status), (EnqueueOutcome::Existing, JobStatus::Done));
 
@@ -167,4 +167,97 @@ async fn crash_recovery_release_and_prune() {
     let left = cat.list_jobs(&[], 10).await.unwrap();
     assert_eq!(left.len(), 2);
     assert!(left.iter().all(|j| j.status != JobStatus::Cancelled));
+}
+
+#[tokio::test]
+async fn job_group_pause_cancel_counts_and_results() {
+    let (_tmp, cat) = catalog().await;
+    let jobs: Vec<NewJob> = (0..4)
+        .map(|i| NewJob::new("export.photo", ResourceClass::Cpu, json!({ "photo": i })))
+        .collect();
+    let (gid, enq) = cat
+        .create_job_group("export", &json!({ "destDir": "D:/Xuất ảnh" }), &jobs)
+        .await
+        .unwrap();
+    assert_eq!(enq.len(), 4);
+    let group = cat.job_group(gid).await.unwrap().unwrap();
+    assert_eq!((group.kind.as_str(), group.paused), ("export", false));
+    assert_eq!(group.meta["destDir"], "D:/Xuất ảnh");
+    assert_eq!(cat.job(enq[0].id).await.unwrap().unwrap().group_id, Some(gid));
+
+    // Một job lẻ không bị ảnh hưởng khi nhóm tạm dừng.
+    let lone = cat
+        .enqueue_job(&NewJob::new("export.photo", ResourceClass::Cpu, json!({})))
+        .await
+        .unwrap();
+
+    let first = cat
+        .claim_job(ResourceClass::Cpu, &["export.photo"])
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(first.id, enq[0].id);
+    assert!(
+        cat.complete_job(first.id, Some(&json!({ "outcome": "skipped" })))
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        cat.job(first.id).await.unwrap().unwrap().result,
+        Some(json!({ "outcome": "skipped" }))
+    );
+
+    assert!(cat.set_job_group_paused(gid, true).await.unwrap());
+    let next = cat
+        .claim_job(ResourceClass::Cpu, &["export.photo"])
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(next.id, lone.id, "nhóm tạm dừng: chỉ nhận job lẻ");
+    assert!(
+        cat.claim_job(ResourceClass::Cpu, &["export.photo"])
+            .await
+            .unwrap()
+            .is_none()
+    );
+
+    assert!(cat.set_job_group_paused(gid, false).await.unwrap());
+    let second = cat
+        .claim_job(ResourceClass::Cpu, &["export.photo"])
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(second.id, enq[1].id);
+    cat.fail_job(second.id, "hỏng file", None).await.unwrap();
+
+    let running = cat
+        .claim_job(ResourceClass::Cpu, &["export.photo"])
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        cat.group_job_ids(gid, JobStatus::Running).await.unwrap(),
+        vec![running.id]
+    );
+    let cancelled = cat.cancel_queued_in_group(gid).await.unwrap();
+    assert_eq!(cancelled, vec![enq[3].id]);
+
+    let c = cat.job_group_counts(gid).await.unwrap();
+    assert_eq!(
+        (c.counts.done, c.counts.failed, c.counts.running, c.counts.cancelled),
+        (1, 1, 1, 1)
+    );
+    assert_eq!(c.outcomes.get("skipped"), Some(&1));
+    assert_eq!(c.total(), 4);
+    assert!(!c.finished());
+
+    let failed = cat.list_group_jobs(gid, &[JobStatus::Failed], 10).await.unwrap();
+    assert_eq!(failed.len(), 1);
+    assert_eq!(failed[0].error.as_deref(), Some("hỏng file"));
+    assert_eq!(cat.requeue_failed_in_group(gid).await.unwrap(), 1);
+    assert_eq!(cat.job(second.id).await.unwrap().unwrap().status, JobStatus::Queued);
+
+    assert_eq!(cat.list_job_groups("export", 10).await.unwrap().len(), 1);
+    assert!(cat.delete_job_group(gid).await.unwrap());
+    assert!(cat.job(first.id).await.unwrap().is_none(), "xoá nhóm xoá luôn job con");
 }

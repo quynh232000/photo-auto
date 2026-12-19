@@ -5,16 +5,26 @@
 //! Vòng đời: `queued → running → done | failed | cancelled`. Lỗi thử lại được thì `running →
 //! queued` (đặt `run_after` để backoff). App tắt/crash giữa chừng thì lần mở sau
 //! [`Catalog::requeue_interrupted_jobs`] đưa `running` về `queued`.
+//!
+//! **Nhóm job** (`job_group`): một việc người dùng thấy như một (vd. một lô xuất) gồm nhiều job
+//! con. Nhóm tạm dừng thì [`Catalog::claim_job`] bỏ qua job con của nó; trạng thái tạm dừng lưu
+//! trong DB nên bền qua lần mở app. Đếm tiến độ theo nhóm bằng [`Catalog::job_group_counts`].
 
 use crate::catalog::{Catalog, now_ms};
 use crate::error::{CatalogError, Result};
 use serde::{Deserialize, Serialize};
 use sqlx::SqliteConnection;
+use std::collections::BTreeMap;
 
 /// Định danh job trong một catalog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, sqlx::Type)]
 #[sqlx(transparent)]
 pub struct JobId(pub i64);
+
+/// Định danh nhóm job trong một catalog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, sqlx::Type)]
+#[sqlx(transparent)]
+pub struct JobGroupId(pub i64);
 
 /// Lớp tài nguyên mà job chiếm; scheduler giới hạn số job chạy song song theo từng lớp.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, sqlx::Type)]
@@ -79,6 +89,8 @@ pub struct NewJob {
     /// Khoá idempotent (01-architecture: `(photo_id, op, input_hash, model_version)` ghép
     /// thành chuỗi). `None` = luôn tạo job mới.
     pub idempotency_key: Option<String>,
+    /// Nhóm chứa job (`None` = job lẻ). [`Catalog::create_job_group`] tự đặt trường này.
+    pub group_id: Option<JobGroupId>,
 }
 
 impl NewJob {
@@ -91,6 +103,7 @@ impl NewJob {
             priority: 0,
             max_attempts: 3,
             idempotency_key: None,
+            group_id: None,
         }
     }
 
@@ -109,6 +122,12 @@ impl NewJob {
     /// Đặt khoá idempotent.
     pub fn with_idempotency_key(mut self, key: impl Into<String>) -> Self {
         self.idempotency_key = Some(key.into());
+        self
+    }
+
+    /// Gắn job vào một nhóm đã có.
+    pub fn with_group(mut self, group_id: JobGroupId) -> Self {
+        self.group_id = Some(group_id);
         self
     }
 }
@@ -149,6 +168,10 @@ pub struct Job {
     pub started_at: Option<i64>,
     /// Thời điểm kết thúc (Unix ms).
     pub finished_at: Option<i64>,
+    /// Nhóm chứa job (`None` = job lẻ).
+    pub group_id: Option<JobGroupId>,
+    /// Kết quả JSON handler ghi khi xong (`None` nếu chưa xong hoặc handler không ghi).
+    pub result: Option<serde_json::Value>,
 }
 
 /// Hàng SQL thô (payload còn là chuỗi JSON).
@@ -170,6 +193,8 @@ struct JobRow {
     updated_at: i64,
     started_at: Option<i64>,
     finished_at: Option<i64>,
+    group_id: Option<JobGroupId>,
+    result: Option<String>,
 }
 
 impl TryFrom<JobRow> for Job {
@@ -192,6 +217,8 @@ impl TryFrom<JobRow> for Job {
             updated_at: r.updated_at,
             started_at: r.started_at,
             finished_at: r.finished_at,
+            group_id: r.group_id,
+            result: r.result.as_deref().map(serde_json::from_str).transpose()?,
         })
     }
 }
@@ -200,7 +227,7 @@ impl TryFrom<JobRow> for Job {
 macro_rules! job_columns {
     () => {
         "id, kind, payload, resource_class, priority, status, attempts, max_attempts, run_after, \
-         progress, error, idempotency_key, created_at, updated_at, started_at, finished_at"
+         progress, error, idempotency_key, created_at, updated_at, started_at, finished_at, group_id, result"
     };
 }
 
@@ -226,6 +253,73 @@ pub enum EnqueueOutcome {
     Requeued,
     /// Job cùng khoá đang chờ, đang chạy hoặc đã xong: không làm gì.
     Existing,
+}
+
+/// Một nhóm job đã lưu.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JobGroup {
+    /// Định danh.
+    pub id: JobGroupId,
+    /// Loại nhóm (vd. `"export"`).
+    pub kind: String,
+    /// Dữ liệu riêng của loại nhóm (vd. thư mục đích, cấu hình xuất).
+    pub meta: serde_json::Value,
+    /// `true` khi nhóm đang tạm dừng (không nhận job con mới).
+    pub paused: bool,
+    /// Thời điểm tạo (Unix ms).
+    pub created_at: i64,
+    /// Lần đổi gần nhất (Unix ms).
+    pub updated_at: i64,
+}
+
+/// Hàng SQL thô của `job_group`.
+#[derive(sqlx::FromRow)]
+struct JobGroupRow {
+    id: JobGroupId,
+    kind: String,
+    meta: String,
+    paused: bool,
+    created_at: i64,
+    updated_at: i64,
+}
+
+impl TryFrom<JobGroupRow> for JobGroup {
+    type Error = CatalogError;
+    fn try_from(r: JobGroupRow) -> Result<Self> {
+        Ok(JobGroup {
+            id: r.id,
+            kind: r.kind,
+            meta: serde_json::from_str(&r.meta)?,
+            paused: r.paused,
+            created_at: r.created_at,
+            updated_at: r.updated_at,
+        })
+    }
+}
+
+/// Tiến độ một nhóm job.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JobGroupCounts {
+    /// Số job theo trạng thái.
+    pub counts: JobCounts,
+    /// Số job `done` theo `result.outcome` (chuỗi do handler đặt, vd. `"skipped"`); job xong
+    /// không có `outcome` không được đếm ở đây.
+    pub outcomes: BTreeMap<String, i64>,
+}
+
+impl JobGroupCounts {
+    /// Tổng số job trong nhóm.
+    pub fn total(&self) -> i64 {
+        let c = &self.counts;
+        c.queued + c.running + c.done + c.failed + c.cancelled
+    }
+
+    /// `true` khi không còn job chờ hoặc đang chạy.
+    pub fn finished(&self) -> bool {
+        self.counts.queued == 0 && self.counts.running == 0
+    }
 }
 
 /// Số job theo trạng thái (cho badge hàng đợi trên UI).
@@ -271,7 +365,7 @@ impl Catalog {
     }
 
     /// Nhận (claim) job tiếp theo của lớp `class` mà loại nằm trong `kinds`: chọn ưu tiên cao
-    /// nhất rồi id nhỏ nhất, bỏ qua job chưa tới `run_after`. Một câu lệnh `UPDATE … RETURNING`
+    /// nhất rồi id nhỏ nhất, bỏ qua job chưa tới `run_after` và job thuộc nhóm đang tạm dừng. Một câu lệnh `UPDATE … RETURNING`
     /// nên không bao giờ hai luồng nhận trùng. Tăng `attempts`, đặt `running`.
     ///
     /// Trả `None` nếu không có job sẵn sàng.
@@ -283,6 +377,8 @@ impl Catalog {
              WHERE id = (SELECT id FROM job
                          WHERE resource_class = ?2 AND status = 'queued' AND run_after <= ?1
                            AND kind IN (SELECT value FROM json_each(?3))
+                           AND (group_id IS NULL
+                                OR group_id NOT IN (SELECT id FROM job_group WHERE paused = 1))
                          ORDER BY priority DESC, id LIMIT 1)
              RETURNING ",
             job_columns!()
@@ -295,16 +391,19 @@ impl Catalog {
         row.map(Job::try_from).transpose()
     }
 
-    /// Đánh dấu job đang chạy là xong (tiến độ 1, xoá lỗi). Trả `false` nếu job không còn ở
-    /// trạng thái `running` (vd. đã bị huỷ).
-    pub async fn complete_job(&self, id: JobId) -> Result<bool> {
+    /// Đánh dấu job đang chạy là xong (tiến độ 1, xoá lỗi) và ghi `result` (JSON, tuỳ chọn).
+    /// Trả `false` nếu job không còn ở trạng thái `running` (vd. đã bị huỷ).
+    pub async fn complete_job(&self, id: JobId, result: Option<&serde_json::Value>) -> Result<bool> {
         let now = now_ms();
+        let result = result.map(serde_json::to_string).transpose()?;
         let r = sqlx::query(
-            "UPDATE job SET status = 'done', progress = 1, error = NULL, finished_at = ?1, updated_at = ?1
+            "UPDATE job SET status = 'done', progress = 1, error = NULL, result = ?3,
+                    finished_at = ?1, updated_at = ?1
              WHERE id = ?2 AND status = 'running'",
         )
         .bind(now)
         .bind(id)
+        .bind(result)
         .execute(&self.pool)
         .await?;
         Ok(r.rows_affected() == 1)
@@ -434,17 +533,182 @@ impl Catalog {
         Ok(c)
     }
 
-    /// Xoá job `done`/`cancelled` kết thúc trước `finished_before` (Unix ms). Job `failed` được
-    /// giữ để người dùng xem lỗi. Trả số job đã xoá.
+    /// Xoá job lẻ `done`/`cancelled` kết thúc trước `finished_before` (Unix ms). Job `failed` được
+    /// giữ để người dùng xem lỗi; job thuộc nhóm được giữ để đếm tiến độ nhóm (xoá cả nhóm bằng
+    /// [`Catalog::delete_job_group`]). Trả số job đã xoá.
     ///
     /// Lưu ý: xoá job `done` cũng xoá dấu vết idempotent của nó; nơi lưu kết quả (thumbnail,
     /// điểm AI…) mới là căn cứ "đã làm rồi" lâu dài.
     pub async fn prune_jobs(&self, finished_before: i64) -> Result<u64> {
-        let r = sqlx::query("DELETE FROM job WHERE status IN ('done', 'cancelled') AND finished_at < ?")
-            .bind(finished_before)
+        let r = sqlx::query(
+            "DELETE FROM job WHERE status IN ('done', 'cancelled') AND group_id IS NULL AND finished_at < ?",
+        )
+        .bind(finished_before)
+        .execute(&self.pool)
+        .await?;
+        Ok(r.rows_affected())
+    }
+}
+
+impl Catalog {
+    /// Tạo một nhóm job cùng các job con trong **một giao dịch**; `group_id` của từng job được
+    /// đặt thành nhóm mới. Quy tắc idempotent của từng job như [`Catalog::enqueue_job`].
+    ///
+    /// - `kind`: loại nhóm (vd. `"export"`).
+    /// - `meta`: dữ liệu riêng của nhóm, lưu nguyên dạng JSON.
+    pub async fn create_job_group(
+        &self,
+        kind: &str,
+        meta: &serde_json::Value,
+        jobs: &[NewJob],
+    ) -> Result<(JobGroupId, Vec<Enqueued>)> {
+        let now = now_ms();
+        let mut tx = self.pool.begin().await?;
+        let id: JobGroupId = sqlx::query_scalar(
+            "INSERT INTO job_group (kind, meta, created_at, updated_at) VALUES (?, ?, ?3, ?3) RETURNING id",
+        )
+        .bind(kind)
+        .bind(serde_json::to_string(meta)?)
+        .bind(now)
+        .fetch_one(&mut *tx)
+        .await?;
+        let mut out = Vec::with_capacity(jobs.len());
+        for job in jobs {
+            let job = job.clone().with_group(id);
+            out.push(enqueue_in(&mut tx, &job, now).await?);
+        }
+        tx.commit().await?;
+        Ok((id, out))
+    }
+
+    /// Một nhóm job theo id.
+    pub async fn job_group(&self, id: JobGroupId) -> Result<Option<JobGroup>> {
+        let row: Option<JobGroupRow> =
+            sqlx::query_as("SELECT id, kind, meta, paused, created_at, updated_at FROM job_group WHERE id = ?")
+                .bind(id)
+                .fetch_optional(&self.pool)
+                .await?;
+        row.map(JobGroup::try_from).transpose()
+    }
+
+    /// Các nhóm loại `kind`, mới nhất trước, tối đa `limit` (kẹp 1..=500).
+    pub async fn list_job_groups(&self, kind: &str, limit: i64) -> Result<Vec<JobGroup>> {
+        let rows: Vec<JobGroupRow> = sqlx::query_as(
+            "SELECT id, kind, meta, paused, created_at, updated_at FROM job_group
+             WHERE kind = ? ORDER BY id DESC LIMIT ?",
+        )
+        .bind(kind)
+        .bind(limit.clamp(1, 500))
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter().map(JobGroup::try_from).collect()
+    }
+
+    /// Tạm dừng (`true`) hoặc chạy tiếp (`false`) một nhóm. Job con đang chạy chạy nốt; job con
+    /// đang chờ không được nhận cho tới khi chạy tiếp. Trả `false` nếu nhóm không tồn tại.
+    pub async fn set_job_group_paused(&self, id: JobGroupId, paused: bool) -> Result<bool> {
+        let r = sqlx::query("UPDATE job_group SET paused = ?, updated_at = ? WHERE id = ?")
+            .bind(paused)
+            .bind(now_ms())
+            .bind(id)
             .execute(&self.pool)
             .await?;
+        Ok(r.rows_affected() == 1)
+    }
+
+    /// Huỷ mọi job con **đang chờ** của nhóm; trả id các job đã huỷ. Job đang chạy do `pa-jobs`
+    /// báo huỷ riêng (xem [`Catalog::group_job_ids`]).
+    pub async fn cancel_queued_in_group(&self, id: JobGroupId) -> Result<Vec<JobId>> {
+        let now = now_ms();
+        Ok(sqlx::query_scalar(
+            "UPDATE job SET status = 'cancelled', finished_at = ?1, updated_at = ?1
+             WHERE group_id = ?2 AND status = 'queued'
+             RETURNING id",
+        )
+        .bind(now)
+        .bind(id)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    /// Id các job con của nhóm có trạng thái `status`.
+    pub async fn group_job_ids(&self, id: JobGroupId, status: JobStatus) -> Result<Vec<JobId>> {
+        Ok(
+            sqlx::query_scalar("SELECT id FROM job WHERE group_id = ? AND status = ? ORDER BY id")
+                .bind(id)
+                .bind(status)
+                .fetch_all(&self.pool)
+                .await?,
+        )
+    }
+
+    /// Đưa mọi job con `failed` của nhóm về `queued` (lượt thử về 0, xoá lỗi). Trả số job.
+    pub async fn requeue_failed_in_group(&self, id: JobGroupId) -> Result<u64> {
+        let r = sqlx::query(
+            "UPDATE job SET status = 'queued', attempts = 0, run_after = 0, progress = 0, error = NULL,
+                    result = NULL, started_at = NULL, finished_at = NULL, updated_at = ?
+             WHERE group_id = ? AND status = 'failed'",
+        )
+        .bind(now_ms())
+        .bind(id)
+        .execute(&self.pool)
+        .await?;
         Ok(r.rows_affected())
+    }
+
+    /// Đếm job con của nhóm theo trạng thái và theo `result.outcome`.
+    pub async fn job_group_counts(&self, id: JobGroupId) -> Result<JobGroupCounts> {
+        let rows: Vec<(JobStatus, Option<String>, i64)> = sqlx::query_as(
+            "SELECT status, CASE WHEN status = 'done' THEN json_extract(result, '$.outcome') END AS outcome,
+                    COUNT(*)
+             FROM job WHERE group_id = ? GROUP BY status, outcome",
+        )
+        .bind(id)
+        .fetch_all(&self.pool)
+        .await?;
+        let mut out = JobGroupCounts::default();
+        for (status, outcome, n) in rows {
+            let c = &mut out.counts;
+            match status {
+                JobStatus::Queued => c.queued += n,
+                JobStatus::Running => c.running += n,
+                JobStatus::Done => c.done += n,
+                JobStatus::Failed => c.failed += n,
+                JobStatus::Cancelled => c.cancelled += n,
+            }
+            if let Some(o) = outcome {
+                *out.outcomes.entry(o).or_default() += n;
+            }
+        }
+        Ok(out)
+    }
+
+    /// Job con của nhóm có trạng thái thuộc `statuses` (rỗng = mọi trạng thái), theo thứ tự
+    /// thêm vào, tối đa `limit` (kẹp 1..=5000).
+    pub async fn list_group_jobs(&self, id: JobGroupId, statuses: &[JobStatus], limit: i64) -> Result<Vec<Job>> {
+        let rows: Vec<JobRow> = sqlx::query_as(concat!(
+            "SELECT ",
+            job_columns!(),
+            " FROM job
+              WHERE group_id = ?1 AND (?2 = '[]' OR status IN (SELECT value FROM json_each(?2)))
+              ORDER BY id LIMIT ?3"
+        ))
+        .bind(id)
+        .bind(serde_json::to_string(statuses)?)
+        .bind(limit.clamp(1, 5000))
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter().map(Job::try_from).collect()
+    }
+
+    /// Xoá một nhóm cùng mọi job con (`ON DELETE CASCADE`). Không kiểm tra job đang chạy: gọi
+    /// khi nhóm đã kết thúc. Trả `false` nếu nhóm không tồn tại.
+    pub async fn delete_job_group(&self, id: JobGroupId) -> Result<bool> {
+        let r = sqlx::query("DELETE FROM job_group WHERE id = ?")
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(r.rows_affected() == 1)
     }
 }
 
@@ -453,8 +717,8 @@ async fn enqueue_in(conn: &mut SqliteConnection, job: &NewJob, now: i64) -> Resu
     let payload = serde_json::to_string(&job.payload)?;
     let created: Option<JobId> = sqlx::query_scalar(
         "INSERT INTO job (kind, payload, resource_class, priority, max_attempts, idempotency_key,
-                          created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?7, ?7)
+                          created_at, updated_at, group_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?7, ?7, ?8)
          ON CONFLICT (idempotency_key) DO NOTHING
          RETURNING id",
     )
@@ -465,6 +729,7 @@ async fn enqueue_in(conn: &mut SqliteConnection, job: &NewJob, now: i64) -> Resu
     .bind(job.max_attempts.max(1))
     .bind(&job.idempotency_key)
     .bind(now)
+    .bind(job.group_id)
     .fetch_optional(&mut *conn)
     .await?;
     let result = if let Some(id) = created {
@@ -478,7 +743,8 @@ async fn enqueue_in(conn: &mut SqliteConnection, job: &NewJob, now: i64) -> Resu
         let requeued: Option<JobId> = sqlx::query_scalar(
             "UPDATE job SET kind = ?, payload = ?, resource_class = ?, priority = ?, max_attempts = ?,
                     status = 'queued', attempts = 0, run_after = 0, progress = 0, error = NULL,
-                    started_at = NULL, finished_at = NULL, updated_at = ?
+                    result = NULL, started_at = NULL, finished_at = NULL, updated_at = ?,
+                    group_id = COALESCE(?, group_id)
              WHERE idempotency_key = ? AND status IN ('failed', 'cancelled')
              RETURNING id",
         )
@@ -488,6 +754,7 @@ async fn enqueue_in(conn: &mut SqliteConnection, job: &NewJob, now: i64) -> Resu
         .bind(job.priority)
         .bind(job.max_attempts.max(1))
         .bind(now)
+        .bind(job.group_id)
         .bind(&job.idempotency_key)
         .fetch_optional(&mut *conn)
         .await?;

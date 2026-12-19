@@ -59,7 +59,9 @@ pub fn run() {
             commands::export_pause,
             commands::export_resume,
             commands::export_cancel,
-            commands::export_report,
+            commands::export_retry_failed,
+            commands::export_batches,
+            commands::export_clear_finished,
         ])
         .build(tauri::generate_context!())
         .expect("không khởi tạo được ứng dụng Tauri");

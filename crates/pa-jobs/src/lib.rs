@@ -52,4 +52,7 @@ pub use handler::{FnHandler, JobContext, JobHandler, handler_fn};
 pub use runner::{JobRunner, JobRunnerBuilder, RunnerConfig};
 
 /// Kiểu job từ `pa-catalog`, re-export để nơi dùng chỉ cần phụ thuộc `pa-jobs`.
-pub use pa_catalog::{EnqueueOutcome, Enqueued, Job, JobCounts, JobId, JobStatus, NewJob, ResourceClass};
+pub use pa_catalog::{
+    EnqueueOutcome, Enqueued, Job, JobCounts, JobGroup, JobGroupCounts, JobGroupId, JobId, JobStatus, NewJob,
+    ResourceClass,
+};

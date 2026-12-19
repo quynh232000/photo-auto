@@ -14,7 +14,6 @@ import {
   startExportBatch,
 } from "../api/export.api";
 import { exportKeys } from "../api/export.keys";
-import { useExportReport } from "../api/use-export-report";
 import {
   BUILTIN_EXPORT_PRESETS,
   type ExportDialogContext,
@@ -92,7 +91,6 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
     queryFn: () => fetchPhotoIds("all"),
     enabled: hasProject,
   });
-  const { running } = useExportReport(hasProject);
 
   if (projectQuery.isPending) {
     return <div className="p-8 text-center text-[12px] text-neutral-500">Đang kiểm tra dự án…</div>;
@@ -136,9 +134,7 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
         ? "Chưa chọn thư mục lưu ảnh."
         : nameInvalid
           ? 'Mẫu tên chứa ký tự không hợp lệ (< > : " / \\ | ? *).'
-          : running
-            ? "Đang có một lượt xuất khác chạy. Đợi xong hoặc huỷ lượt đó."
-            : null;
+          : null;
 
   const handleStart = async () => {
     if (blocker) return;
@@ -146,7 +142,7 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
     setSubmitting(true);
     try {
       await startExportBatch(targetIds, destDir, toExportProfile(settings));
-      await qc.invalidateQueries({ queryKey: exportKeys.report() });
+      await qc.invalidateQueries({ queryKey: exportKeys.batches() });
       onStarted?.();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));

@@ -20,10 +20,18 @@ enqueue ──► bảng job (queued) ──claim──► task điều phối �
 - **Huỷ / tạm dừng:**
   - `cancel(id)`: job đang chờ thì huỷ ngay; job đang chạy dừng ở lần `check_cancelled()` kế tiếp.
   - `pause()`/`resume()`: tạm dừng cả hàng đợi; job đang chạy vẫn chạy nốt.
+- **Giới hạn theo loại:** `RunnerConfig::with_kind_limit(kind, n)`: tối đa `n` job loại đó chạy cùng lúc, kể cả khi lớp còn slot (vd. xuất ảnh: 3, vì mỗi job đã tự song song hoá và tốn RAM). Slot còn lại vẫn dùng cho loại khác.
+- **Nhóm job** (một việc người dùng thấy như một, vd. một lô xuất gồm mỗi ảnh một job):
+  - `enqueue_group(kind, meta, jobs)` tạo nhóm và job con trong một giao dịch.
+  - `pause_group`/`resume_group`: lưu trong DB, nên vẫn tạm dừng sau khi mở lại app; job con đang chạy chạy nốt.
+  - `cancel_group`: huỷ job con đang chờ, báo huỷ job con đang chạy.
+  - `retry_failed_in_group`: xếp lại job con lỗi.
+  - Tiến độ nhóm đọc từ catalog (`job_group_counts`).
+- **Kết quả job:** handler gọi `ctx.set_result(json)`; lưu vào `job.result` khi xong. Trường `"outcome"` được đếm riêng theo nhóm (vd. `"skipped"`).
 - **Tắt / crash:**
   - `shutdown(timeout)` trả job dở về hàng đợi, không tính lượt.
   - Crash thì lần `start()` sau xếp lại job còn `running` (tính một lượt).
-- **Event** (`subscribe()`): `enqueued`, `started`, `progress` (tối đa mỗi 100 ms một lần cho mỗi job), `ended`, `queuePaused`. Chuyển thẳng thành Tauri event cho UI.
+- **Event** (`subscribe()`): `enqueued`, `started`, `progress` (tối đa mỗi 100 ms một lần cho mỗi job), `ended`, `queuePaused`, `groupChanged`. Chuyển thẳng thành Tauri event cho UI.
 
 ## Viết handler
 
@@ -53,7 +61,7 @@ Handler phải **idempotent**: ghi `*.tmp` rồi rename, upsert thay vì insert.
 | `src/handler.rs` | `JobHandler`, `JobContext` (payload, huỷ, tiến độ, `block_on`), `handler_fn` |
 | `src/event.rs` | `JobEvent` (serialize cho UI) |
 | `src/error.rs` | `JobsError` (lỗi runner), `JobError` (lỗi handler trả về) |
-| `tests/runner.rs` | test: slot, ưu tiên, tạm dừng, thử lại, lỗi vĩnh viễn, panic, huỷ, tắt rồi chạy tiếp, phục hồi sau crash |
+| `tests/runner.rs` | test: slot, giới hạn theo loại, ưu tiên, tạm dừng, nhóm (tạm dừng/huỷ/thử lại/kết quả), thử lại, lỗi vĩnh viễn, panic, huỷ, tắt rồi chạy tiếp, phục hồi sau crash |
 
 ```powershell
 cargo test -p pa-jobs
@@ -66,4 +74,3 @@ cargo test -p pa-jobs
 
 **Mở rộng sau:**
 - Tách trait lưu trữ khi cần hàng đợi thứ hai (vd. job toàn cục trong `global.db`).
-- Thêm giới hạn theo loại job, ví dụ chỉ một job xuất mỗi lúc.

@@ -21,6 +21,7 @@ Catalog SQLite của **một dự án** ([ADR-04](../../docs/design/01-architect
 | Cờ/sao/nhãn | `set_flag(ids, flag, source)` (AI không đè cờ người dùng), `set_rating(ids, 0..5)`, `set_color_label(ids, label)` |
 | Recipe | `recipe(id)`, `save_recipe(id, schema_version, engine_version, json, label)` (+1 mục lịch sử), `history(id)`, `history_recipe(id, seq)` |
 | Job (lưu trữ cho `pa-jobs`) | `enqueue_job(s)` (idempotent theo khoá), `claim_job(class, kinds)` (nguyên tử), `complete_job`, `fail_job(id, err, retry_at)`, `release_job`, `cancel_job`, `requeue_interrupted_jobs`, `job`, `list_jobs`, `job_counts`, `count_queued_jobs`, `prune_jobs` |
+| Nhóm job | `create_job_group(kind, meta, jobs)` (một giao dịch), `job_group`, `list_job_groups(kind)`, `set_job_group_paused` (job con không được nhận khi tạm dừng, bền qua lần mở app), `cancel_queued_in_group`, `group_job_ids`, `requeue_failed_in_group`, `job_group_counts` (theo trạng thái và `result.outcome`), `list_group_jobs`, `delete_job_group` |
 
 Mọi hàm là `async` (sqlx + tokio). `Catalog` rẻ để clone (chia sẻ pool 4 kết nối).
 
@@ -30,11 +31,12 @@ Mọi hàm là `async` (sqlx + tokio). `Catalog` rẻ để clone (chia sẻ poo
 |---|---|
 | `migrations/0001_init.sql` | schema v1: `project`, `source`, `photo`, `edit_recipe`, `edit_history` (nhúng vào binary) |
 | `migrations/0002_jobs.sql` | bảng `job` (hàng đợi job nền) |
+| `migrations/0003_job_groups.sql` | bảng `job_group`; cột `job.group_id`, `job.result` (kết quả JSON khi xong) |
 | `src/lib.rs` | public API, tài liệu tổng quan |
 | `src/catalog.rs` | `Catalog`, `CatalogPaths`, mở/tạo, dự án, thư mục nguồn |
 | `src/photos.rs` | nhập, liệt kê/lọc/đếm, cờ/sao/nhãn |
 | `src/recipes.rs` | recipe, lịch sử chỉnh |
-| `src/jobs.rs` | bảng `job`: thêm/nhận/kết thúc/huỷ job, phục hồi sau crash; kiểu `Job`, `NewJob`, `JobStatus`, `ResourceClass` |
+| `src/jobs.rs` | bảng `job` và `job_group`: thêm/nhận/kết thúc/huỷ job, nhóm job, phục hồi sau crash; kiểu `Job`, `NewJob`, `JobStatus`, `ResourceClass`, `JobGroup`, `JobGroupCounts` |
 | `src/model.rs` | kiểu domain (`Photo`, `NewPhoto`, `Flag`, `PhotoFilter`, `StoredRecipe`…), `Serialize` camelCase cho UI |
 | `src/error.rs` | `CatalogError` |
 | `tests/catalog.rs` | test trên SQLite thật trong thư mục tạm có dấu tiếng Việt |

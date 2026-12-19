@@ -36,7 +36,10 @@ mod recipes;
 
 pub use catalog::{Catalog, CatalogPaths, DB_FILE};
 pub use error::{CatalogError, Result};
-pub use jobs::{EnqueueOutcome, Enqueued, Job, JobCounts, JobId, JobStatus, NewJob, ResourceClass};
+pub use jobs::{
+    EnqueueOutcome, Enqueued, Job, JobCounts, JobGroup, JobGroupCounts, JobGroupId, JobId, JobStatus, NewJob,
+    ResourceClass,
+};
 pub use model::{
     ColorLabel, DecodeSupport, Flag, FlagSource, HistoryEntry, NewPhoto, Page, Photo, PhotoFilter, PhotoId, Project,
     Source, SourceId, StoredRecipe,

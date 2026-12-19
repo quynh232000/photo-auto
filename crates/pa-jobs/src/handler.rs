@@ -75,6 +75,7 @@ pub struct JobContext {
     last_progress: Mutex<Option<Instant>>,
     progress_interval: Duration,
     runtime: tokio::runtime::Handle,
+    result: Mutex<Option<serde_json::Value>>,
 }
 
 impl JobContext {
@@ -92,6 +93,7 @@ impl JobContext {
             last_progress: Mutex::new(None),
             progress_interval,
             runtime,
+            result: Mutex::new(None),
         }
     }
 
@@ -151,6 +153,18 @@ impl JobContext {
             id: self.job.id,
             progress: fraction,
         });
+    }
+
+    /// Ghi kết quả JSON của job, lưu vào cột `result` khi handler trả `Ok` (gọi lại thì ghi đè).
+    /// Quy ước: trường `"outcome"` (chuỗi) được [`pa_catalog::Catalog::job_group_counts`] đếm
+    /// riêng, vd. `{"outcome": "skipped"}`.
+    pub fn set_result(&self, value: serde_json::Value) {
+        *self.result.lock().unwrap_or_else(|e| e.into_inner()) = Some(value);
+    }
+
+    /// Lấy kết quả đã ghi (runner gọi sau khi handler xong).
+    pub(crate) fn take_result(&self) -> Option<serde_json::Value> {
+        self.result.lock().unwrap_or_else(|e| e.into_inner()).take()
     }
 
     /// Chạy một future async tới khi xong, từ trong handler (thread blocking).

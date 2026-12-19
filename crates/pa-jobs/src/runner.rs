@@ -7,14 +7,20 @@
 //!   backoff luỹ thừa nếu lỗi tạm thời), huỷ, hoặc trả lại hàng đợi khi app tắt.
 //! - Khởi động: job còn `running` từ lần chạy trước (app crash) được xếp lại.
 //!
+//! - Giới hạn theo loại ([`RunnerConfig::kind_limits`]): vd. chỉ 3 job xuất chạy cùng lúc dù
+//!   lớp CPU còn slot, vì mỗi job đã tự song song hoá và tốn nhiều RAM.
+//! - Nhóm job ([`JobRunner::enqueue_group`]): tạm dừng / chạy tiếp / huỷ / thử lại cả nhóm.
+//!
 //! Trạng thái trong bộ nhớ chỉ là các job đang chạy; mọi thứ khác nằm trong SQLite, nên tắt app
 //! bất kỳ lúc nào cũng không mất job.
 
 use crate::error::{JobError, JobsError, Result};
 use crate::event::JobEvent;
 use crate::handler::{JobContext, JobHandler, cancel};
-use pa_catalog::{Catalog, CatalogError, EnqueueOutcome, Enqueued, Job, JobId, JobStatus, NewJob, ResourceClass};
-use std::collections::HashMap;
+use pa_catalog::{
+    Catalog, CatalogError, EnqueueOutcome, Enqueued, Job, JobGroupId, JobId, JobStatus, NewJob, ResourceClass,
+};
+use std::collections::{BTreeMap, HashMap};
 use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Weak};
@@ -40,6 +46,9 @@ pub struct RunnerConfig {
     pub retry_backoff: Duration,
     /// Sức chứa kênh event; receiver chậm hơn sẽ mất event cũ (`RecvError::Lagged`). Mặc định 1024.
     pub event_capacity: usize,
+    /// Số job tối đa chạy cùng lúc theo `kind` (ngoài giới hạn slot của lớp). Loại không có ở
+    /// đây chỉ bị giới hạn bởi slot. Mặc định rỗng.
+    pub kind_limits: BTreeMap<&'static str, usize>,
 }
 
 impl Default for RunnerConfig {
@@ -53,6 +62,7 @@ impl Default for RunnerConfig {
             poll_interval: Duration::from_millis(500),
             retry_backoff: Duration::from_secs(2),
             event_capacity: 1024,
+            kind_limits: BTreeMap::new(),
         }
     }
 }
@@ -65,6 +75,12 @@ impl RunnerConfig {
             ResourceClass::Cpu => self.cpu_slots,
             ResourceClass::Gpu => self.gpu_slots,
         }
+    }
+
+    /// Đặt số job loại `kind` chạy cùng lúc tối đa (`limit` < 1 được nâng lên 1).
+    pub fn with_kind_limit(mut self, kind: &'static str, limit: usize) -> Self {
+        self.kind_limits.insert(kind, limit.max(1));
+        self
     }
 
     /// Thời gian chờ trước lần chạy kế tiếp, sau khi lần chạy thứ `attempt` (từ 1) lỗi.
@@ -168,6 +184,8 @@ struct State {
     running: HashMap<JobId, Arc<AtomicU8>>,
     /// Số job đang chạy theo lớp ([`ResourceClass::index`]).
     busy: [usize; 3],
+    /// Số job đang chạy theo `kind` (chỉ dùng cho loại có trong `kind_limits`).
+    by_kind: HashMap<String, usize>,
 }
 
 /// Unix ms hiện tại.
@@ -233,6 +251,84 @@ impl JobRunner {
             self.inner.wake.notify_one();
         }
         Ok(results)
+    }
+
+    /// Tạo một nhóm job cùng các job con trong một giao dịch (xem [`Catalog::create_job_group`]).
+    ///
+    /// # Errors
+    /// Như [`JobRunner::enqueue_many`].
+    pub async fn enqueue_group(
+        &self,
+        kind: &str,
+        meta: &serde_json::Value,
+        jobs: &[NewJob],
+    ) -> Result<(JobGroupId, Vec<Enqueued>)> {
+        if let Some(bad) = jobs.iter().find(|j| !self.inner.handlers.contains_key(j.kind.as_str())) {
+            return Err(JobsError::UnknownKind(bad.kind.clone()));
+        }
+        let (group, results) = self.inner.catalog.create_job_group(kind, meta, jobs).await?;
+        self.inner.emit(JobEvent::GroupChanged { group });
+        self.inner.wake.notify_one();
+        Ok((group, results))
+    }
+
+    /// Tạm dừng một nhóm: job con đang chạy chạy nốt, job con đang chờ không được nhận. Lưu
+    /// trong DB nên vẫn tạm dừng sau khi mở lại app. Trả `false` nếu nhóm không tồn tại.
+    ///
+    /// # Errors
+    /// Lỗi catalog.
+    pub async fn pause_group(&self, group: JobGroupId) -> Result<bool> {
+        let ok = self.inner.catalog.set_job_group_paused(group, true).await?;
+        if ok {
+            self.inner.emit(JobEvent::GroupChanged { group });
+        }
+        Ok(ok)
+    }
+
+    /// Chạy tiếp một nhóm sau [`JobRunner::pause_group`]. Trả `false` nếu nhóm không tồn tại.
+    ///
+    /// # Errors
+    /// Lỗi catalog.
+    pub async fn resume_group(&self, group: JobGroupId) -> Result<bool> {
+        let ok = self.inner.catalog.set_job_group_paused(group, false).await?;
+        if ok {
+            self.inner.emit(JobEvent::GroupChanged { group });
+            self.inner.wake.notify_one();
+        }
+        Ok(ok)
+    }
+
+    /// Huỷ cả nhóm: job con đang chờ bị huỷ ngay, job con đang chạy được báo huỷ và thành
+    /// `cancelled` khi handler dừng. Trả số job con bị huỷ hoặc được báo huỷ.
+    ///
+    /// # Errors
+    /// Lỗi catalog.
+    pub async fn cancel_group(&self, group: JobGroupId) -> Result<usize> {
+        let state = self.inner.state.lock().await;
+        // Giữ khoá: task điều phối không thể nhận job con nào giữa hai bước dưới.
+        let queued = self.inner.catalog.cancel_queued_in_group(group).await?;
+        let running = self.inner.catalog.group_job_ids(group, JobStatus::Running).await?;
+        for id in &running {
+            if let Some(flag) = state.running.get(id) {
+                let _ = flag.compare_exchange(cancel::NONE, cancel::USER, Ordering::SeqCst, Ordering::SeqCst);
+            }
+        }
+        drop(state);
+        self.inner.emit(JobEvent::GroupChanged { group });
+        Ok(queued.len() + running.len())
+    }
+
+    /// Đưa mọi job con lỗi của nhóm về hàng đợi (lượt thử về 0). Trả số job.
+    ///
+    /// # Errors
+    /// Lỗi catalog.
+    pub async fn retry_failed_in_group(&self, group: JobGroupId) -> Result<u64> {
+        let n = self.inner.catalog.requeue_failed_in_group(group).await?;
+        if n > 0 {
+            self.inner.emit(JobEvent::GroupChanged { group });
+            self.inner.wake.notify_one();
+        }
+        Ok(n)
     }
 
     /// Huỷ job. Job đang chờ bị huỷ ngay; job đang chạy được báo huỷ và thành `cancelled` khi
@@ -362,12 +458,28 @@ impl Inner {
                 if self.paused.load(Ordering::SeqCst) || self.stopping.load(Ordering::SeqCst) {
                     return Ok(());
                 }
-                let Some(job) = self.catalog.claim_job(class, &self.kinds).await? else {
+                // Loại đã chạm giới hạn riêng thì không nhận thêm ở vòng này.
+                let kinds: Vec<&str> = self
+                    .kinds
+                    .iter()
+                    .copied()
+                    .filter(|k| {
+                        self.config
+                            .kind_limits
+                            .get(k)
+                            .is_none_or(|&limit| state.by_kind.get(*k).copied().unwrap_or(0) < limit)
+                    })
+                    .collect();
+                if kinds.is_empty() {
+                    break;
+                }
+                let Some(job) = self.catalog.claim_job(class, &kinds).await? else {
                     break;
                 };
                 let flag = Arc::new(AtomicU8::new(cancel::NONE));
                 state.running.insert(job.id, flag.clone());
                 state.busy[class.index()] += 1;
+                *state.by_kind.entry(job.kind.clone()).or_default() += 1;
                 tokio::spawn(run_job(self.clone(), job, flag));
             }
         }
@@ -380,11 +492,12 @@ impl Inner {
         job: &Job,
         flag: &AtomicU8,
         result: std::result::Result<(), JobError>,
+        output: Option<serde_json::Value>,
     ) -> std::result::Result<(JobStatus, Option<String>), CatalogError> {
         let reason = flag.load(Ordering::SeqCst);
         match result {
             Ok(()) => {
-                self.catalog.complete_job(job.id).await?;
+                self.catalog.complete_job(job.id, output.as_ref()).await?;
                 Ok((JobStatus::Done, None))
             }
             Err(_) if reason == cancel::SHUTDOWN => {
@@ -433,19 +546,25 @@ async fn run_job(inner: Arc<Inner>, job: Job, flag: Arc<AtomicU8>) {
         inner.config.progress_interval,
         tokio::runtime::Handle::current(),
     );
-    let result = match handler {
+    let (result, output) = match handler {
         // Không xảy ra: chỉ nhận job có kind đã đăng ký.
-        None => Err(JobError::fatal("no handler")),
+        None => (Err(JobError::fatal("no handler")), None),
         Some(h) => {
-            match tokio::task::spawn_blocking(move || std::panic::catch_unwind(AssertUnwindSafe(|| h.run(&ctx)))).await
-            {
-                Ok(Ok(r)) => r,
-                Ok(Err(panic)) => Err(JobError::fatal(format!("handler panicked: {}", panic_message(&*panic)))),
-                Err(e) => Err(JobError::fatal(format!("handler task failed: {e}"))),
+            let task = tokio::task::spawn_blocking(move || {
+                let r = std::panic::catch_unwind(AssertUnwindSafe(|| h.run(&ctx)));
+                (r, ctx.take_result())
+            });
+            match task.await {
+                Ok((Ok(r), output)) => (r, output),
+                Ok((Err(panic), _)) => (
+                    Err(JobError::fatal(format!("handler panicked: {}", panic_message(&*panic)))),
+                    None,
+                ),
+                Err(e) => (Err(JobError::fatal(format!("handler task failed: {e}"))), None),
             }
         }
     };
-    let (status, error) = match inner.finalize(&job, &flag, result).await {
+    let (status, error) = match inner.finalize(&job, &flag, result, output).await {
         Ok(v) => v,
         Err(e) => {
             // Bản ghi vẫn `running` → lần mở sau sẽ được xếp lại.
@@ -462,6 +581,9 @@ async fn run_job(inner: Arc<Inner>, job: Job, flag: Arc<AtomicU8>) {
         let mut state = inner.state.lock().await;
         state.running.remove(&job.id);
         state.busy[job.resource_class.index()] -= 1;
+        if let Some(n) = state.by_kind.get_mut(&job.kind) {
+            *n = n.saturating_sub(1);
+        }
         if state.running.is_empty() {
             inner.idle.notify_waiters();
         }

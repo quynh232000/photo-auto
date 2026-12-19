@@ -104,7 +104,8 @@ Jobs: dùng chung cho mọi context      Licensing: cấp Entitlement cho UI/Job
 | **RetouchOp** | kind, params, target (person_index / mask_ref), model_ref, enabled | Retouch | thứ tự áp cố định theo kind (xem 05) |
 | **ExportProfile** | id, format, quality, bit_depth, color_space, resize, sharpen_output, naming_template, dest_dir, conflict_policy, metadata_policy | Render & Export | |
 | **ExportBatch** | id, profile_snapshot, photo_ids, status, started_at, finished_at, errors[] | Render & Export | lưu bản chụp profile lúc chạy |
-| **Job** | id, kind, payload, resource_class, priority, status, attempts, progress, error, idempotency_key | Jobs | `queued → running → done \| failed \| cancelled` |
+| **Job** | id, kind, payload, resource_class, priority, status, attempts, progress, error, idempotency_key, group_id?, result? | Jobs | `queued → running → done \| failed \| cancelled` |
+| **JobGroup** | id, kind, meta, paused | Jobs | gom nhiều Job thành một việc người dùng thấy (vd. một lô xuất); tạm dừng/huỷ/thử lại cả nhóm |
 | **License** (cloud) | id, key, plan, entitlements[], max_devices, status, expires_at | Licensing | |
 | **Device / Activation** (cloud) | id, license_id, device_hash, os, app_version, activated_at, last_seen_at | Licensing | |
 | **ModelPack** | name, version, files[{path, sha256, size}], min_app_version, license_notice | Licensing & Distribution | |

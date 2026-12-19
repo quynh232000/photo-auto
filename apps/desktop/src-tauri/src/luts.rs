@@ -2,7 +2,7 @@
 //!
 //! `EditRecipe.lut_ref.hash` mang dạng `sha256:<64 hex>` (05-pipeline-spec §3). Khi người dùng chọn
 //! một file `.cube`, file được kiểm tra bằng `pa-color`, băm SHA-256 và chép vào kho (ghi nguyên tử
-//! `.tmp` → rename, bỏ qua nếu đã có). Preview (Develop) và xuất (`export_batch`) đều tra LUT theo
+//! `.tmp` → rename, bỏ qua nếu đã có). Preview (Develop) và xuất (`export.photo`) đều tra LUT theo
 //! hash nên kết quả không phụ thuộc file gốc còn tồn tại hay bị sửa sau này.
 
 use pa_color::Lut3D;
@@ -81,24 +81,34 @@ pub fn load_lut(project_root: &Path, hash: &str) -> Result<Lut3D, String> {
     Lut3D::from_cube_file(&path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// Cache LUT đã đọc trong một lượt xuất: mỗi hash chỉ đọc và phân tích một lần cho cả lô ảnh.
+/// Cache LUT đã đọc, dùng chung cho các job xuất: mỗi hash chỉ đọc và phân tích một lần.
 ///
-/// Lỗi cũng được cache để một LUT thiếu không bị đọc lại cho từng ảnh.
+/// Kho đánh địa chỉ theo nội dung nên một hash luôn ứng với cùng một LUT, cache không bao giờ
+/// cũ. Chỉ cache LUT đọc được: lỗi (LUT chưa có) không cache, để người dùng chọn lại file `.cube`
+/// là lượt xuất sau dùng được ngay. Giữ tối đa [`LutCache::CAPACITY`] LUT (LUT 65³ ≈ 3,3 MB).
 #[derive(Debug, Default)]
 pub struct LutCache {
-    entries: HashMap<String, Result<Arc<Lut3D>, String>>,
+    entries: HashMap<String, Arc<Lut3D>>,
 }
 
 impl LutCache {
-    /// Lấy LUT theo hash, đọc từ kho của `project_root` ở lần đầu.
+    /// Số LUT giữ tối đa; vượt thì xoá hết rồi đọc lại khi cần (lô xuất thường dùng 1–2 LUT).
+    pub const CAPACITY: usize = 16;
+
+    /// Lấy LUT theo hash, đọc từ kho của `project_root` nếu chưa có trong cache.
     ///
     /// # Errors
     /// Như [`load_lut`].
     pub fn get(&mut self, project_root: &Path, hash: &str) -> Result<Arc<Lut3D>, String> {
-        self.entries
-            .entry(hash.to_string())
-            .or_insert_with(|| load_lut(project_root, hash).map(Arc::new))
-            .clone()
+        if let Some(lut) = self.entries.get(hash) {
+            return Ok(Arc::clone(lut));
+        }
+        let lut = Arc::new(load_lut(project_root, hash)?);
+        if self.entries.len() >= Self::CAPACITY {
+            self.entries.clear();
+        }
+        self.entries.insert(hash.to_string(), Arc::clone(&lut));
+        Ok(lut)
     }
 }
 

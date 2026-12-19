@@ -10,8 +10,8 @@ use crate::luts;
 use crate::presets::{self, PresetItem};
 use crate::state::{AppState, OpenProjectInfo};
 use pa_catalog::{
-    ColorLabel, Flag, FlagSource, HistoryEntry, JobCounts, JobId, Page, Photo, PhotoFilter, PhotoId, Source, SourceId,
-    StoredRecipe,
+    ColorLabel, Flag, FlagSource, HistoryEntry, JobCounts, JobGroupId, Page, Photo, PhotoFilter, PhotoId, Source,
+    SourceId, StoredRecipe,
 };
 use pa_color::{ENGINE_VERSION, EditRecipe, Lut3D, SCHEMA_VERSION};
 use pa_render::ExportProfile;
@@ -475,7 +475,7 @@ pub async fn presets_import_xmp(
     Ok(imported.len())
 }
 
-/// Xếp một lô xuất ảnh hàng loạt (`pa-render` trên `pa-jobs`). Trả về `job_id`.
+/// Xếp một lô xuất ảnh hàng loạt (mỗi ảnh một job `pa-render` trên `pa-jobs`). Trả id lô.
 #[tauri::command]
 pub async fn export_start_batch(
     state: State<'_, AppState>,
@@ -489,39 +489,65 @@ pub async fn export_start_batch(
     if dest_dir.trim().is_empty() {
         return Err("Chưa chọn thư mục xuất".to_string());
     }
+    let (catalog, runner) = state.catalog_and_runner().await?;
+    let group = export::enqueue_export_batch(&runner, &catalog, photo_ids, dest_dir, profile).await?;
+    Ok(group.0)
+}
+
+/// Tạm dừng một lô xuất (ảnh đang render chạy nốt, ảnh còn lại chờ). Bền qua lần mở app.
+#[tauri::command]
+pub async fn export_pause(state: State<'_, AppState>, batch_id: i64) -> Result<(), String> {
     let (_catalog, runner) = state.catalog_and_runner().await?;
-    let enqueued = export::enqueue_export_batch(&runner, photo_ids, dest_dir, profile)
+    runner
+        .pause_group(JobGroupId(batch_id))
         .await
         .map_err(|e| e.to_string())?;
-    Ok(enqueued.id.0)
-}
-
-/// Tạm dừng hàng đợi job (bao gồm lượt xuất đang chạy).
-#[tauri::command]
-pub async fn export_pause(state: State<'_, AppState>) -> Result<(), String> {
-    let (_catalog, runner) = state.catalog_and_runner().await?;
-    runner.pause();
     Ok(())
 }
 
-/// Tiếp tục hàng đợi job sau khi tạm dừng.
+/// Chạy tiếp một lô xuất đã tạm dừng.
 #[tauri::command]
-pub async fn export_resume(state: State<'_, AppState>) -> Result<(), String> {
+pub async fn export_resume(state: State<'_, AppState>, batch_id: i64) -> Result<(), String> {
     let (_catalog, runner) = state.catalog_and_runner().await?;
-    runner.resume();
+    runner
+        .resume_group(JobGroupId(batch_id))
+        .await
+        .map_err(|e| e.to_string())?;
     Ok(())
 }
 
-/// Huỷ một job xuất theo `job_id`.
+/// Huỷ một lô xuất: ảnh chưa xuất bị huỷ, ảnh đang render dừng ở lần kiểm tra kế tiếp. File đã
+/// xuất được giữ nguyên.
 #[tauri::command]
-pub async fn export_cancel(state: State<'_, AppState>, job_id: i64) -> Result<(), String> {
+pub async fn export_cancel(state: State<'_, AppState>, batch_id: i64) -> Result<(), String> {
     let (_catalog, runner) = state.catalog_and_runner().await?;
-    runner.cancel(JobId(job_id)).await.map_err(|e| e.to_string())?;
+    runner
+        .cancel_group(JobGroupId(batch_id))
+        .await
+        .map_err(|e| e.to_string())?;
     Ok(())
 }
 
-/// Lấy báo cáo tiến độ/kết quả lượt xuất gần nhất.
+/// Xếp lại các ảnh lỗi của một lô (vd. sau khi chọn lại LUT bị thiếu). Trả số ảnh.
 #[tauri::command]
-pub async fn export_report(state: State<'_, AppState>) -> Result<Option<ExportBatchReport>, String> {
-    Ok(state.export_report())
+pub async fn export_retry_failed(state: State<'_, AppState>, batch_id: i64) -> Result<u64, String> {
+    let (_catalog, runner) = state.catalog_and_runner().await?;
+    runner
+        .retry_failed_in_group(JobGroupId(batch_id))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Báo cáo các lô xuất gần nhất (tối đa 20), mới nhất trước.
+#[tauri::command]
+pub async fn export_batches(state: State<'_, AppState>) -> Result<Vec<ExportBatchReport>, String> {
+    let catalog = state.catalog().await?;
+    export::list_export_batches(&catalog, 20).await
+}
+
+/// Xoá các lô đã kết thúc khỏi lịch sử xuất (không xoá file đã xuất). Trả số lô đã xoá.
+#[tauri::command]
+pub async fn export_clear_finished(state: State<'_, AppState>) -> Result<usize, String> {
+    let catalog = state.catalog().await?;
+    export::clear_finished_batches(&catalog).await
 }

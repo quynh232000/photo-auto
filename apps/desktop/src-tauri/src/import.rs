@@ -51,20 +51,21 @@ pub struct ImportSourcePayload {
     pub root: String,
 }
 
-/// Khởi động [`JobRunner`] cho một catalog, đăng ký sẵn handler nhập ảnh và xuất hàng loạt.
-pub async fn start_runner(
-    catalog: Catalog,
-    export_report: crate::export::SharedExportReport,
-) -> pa_jobs::Result<JobRunner> {
+/// Khởi động [`JobRunner`] cho một catalog, đăng ký sẵn handler nhập ảnh và xuất từng ảnh
+/// (tối đa [`crate::export::EXPORT_CONCURRENCY`] ảnh xuất cùng lúc).
+pub async fn start_runner(catalog: Catalog) -> pa_jobs::Result<JobRunner> {
     let cat_for_import = catalog.clone();
     let cat_for_export = catalog.clone();
+    let luts = std::sync::Arc::new(std::sync::Mutex::new(crate::luts::LutCache::default()));
     JobRunner::builder(catalog)
-        .config(RunnerConfig::default())
+        .config(
+            RunnerConfig::default().with_kind_limit(crate::export::JOB_EXPORT_PHOTO, crate::export::EXPORT_CONCURRENCY),
+        )
         .handler(handler_fn(JOB_IMPORT_SOURCE, move |ctx| {
             run_import_source(&cat_for_import, ctx)
         }))
-        .handler(handler_fn(crate::export::JOB_EXPORT_BATCH, move |ctx| {
-            crate::export::run_export_batch(&cat_for_export, &export_report, ctx)
+        .handler(handler_fn(crate::export::JOB_EXPORT_PHOTO, move |ctx| {
+            crate::export::run_export_photo(&cat_for_export, &luts, ctx)
         }))
         .start()
         .await

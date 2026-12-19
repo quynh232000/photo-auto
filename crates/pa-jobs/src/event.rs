@@ -2,7 +2,7 @@
 //! Tauri event cho màn hàng đợi job (01-architecture: UI nhận tiến độ job qua `event`).
 //! `Serialize` dạng `{"type": "started", "id": 1, …}` (camelCase).
 
-use pa_catalog::{JobId, JobStatus};
+use pa_catalog::{JobGroupId, JobId, JobStatus};
 use serde::Serialize;
 
 /// Một thay đổi trong hàng đợi.
@@ -41,6 +41,11 @@ pub enum JobEvent {
         status: JobStatus,
         /// Lỗi nếu có.
         error: Option<String>,
+    },
+    /// Một nhóm job được tạo, tạm dừng, chạy tiếp, huỷ hoặc thử lại job lỗi.
+    GroupChanged {
+        /// Nhóm.
+        group: JobGroupId,
     },
     /// Hàng đợi được tạm dừng / chạy tiếp.
     QueuePaused {

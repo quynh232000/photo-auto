@@ -2,6 +2,7 @@
 
 use crate::error::{RenderError, Result};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 /// Định dạng file xuất đầu ra.
@@ -71,15 +72,18 @@ impl Default for ExportProfile {
     }
 }
 
-/// Tính đường dẫn file xuất cuối cùng trong `dest_dir` theo `profile`.
-///
-/// Trả `Ok(None)` nếu file đã tồn tại và `conflict == ConflictPolicy::Skip`.
-pub fn resolve_output_path(
-    dest_dir: &Path,
-    source_path: &Path,
-    seq: usize,
-    profile: &ExportProfile,
-) -> Result<Option<PathBuf>> {
+/// Kết quả lập kế hoạch tên file cho một ảnh trong lô ([`plan_output_paths`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "path", rename_all = "camelCase")]
+pub enum PlannedOutput {
+    /// Ghi vào đường dẫn này (ghi nguyên tử, thay file cũ nếu có).
+    Write(PathBuf),
+    /// Bỏ qua vì file đã tồn tại và chính sách là [`ConflictPolicy::Skip`].
+    Skip(PathBuf),
+}
+
+/// Ghép mẫu tên `profile.name_template` cho một ảnh, loại ký tự cấm trong tên file.
+fn render_stem(source_path: &Path, seq: usize, profile: &ExportProfile) -> Result<String> {
     let orig_stem = source_path.file_stem().and_then(|s| s.to_str()).unwrap_or("photo");
     let template = if profile.name_template.trim().is_empty() {
         "{name}"
@@ -98,30 +102,70 @@ pub fn resolve_output_path(
             _ => c,
         })
         .collect();
-    if safe_stem.is_empty() {
+    if safe_stem.trim().is_empty() {
         return Err(RenderError::InvalidConfig(
             "Tên file sau khi ghép mẫu bị rỗng".to_string(),
         ));
     }
+    Ok(safe_stem)
+}
 
+/// Lập tên file đích cho **cả lô** một lần, trước khi xếp job (các job chạy song song chỉ ghi
+/// đúng đường dẫn đã lập, nên không tranh nhau tên và chạy lại sau crash không sinh `_1`).
+///
+/// - `dest_dir`: thư mục đích.
+/// - `sources`: `(đường dẫn ảnh gốc, số thứ tự từ 1)` theo thứ tự xuất.
+/// - `profile`: định dạng, mẫu tên, chính sách trùng tên.
+///
+/// Chính sách trùng tên chỉ áp với file **đã có trên đĩa**. Hai ảnh trong cùng lô ra trùng tên
+/// (vd. `IMG_0001` từ hai thẻ nhớ) thì ảnh sau luôn được thêm hậu tố `_1`, `_2`… để không ảnh
+/// nào bị mất. So sánh tên không phân biệt hoa thường (Windows, macOS mặc định).
+///
+/// # Errors
+/// Mẫu tên ra rỗng, hoặc quá 9999 file trùng một tên.
+pub fn plan_output_paths(
+    dest_dir: &Path,
+    sources: &[(&Path, usize)],
+    profile: &ExportProfile,
+) -> Result<Vec<PlannedOutput>> {
     let ext = profile.format.extension();
-    let base = dest_dir.join(format!("{safe_stem}.{ext}"));
-    if !base.exists() || profile.conflict == ConflictPolicy::Overwrite {
-        return Ok(Some(base));
-    }
-    if profile.conflict == ConflictPolicy::Skip {
-        return Ok(None);
-    }
-
-    for n in 1..=9999 {
-        let candidate = dest_dir.join(format!("{safe_stem}_{n}.{ext}"));
-        if !candidate.exists() {
-            return Ok(Some(candidate));
+    let mut reserved: HashSet<String> = HashSet::with_capacity(sources.len());
+    let mut out = Vec::with_capacity(sources.len());
+    for &(source, seq) in sources {
+        let stem = render_stem(source, seq, profile)?;
+        let base = dest_dir.join(format!("{stem}.{ext}"));
+        let base_key = base.to_string_lossy().to_lowercase();
+        let in_batch = reserved.contains(&base_key);
+        if !in_batch {
+            let exists = base.exists();
+            if exists && profile.conflict == ConflictPolicy::Skip {
+                out.push(PlannedOutput::Skip(base));
+                continue;
+            }
+            if !exists || profile.conflict == ConflictPolicy::Overwrite {
+                reserved.insert(base_key);
+                out.push(PlannedOutput::Write(base));
+                continue;
+            }
         }
+        let mut chosen = None;
+        for n in 1..=9999 {
+            let candidate = dest_dir.join(format!("{stem}_{n}.{ext}"));
+            let key = candidate.to_string_lossy().to_lowercase();
+            if !reserved.contains(&key) && !candidate.exists() {
+                reserved.insert(key);
+                chosen = Some(candidate);
+                break;
+            }
+        }
+        let Some(path) = chosen else {
+            return Err(RenderError::InvalidConfig(format!(
+                "Quá nhiều file trùng tên cho {stem}.{ext}"
+            )));
+        };
+        out.push(PlannedOutput::Write(path));
     }
-    Err(RenderError::InvalidConfig(format!(
-        "Quá nhiều file trùng tên cho {safe_stem}.{ext}"
-    )))
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -130,23 +174,38 @@ mod tests {
     use tempfile::tempdir;
 
     #[test]
-    fn resolves_template_and_rename_conflict() {
+    fn plans_template_conflicts_and_in_batch_duplicates() {
         let dir = tempdir().expect("tempdir");
-        let src = Path::new("D:/RAW/IMG_0001.ARW");
-        let profile = ExportProfile {
-            name_template: "{name}_{seq}".to_string(),
-            conflict: ConflictPolicy::Rename,
+        let a = Path::new("D:/Thẻ 1/IMG_0001.ARW");
+        let b = Path::new("D:/Thẻ 2/img_0001.ARW");
+        let c = Path::new("D:/Thẻ 2/IMG_0002.ARW");
+        std::fs::write(dir.path().join("IMG_0002.jpg"), b"x").expect("write");
+
+        let plan = |conflict| {
+            let profile = ExportProfile {
+                conflict,
+                ..ExportProfile::default()
+            };
+            plan_output_paths(dir.path(), &[(a, 1), (b, 2), (c, 3)], &profile).expect("plan")
+        };
+        let name = |o: &PlannedOutput| match o {
+            PlannedOutput::Write(p) => format!("w:{}", p.file_name().unwrap().to_string_lossy()),
+            PlannedOutput::Skip(p) => format!("s:{}", p.file_name().unwrap().to_string_lossy()),
+        };
+
+        // Trùng trong lô (khác hoa thường) luôn thêm hậu tố, kể cả khi chọn ghi đè.
+        let r: Vec<_> = plan(ConflictPolicy::Rename).iter().map(name).collect();
+        assert_eq!(r, ["w:IMG_0001.jpg", "w:img_0001_1.jpg", "w:IMG_0002_1.jpg"]);
+        let o: Vec<_> = plan(ConflictPolicy::Overwrite).iter().map(name).collect();
+        assert_eq!(o, ["w:IMG_0001.jpg", "w:img_0001_1.jpg", "w:IMG_0002.jpg"]);
+        let s: Vec<_> = plan(ConflictPolicy::Skip).iter().map(name).collect();
+        assert_eq!(s, ["w:IMG_0001.jpg", "w:img_0001_1.jpg", "s:IMG_0002.jpg"]);
+
+        let tpl = ExportProfile {
+            name_template: "Cưới_{seq}".to_string(),
             ..ExportProfile::default()
         };
-        let p1 = resolve_output_path(dir.path(), src, 1, &profile)
-            .expect("ok")
-            .expect("some");
-        assert!(p1.ends_with("IMG_0001_0001.jpg"));
-        std::fs::write(&p1, b"x").expect("write");
-
-        let p2 = resolve_output_path(dir.path(), src, 1, &profile)
-            .expect("ok")
-            .expect("some");
-        assert!(p2.ends_with("IMG_0001_0001_1.jpg"));
+        let p = plan_output_paths(dir.path(), &[(a, 7)], &tpl).expect("plan");
+        assert_eq!(name(&p[0]), "w:Cưới_0007.jpg");
     }
 }

@@ -3,7 +3,6 @@
 //! Chỉ một dự án mở tại một thời điểm. Khi mở dự án khác hoặc đóng app, `JobRunner` cũ
 //! được dừng gọn gàng và kết nối SQLite được đóng trước khi thay thế.
 
-use crate::export::{ExportBatchReport, SharedExportReport};
 use crate::frame_server::FrameServer;
 use crate::import;
 use pa_catalog::{Catalog, CatalogPaths, Project};
@@ -49,8 +48,6 @@ pub struct AppState {
     cache_paths: Arc<StdRwLock<Option<CatalogPaths>>>,
     /// Máy chủ HTTP loopback phục vụ ảnh làm việc RGBA16F (khởi tạo lười khi mở Develop đầu tiên).
     frame_server: OnceCell<FrameServer>,
-    /// Báo cáo tiến độ/kết quả lượt xuất gần nhất.
-    export_report: SharedExportReport,
 }
 
 impl Default for AppState {
@@ -66,13 +63,7 @@ impl AppState {
             active: RwLock::new(None),
             cache_paths: Arc::new(StdRwLock::new(None)),
             frame_server: OnceCell::new(),
-            export_report: Arc::new(StdRwLock::new(None)),
         }
-    }
-
-    /// Lấy bản sao báo cáo lượt xuất gần nhất (nếu có).
-    pub fn export_report(&self) -> Option<ExportBatchReport> {
-        self.export_report.read().ok().and_then(|g| g.clone())
     }
 
     /// Lấy (hoặc khởi động lần đầu) [`FrameServer`] loopback.
@@ -140,9 +131,6 @@ impl AppState {
         if let Some(srv) = self.frame_server.get() {
             srv.clear();
         }
-        if let Ok(mut rep) = self.export_report.write() {
-            *rep = None;
-        }
         if let Some(p) = prev {
             p.event_task.abort();
             p.runner.shutdown(Duration::from_secs(5)).await;
@@ -154,9 +142,7 @@ impl AppState {
     async fn activate(&self, app: AppHandle, catalog: Catalog, root: PathBuf) -> Result<OpenProjectInfo, String> {
         self.close_project().await;
 
-        let runner = import::start_runner(catalog.clone(), Arc::clone(&self.export_report))
-            .await
-            .map_err(|e| e.to_string())?;
+        let runner = import::start_runner(catalog.clone()).await.map_err(|e| e.to_string())?;
         let mut rx = runner.subscribe();
         let event_task = tokio::spawn(async move {
             loop {

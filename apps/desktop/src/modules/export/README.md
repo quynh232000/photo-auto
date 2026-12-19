@@ -7,6 +7,8 @@ Có ba cách mở:
 - **Trang** `/export` từ thanh điều hướng (cùng form).
 - `openExportDialog(context)` từ bất cứ màn nào khác.
 
+Mỗi lần bấm Xuất tạo một **lô** trong hàng đợi (nhóm job `export`, mỗi ảnh một job, tối đa 3 ảnh cùng lúc). Có thể xếp nhiều lô liên tiếp. Lô lưu trong `catalog.db`: tắt app giữa chừng thì lần mở sau chạy tiếp từ ảnh còn dở, lô đang tạm dừng vẫn tạm dừng. Khung tiến độ có một thẻ cho mỗi lô: tạm dừng/tiếp tục, huỷ, xem lỗi, thử lại ảnh lỗi.
+
 Cấu hình đang soạn và preset người dùng được nhớ trong `localStorage` (`pa.export.settings.v1`, `pa.export.presets.v1`).
 
 ## Tệp
@@ -17,13 +19,13 @@ Cấu hình đang soạn và preset người dùng được nhớ trong `localSt
 | `types/index.ts` | Kiểu `ExportFormat`, `ConflictPolicy`, `ExportProfile`, `ExportBatchReport` (khớp JSON `pa-render`/`pa-desktop`) |
 | `api/export.api.ts` | Lệnh Tauri: `export_*`, `library_list_photos` (Pick / có sao / tất cả), `pick_folder`, `reveal_folder` |
 | `api/export.keys.ts` | Khoá React Query của module |
-| `api/use-export-report.ts` | Hook theo dõi báo cáo lượt xuất, làm mới theo sự kiện `jobs:event` |
+| `api/use-export-batches.ts` | Hook theo dõi các lô xuất (đọc từ `catalog.db`), làm mới theo sự kiện `jobs:event` (gộp 250 ms) |
 | `store/export.store.ts` | Zustand: hộp thoại mở/đóng + ngữ cảnh, cấu hình đang soạn, preset dựng sẵn/người dùng, `toExportProfile`, `resolveDestDir` |
 | `components/export-form.tsx` | Form chính (preset + các mục cấu hình + tên file ví dụ + chân tóm tắt), dùng chung cho hộp thoại và trang |
 | `components/export-dialog.tsx` | Modal bọc form; `Esc`/bấm nền để đóng, chặn phím tắt của màn bên dưới khi đang mở |
-| `components/export-progress-dock.tsx` | Khung tiến độ nổi: tạm dừng/tiếp tục, huỷ, thời gian còn lại, xem lỗi, mở thư mục, thu nhỏ |
+| `components/export-progress-dock.tsx` | Khung tiến độ nổi, một thẻ cho mỗi lô: tạm dừng/tiếp tục, huỷ, thời gian còn lại, xem lỗi, thử lại ảnh lỗi, mở thư mục, thu nhỏ |
 | `components/export-workspace.tsx` | Trang `/export` đặt form trong khung giữa trang |
 
 ## Phụ thuộc
 
-`@/core/ipc` (lệnh và sự kiện Tauri), React Query, Zustand. Lệnh Rust ở `apps/desktop/src-tauri/src/commands.rs` (`export_start_batch`, `export_pause`, `export_resume`, `export_cancel`, `export_report`, `pick_folder`, `reveal_folder`).
+`@/core/ipc` (lệnh và sự kiện Tauri), React Query, Zustand. Lệnh Rust ở `apps/desktop/src-tauri/src/commands.rs` (`export_start_batch`, `export_pause`, `export_resume`, `export_cancel`, `export_retry_failed`, `export_batches`, `export_clear_finished`, `pick_folder`, `reveal_folder`).

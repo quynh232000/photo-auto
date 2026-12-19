@@ -21,24 +21,42 @@ export interface ExportProfile {
   conflict: ConflictPolicy;
 }
 
-/** Báo cáo tiến độ và kết quả của lượt xuất gần nhất. */
+/** Lỗi của một ảnh trong lô xuất. */
+export interface ExportPhotoError {
+  /** Ảnh lỗi (`null` nếu không đọc được payload). */
+  photoId: number | null;
+  /** Thông điệp lỗi (đã gồm đường dẫn ảnh gốc). */
+  message: string;
+}
+
+/** Báo cáo một lô xuất, đọc từ `catalog.db` (khớp `ExportBatchReport` ở `pa-desktop`). */
 export interface ExportBatchReport {
-  /** Định danh job. */
-  jobId: number;
+  /** Định danh lô. */
+  batchId: number;
   /** Thư mục đích. */
   destDir: string;
+  /** Thời điểm tạo lô (Unix ms). */
+  createdAt: number;
   /** Tổng số ảnh trong lô. */
   total: number;
-  /** Số ảnh đã xử lý. */
+  /** Số ảnh đã kết thúc (thành công + bỏ qua + lỗi + huỷ). */
   completed: number;
-  /** Số ảnh xuất thành công. */
+  /** Số ảnh đã ghi file. */
   succeeded: number;
-  /** Số ảnh bỏ qua. */
+  /** Số ảnh bỏ qua (file đã có). */
   skipped: number;
   /** Số ảnh lỗi. */
   failed: number;
-  /** Danh sách thông điệp lỗi. */
-  errors: string[];
-  /** `true` khi lượt xuất đã kết thúc. */
+  /** Số ảnh bị huỷ. */
+  cancelled: number;
+  /** Số ảnh đang render. */
+  running: number;
+  /** Số ảnh đang chờ. */
+  queued: number;
+  /** `true` khi lô đang tạm dừng (bền qua lần mở app). */
+  paused: boolean;
+  /** `true` khi không còn ảnh chờ hoặc đang chạy. */
   finished: boolean;
+  /** Lỗi từng ảnh (tối đa 200 dòng đầu). */
+  errors: ExportPhotoError[];
 }

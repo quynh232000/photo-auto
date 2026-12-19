@@ -304,3 +304,90 @@ async fn crash_recovery_idempotency_and_errors() {
         .await;
     assert!(matches!(dup, Err(JobsError::DuplicateKind("x"))));
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn kind_limit_caps_concurrency_below_class_slots() {
+    let (_tmp, cat) = catalog().await;
+    let live = Arc::new(AtomicUsize::new(0));
+    let peak = Arc::new(AtomicUsize::new(0));
+    let other_ran = Arc::new(AtomicUsize::new(0));
+    let (l, p, o) = (live.clone(), peak.clone(), other_ran.clone());
+    let runner = JobRunner::builder(cat)
+        .config(fast(4).with_kind_limit("heavy", 2))
+        .handler(handler_fn("heavy", move |_ctx| {
+            let n = l.fetch_add(1, Ordering::SeqCst) + 1;
+            p.fetch_max(n, Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(30));
+            l.fetch_sub(1, Ordering::SeqCst);
+            Ok(())
+        }))
+        .handler(handler_fn("light", move |_ctx| {
+            o.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }))
+        .start()
+        .await
+        .unwrap();
+    let mut jobs: Vec<NewJob> = (0..6).map(|i| cpu("heavy", json!(i))).collect();
+    jobs.extend((0..3).map(|i| cpu("light", json!(i))));
+    runner.enqueue_many(&jobs).await.unwrap();
+    idle(&runner).await;
+    assert_eq!(peak.load(Ordering::SeqCst), 2, "không vượt kind_limits");
+    assert_eq!(other_ran.load(Ordering::SeqCst), 3, "loại khác vẫn dùng slot còn lại");
+    runner.shutdown(Duration::from_secs(1)).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn group_pause_resume_cancel_retry_and_results() {
+    let (_tmp, cat) = catalog().await;
+    let fail_once = Arc::new(AtomicUsize::new(0));
+    let f = fail_once.clone();
+    let runner = JobRunner::builder(cat.clone())
+        .config(fast(1))
+        .handler(handler_fn("g", move |ctx| {
+            let i: i64 = ctx.payload()?;
+            std::thread::sleep(Duration::from_millis(5));
+            if i == 1 && f.fetch_add(1, Ordering::SeqCst) == 0 {
+                return Err(JobError::fatal("lỗi lần đầu"));
+            }
+            ctx.set_result(json!({ "outcome": if i == 0 { "skipped" } else { "written" } }));
+            Ok(())
+        }))
+        .start()
+        .await
+        .unwrap();
+
+    // Nhóm đầu: chạy hết, một job lỗi lần đầu, kết quả `outcome` được đếm theo nhóm.
+    let jobs: Vec<NewJob> = (0..3).map(|i| cpu("g", json!(i))).collect();
+    let (gid, _) = runner.enqueue_group("export", &json!({}), &jobs).await.unwrap();
+    idle(&runner).await;
+    let c = cat.job_group_counts(gid).await.unwrap();
+    assert_eq!((c.counts.done, c.counts.failed), (2, 1));
+    assert_eq!(c.outcomes.get("skipped"), Some(&1));
+    assert_eq!(c.outcomes.get("written"), Some(&1));
+
+    assert_eq!(runner.retry_failed_in_group(gid).await.unwrap(), 1);
+    idle(&runner).await;
+    let c = cat.job_group_counts(gid).await.unwrap();
+    assert_eq!((c.counts.done, c.counts.failed), (3, 0));
+
+    // Nhóm thứ hai: tạm dừng thì job con nằm yên, huỷ thì tất cả `cancelled`.
+    let (g2, enq) = runner
+        .enqueue_group("export", &json!({}), &[cpu("g", json!(5)), cpu("g", json!(6))])
+        .await
+        .unwrap();
+    runner.pause_group(g2).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let c = cat.job_group_counts(g2).await.unwrap();
+    // Job đầu có thể đã được nhận trước khi tạm dừng; job thứ hai thì chắc chắn chưa.
+    assert_eq!(cat.job(enq[1].id).await.unwrap().unwrap().status, JobStatus::Queued);
+    assert!(c.counts.queued >= 1);
+    assert!(cat.job_group(g2).await.unwrap().unwrap().paused);
+
+    runner.cancel_group(g2).await.unwrap();
+    idle(&runner).await;
+    let c = cat.job_group_counts(g2).await.unwrap();
+    assert!(c.finished());
+    assert_eq!(cat.job(enq[1].id).await.unwrap().unwrap().status, JobStatus::Cancelled);
+    runner.shutdown(Duration::from_secs(1)).await;
+}

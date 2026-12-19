@@ -27,21 +27,44 @@ export async function fetchPhotoIds(scope: "pick" | "rated" | "all"): Promise<nu
 export const getOpenProject = () =>
   command<{ root: string; name: string } | null>("project_current");
 
-/** Bắt đầu một lô xuất hàng loạt trên `pa-jobs`; trả `jobId`. */
+/**
+ * Xếp một lô xuất hàng loạt (mỗi ảnh một job trên `pa-jobs`, tên file chốt ngay lúc xếp).
+ * @returns id lô (`batchId`)
+ */
 export const startExportBatch = (photoIds: number[], destDir: string, profile: ExportProfile) =>
   command<number>("export_start_batch", { photoIds, destDir, profile });
 
-/** Tạm dừng hàng đợi xuất. */
-export const pauseExport = () => command<void>("export_pause");
+/**
+ * Tạm dừng một lô xuất: ảnh đang render chạy nốt, ảnh còn lại chờ (bền qua lần mở app).
+ * @param batchId id lô trả từ {@link startExportBatch}
+ */
+export const pauseExport = (batchId: number) => command<void>("export_pause", { batchId });
 
-/** Tiếp tục hàng đợi xuất. */
-export const resumeExport = () => command<void>("export_resume");
+/**
+ * Chạy tiếp một lô xuất đã tạm dừng.
+ * @param batchId id lô
+ */
+export const resumeExport = (batchId: number) => command<void>("export_resume", { batchId });
 
-/** Huỷ job xuất theo `jobId`. */
-export const cancelExport = (jobId: number) => command<void>("export_cancel", { jobId });
+/**
+ * Huỷ một lô xuất; file đã xuất được giữ nguyên.
+ * @param batchId id lô
+ */
+export const cancelExport = (batchId: number) => command<void>("export_cancel", { batchId });
 
-/** Lấy báo cáo tiến độ/kết quả lượt xuất gần nhất. */
-export const getExportReport = () => command<ExportBatchReport | null>("export_report");
+/**
+ * Xếp lại các ảnh lỗi của một lô.
+ * @param batchId id lô
+ * @returns số ảnh được xếp lại
+ */
+export const retryFailedExport = (batchId: number) =>
+  command<number>("export_retry_failed", { batchId });
+
+/** Báo cáo các lô xuất gần nhất (tối đa 20), mới nhất trước. */
+export const listExportBatches = () => command<ExportBatchReport[]>("export_batches");
+
+/** Xoá các lô đã kết thúc khỏi lịch sử (không xoá file); trả số lô đã xoá. */
+export const clearFinishedExports = () => command<number>("export_clear_finished");
 
 /** Mở thư mục `path` trong trình quản lý file của hệ điều hành. */
 export const revealFolder = (path: string) => command<void>("reveal_folder", { path });

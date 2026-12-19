@@ -1,212 +1,308 @@
-//! Hàng đợi xuất ảnh hàng loạt (`JOB_EXPORT_BATCH`) chạy nền trên `pa-jobs` bằng `pa-render`.
+//! Hàng đợi xuất ảnh hàng loạt trên `pa-jobs`: mỗi lô là một **nhóm job** (`export`), mỗi ảnh
+//! là một job con (`export.photo`) render bằng `pa-render`.
 //!
-//! Mỗi lượt xuất đọc `EditRecipe` mới nhất của từng ảnh từ `pa-catalog`, xuất full-size
-//! (ghi nguyên tử `.tmp` → rename), hỗ trợ tạm dừng / huỷ qua `pa-jobs` và cập nhật báo cáo
-//! chi tiết (số thành công, bỏ qua, lỗi từng file) cho UI.
-//!
-//! LUT sáng tạo (`lut_ref`, bước 10) được tra trong kho LUT của dự án theo hash ([`crate::luts`]),
-//! mỗi LUT chỉ đọc một lần cho cả lô. Ảnh có `lut_ref` mà LUT không tìm thấy được tính là lỗi,
-//! không xuất thiếu LUT (sai màu so với preview).
+//! - **Song song có giới hạn:** tối đa [`EXPORT_CONCURRENCY`] ảnh cùng lúc (mỗi ảnh đã tự song
+//!   song hoá bên trong và chiếm ~1–2 GB RAM với RAW 45–60 MP).
+//! - **Tên file lập trước:** khi xếp lô, [`pa_render::plan_output_paths`] chốt đường dẫn đích
+//!   của từng ảnh; job chỉ ghi đúng đường dẫn đó (ghi nguyên tử `.tmp` → rename). Nhờ vậy các job
+//!   song song không tranh tên, và chạy lại sau crash ghi đè đúng file của mình thay vì sinh `_1`.
+//! - **Tạm dừng / chạy tiếp / huỷ / thử lại ảnh lỗi** theo từng lô; trạng thái lưu trong
+//!   `catalog.db` nên mở lại app thì lô chạy tiếp từ ảnh còn dở.
+//! - **Báo cáo** ([`ExportBatchReport`]) đọc thẳng từ DB: số ảnh theo trạng thái, lỗi từng ảnh.
+//! - **LUT sáng tạo** (`lut_ref`, bước 10) tra trong kho LUT của dự án ([`crate::luts`]); ảnh
+//!   tham chiếu LUT không có trong dự án bị báo lỗi, không xuất sai màu so với preview.
 
 use crate::luts::LutCache;
-use pa_catalog::{Catalog, DecodeSupport, PhotoId};
+use pa_catalog::{Catalog, DecodeSupport, JobGroup, JobGroupId, JobStatus, PhotoId};
 use pa_color::{EditRecipe, Lut3D};
 use pa_jobs::{JobContext, JobError, JobRunner, NewJob, ResourceClass};
-use pa_render::{ExportProfile, render_jpeg_to_file, render_raw_to_file, resolve_output_path};
+use pa_render::{
+    ConflictPolicy, ExportProfile, PlannedOutput, plan_output_paths, render_jpeg_to_file, render_raw_to_file,
+};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, RwLock};
+use std::sync::Mutex;
 
-/// Tên loại job xuất hàng loạt.
-pub const JOB_EXPORT_BATCH: &str = "export_batch";
+/// Loại job xuất một ảnh.
+pub const JOB_EXPORT_PHOTO: &str = "export.photo";
 
-/// Payload của job [`JOB_EXPORT_BATCH`].
+/// Loại nhóm job của một lô xuất.
+pub const GROUP_EXPORT: &str = "export";
+
+/// Số ảnh xuất cùng lúc tối đa. Đo trên máy dev (i5-10300H 4C/8T, 16 GB): 3 ảnh đồng thời cho
+/// thông lượng cao nhất (0,57 ảnh/s @45 MP, `docs/reports/phase-2-export-bench.md`).
+/// Cần đo lại trên máy tham chiếu 8 nhân.
+pub const EXPORT_CONCURRENCY: usize = 3;
+
+/// Số lỗi tối đa trả về trong một báo cáo (UI chỉ hiện danh sách ngắn).
+const MAX_REPORTED_ERRORS: i64 = 200;
+
+/// Payload của job [`JOB_EXPORT_PHOTO`]: tự đủ để chạy, không cần đọc lại nhóm.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ExportBatchPayload {
-    /// Danh sách id ảnh cần xuất.
-    pub photo_ids: Vec<PhotoId>,
-    /// Thư mục đích lưu file xuất.
-    pub dest_dir: String,
-    /// Cấu hình xuất (định dạng, chất lượng, cạnh dài, mẫu tên, trùng tên).
+pub struct ExportPhotoPayload {
+    /// Ảnh cần xuất.
+    pub photo_id: PhotoId,
+    /// Đường dẫn đích đã lập khi xếp lô (hoặc bỏ qua vì file đã có).
+    pub output: PlannedOutput,
+    /// Cấu hình xuất của lô.
     pub profile: ExportProfile,
 }
 
-/// Báo cáo tiến độ và kết quả của lượt xuất gần nhất.
+/// Dữ liệu riêng của nhóm [`GROUP_EXPORT`] (cột `job_group.meta`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportBatchMeta {
+    /// Thư mục đích.
+    pub dest_dir: String,
+    /// Cấu hình xuất.
+    pub profile: ExportProfile,
+}
+
+/// Lỗi của một ảnh trong lô.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportPhotoError {
+    /// Ảnh lỗi (`None` nếu payload hỏng).
+    pub photo_id: Option<PhotoId>,
+    /// Thông điệp lỗi (đã gồm đường dẫn ảnh gốc).
+    pub message: String,
+}
+
+/// Báo cáo tiến độ và kết quả của một lô xuất, đọc từ `catalog.db`.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExportBatchReport {
-    /// Định danh job trong `pa-jobs`.
-    pub job_id: i64,
+    /// Định danh lô (nhóm job).
+    pub batch_id: JobGroupId,
     /// Thư mục đích.
     pub dest_dir: String,
+    /// Thời điểm tạo lô (Unix ms).
+    pub created_at: i64,
     /// Tổng số ảnh trong lô.
-    pub total: usize,
-    /// Số ảnh đã xử lý xong (thành công + bỏ qua + lỗi).
-    pub completed: usize,
-    /// Số ảnh xuất thành công.
-    pub succeeded: usize,
-    /// Số ảnh bỏ qua (do chính sách `Skip`).
-    pub skipped: usize,
-    /// Số ảnh gặp lỗi.
-    pub failed: usize,
-    /// Danh sách thông điệp lỗi (tối đa 50 dòng đầu).
-    pub errors: Vec<String>,
-    /// `true` khi lô xuất đã kết thúc.
+    pub total: i64,
+    /// Số ảnh đã kết thúc (thành công + bỏ qua + lỗi + huỷ).
+    pub completed: i64,
+    /// Số ảnh đã ghi file.
+    pub succeeded: i64,
+    /// Số ảnh bỏ qua (file đã có, chính sách `Skip`).
+    pub skipped: i64,
+    /// Số ảnh lỗi.
+    pub failed: i64,
+    /// Số ảnh bị huỷ.
+    pub cancelled: i64,
+    /// Số ảnh đang render.
+    pub running: i64,
+    /// Số ảnh đang chờ.
+    pub queued: i64,
+    /// `true` khi lô đang tạm dừng.
+    pub paused: bool,
+    /// `true` khi không còn ảnh chờ hoặc đang chạy.
     pub finished: bool,
+    /// Lỗi từng ảnh (tối đa 200 dòng đầu).
+    pub errors: Vec<ExportPhotoError>,
 }
 
-/// Kho lưu báo cáo lượt xuất gần nhất dùng chung giữa worker và lệnh IPC.
-pub type SharedExportReport = Arc<RwLock<Option<ExportBatchReport>>>;
-
-/// Xếp một lô xuất hàng loạt vào `pa-jobs` (lớp `Cpu`).
+/// Xếp một lô xuất: đọc ảnh, lập tên file đích cho cả lô, tạo nhóm job và các job con.
+///
+/// - `photo_ids`: ảnh cần xuất, theo thứ tự (quyết định `{seq}` trong mẫu tên).
+/// - `dest_dir`: thư mục đích (tạo nếu chưa có).
+///
+/// # Errors
+/// Không tạo được thư mục đích, ảnh không có trong catalog, mẫu tên không hợp lệ, lỗi catalog.
 pub async fn enqueue_export_batch(
     runner: &JobRunner,
+    catalog: &Catalog,
     photo_ids: Vec<PhotoId>,
     dest_dir: String,
     profile: ExportProfile,
-) -> pa_jobs::Result<pa_jobs::Enqueued> {
-    let payload = ExportBatchPayload {
-        photo_ids,
-        dest_dir,
-        profile,
+) -> Result<JobGroupId, String> {
+    let dest = PathBuf::from(&dest_dir);
+    std::fs::create_dir_all(&dest).map_err(|e| format!("Không tạo được thư mục đích {dest_dir}: {e}"))?;
+
+    let mut sources = Vec::with_capacity(photo_ids.len());
+    for &id in &photo_ids {
+        let photo = catalog.photo(id).await.map_err(|e| format!("Ảnh #{}: {e}", id.0))?;
+        sources.push(PathBuf::from(photo.source_path));
+    }
+    // Lập kế hoạch có kiểm tra file tồn tại trên đĩa (hàng nghìn lần `exists`): chạy ngoài luồng async.
+    let planned = {
+        let profile = profile.clone();
+        tokio::task::spawn_blocking(move || {
+            let refs: Vec<(&Path, usize)> = sources.iter().enumerate().map(|(i, p)| (p.as_path(), i + 1)).collect();
+            plan_output_paths(&dest, &refs, &profile)
+        })
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?
     };
-    let job = NewJob::new(
-        JOB_EXPORT_BATCH,
-        ResourceClass::Cpu,
-        serde_json::to_value(&payload).unwrap_or_default(),
-    )
-    .with_priority(5);
-    runner.enqueue(&job).await
+
+    let jobs: Vec<NewJob> = photo_ids
+        .iter()
+        .zip(planned)
+        .map(|(&photo_id, output)| {
+            let payload = ExportPhotoPayload {
+                photo_id,
+                output,
+                profile: profile.clone(),
+            };
+            NewJob::new(
+                JOB_EXPORT_PHOTO,
+                ResourceClass::Cpu,
+                serde_json::to_value(&payload).unwrap_or_default(),
+            )
+            .with_priority(5)
+            // Lỗi render là lỗi vĩnh viễn (file hỏng, LUT thiếu); "Thử lại ảnh lỗi" do người dùng bấm.
+            .with_max_attempts(1)
+        })
+        .collect();
+    let meta = serde_json::to_value(ExportBatchMeta { dest_dir, profile }).unwrap_or_default();
+    let (group, _) = runner
+        .enqueue_group(GROUP_EXPORT, &meta, &jobs)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(group)
 }
 
-/// Handler thực thi job [`JOB_EXPORT_BATCH`].
-pub fn run_export_batch(
-    catalog: &Catalog,
-    shared_report: &SharedExportReport,
-    ctx: &JobContext,
-) -> Result<(), JobError> {
-    let payload: ExportBatchPayload = ctx.payload()?;
-    let dest_dir = PathBuf::from(&payload.dest_dir);
-    std::fs::create_dir_all(&dest_dir).map_err(|e| JobError::fatal(format!("Không tạo được thư mục đích: {e}")))?;
+/// Handler job [`JOB_EXPORT_PHOTO`]: render một ảnh tới đường dẫn đã lập.
+///
+/// Ghi `result` = `{"outcome": "written" | "skipped", "path": …}`.
+///
+/// # Errors
+/// [`JobError::fatal`] khi đọc catalog, tra LUT hoặc render lỗi; [`JobError::Cancelled`] khi bị huỷ.
+pub fn run_export_photo(catalog: &Catalog, luts: &Mutex<LutCache>, ctx: &JobContext) -> Result<(), JobError> {
+    let payload: ExportPhotoPayload = ctx.payload()?;
+    ctx.check_cancelled()?;
 
-    let total = payload.photo_ids.len();
-    let mut report = ExportBatchReport {
-        job_id: ctx.job().id.0,
-        dest_dir: payload.dest_dir.clone(),
-        total,
-        completed: 0,
-        succeeded: 0,
-        skipped: 0,
-        failed: 0,
-        errors: Vec::new(),
-        finished: false,
-    };
-    if let Ok(mut guard) = shared_report.write() {
-        *guard = Some(report.clone());
-    }
-
-    if total == 0 {
-        report.finished = true;
-        if let Ok(mut guard) = shared_report.write() {
-            *guard = Some(report);
+    let dest_path = match &payload.output {
+        PlannedOutput::Skip(path) => {
+            ctx.set_result(json!({ "outcome": "skipped", "path": path }));
+            return Ok(());
         }
-        ctx.progress(1.0);
+        PlannedOutput::Write(path) => path.clone(),
+    };
+    // Chính sách `Skip`: file xuất hiện sau khi lập kế hoạch (hoặc job chạy lại sau khi đã ghi
+    // xong) thì không ghi lại.
+    if payload.profile.conflict == ConflictPolicy::Skip && dest_path.exists() {
+        ctx.set_result(json!({ "outcome": "skipped", "path": dest_path }));
         return Ok(());
     }
 
-    let project_root = catalog.paths().root.clone();
-    let mut luts = LutCache::default();
-    ctx.progress(0.0);
-    for (idx, &photo_id) in payload.photo_ids.iter().enumerate() {
-        ctx.check_cancelled()?;
-
-        let res = export_one_photo(
-            catalog,
-            ctx,
-            photo_id,
-            idx + 1,
-            &dest_dir,
-            &payload.profile,
-            (&project_root, &mut luts),
-        );
-        match res {
-            Ok(ExportOneOutcome::Written) => report.succeeded += 1,
-            Ok(ExportOneOutcome::Skipped) => report.skipped += 1,
-            Err(msg) => {
-                report.failed += 1;
-                if report.errors.len() < 50 {
-                    report.errors.push(msg);
-                }
-            }
-        }
-        report.completed = idx + 1;
-        if let Ok(mut guard) = shared_report.write() {
-            *guard = Some(report.clone());
-        }
-        ctx.progress(report.completed as f64 / total as f64);
-    }
-
-    report.finished = true;
-    if let Ok(mut guard) = shared_report.write() {
-        *guard = Some(report);
-    }
-    Ok(())
-}
-
-enum ExportOneOutcome {
-    Written,
-    Skipped,
-}
-
-fn export_one_photo(
-    catalog: &Catalog,
-    ctx: &JobContext,
-    photo_id: PhotoId,
-    seq: usize,
-    dest_dir: &Path,
-    profile: &ExportProfile,
-    (project_root, luts): (&Path, &mut LutCache),
-) -> Result<ExportOneOutcome, String> {
+    let photo_id = payload.photo_id;
     let photo = ctx
         .block_on(catalog.photo(photo_id))
-        .map_err(|e| format!("Ảnh #{}: {e}", photo_id.0))?;
+        .map_err(|e| JobError::fatal(format!("Ảnh #{}: {e}", photo_id.0)))?;
     let recipe = match ctx
         .block_on(catalog.recipe(photo_id))
-        .map_err(|e| format!("Ảnh #{}: {e}", photo_id.0))?
+        .map_err(|e| JobError::fatal(format!("Ảnh #{}: {e}", photo_id.0)))?
     {
         Some(stored) => serde_json::from_value::<EditRecipe>(stored.recipe).unwrap_or_default(),
         None => EditRecipe::default(),
     };
 
-    // Tra LUT trước khi đụng tới file đích: thiếu LUT thì báo lỗi, không ghi gì.
+    // Tra LUT trước khi render: thiếu LUT thì báo lỗi, không ghi gì.
     let creative_lut = match &recipe.lut_ref {
-        Some(lref) => Some(
-            luts.get(project_root, &lref.hash)
-                .map_err(|e| format!("{}: LUT \"{}\": {e}", photo.source_path, lref.name))?,
-        ),
+        Some(lref) => {
+            let mut cache = luts.lock().unwrap_or_else(|e| e.into_inner());
+            Some(
+                cache
+                    .get(&catalog.paths().root, &lref.hash)
+                    .map_err(|e| JobError::fatal(format!("{}: LUT \"{}\": {e}", photo.source_path, lref.name)))?,
+            )
+        }
         None => None,
     };
     let creative_lut: Option<&Lut3D> = creative_lut.as_deref();
+    ctx.check_cancelled()?;
 
     let source_path = Path::new(&photo.source_path);
-    let Some(dest_path) =
-        resolve_output_path(dest_dir, source_path, seq, profile).map_err(|e| format!("{}: {e}", photo.source_path))?
-    else {
-        return Ok(ExportOneOutcome::Skipped);
-    };
-
-    match photo.decode_support {
-        DecodeSupport::Full => {
-            render_raw_to_file(source_path, &recipe, creative_lut, &dest_path, profile)
-                .map_err(|e| format!("{}: {e}", photo.source_path))?;
-        }
+    let rendered = match photo.decode_support {
+        DecodeSupport::Full => render_raw_to_file(source_path, &recipe, creative_lut, &dest_path, &payload.profile),
         DecodeSupport::PreviewOnly => {
             let jpeg_path = photo.sidecar_jpeg_path.as_deref().map(Path::new).unwrap_or(source_path);
-            render_jpeg_to_file(jpeg_path, &recipe, creative_lut, &dest_path, profile)
-                .map_err(|e| format!("{}: {e}", photo.source_path))?;
+            render_jpeg_to_file(jpeg_path, &recipe, creative_lut, &dest_path, &payload.profile)
+        }
+    };
+    rendered.map_err(|e| JobError::fatal(format!("{}: {e}", photo.source_path)))?;
+    ctx.set_result(json!({ "outcome": "written", "path": dest_path }));
+    Ok(())
+}
+
+/// Dựng báo cáo của một lô từ nhóm job và số đếm trong DB.
+async fn build_report(catalog: &Catalog, group: JobGroup) -> Result<ExportBatchReport, String> {
+    let counts = catalog.job_group_counts(group.id).await.map_err(|e| e.to_string())?;
+    let failed_jobs = if counts.counts.failed > 0 {
+        catalog
+            .list_group_jobs(group.id, &[JobStatus::Failed], MAX_REPORTED_ERRORS)
+            .await
+            .map_err(|e| e.to_string())?
+    } else {
+        Vec::new()
+    };
+    let errors = failed_jobs
+        .into_iter()
+        .map(|j| ExportPhotoError {
+            photo_id: serde_json::from_value::<ExportPhotoPayload>(j.payload)
+                .ok()
+                .map(|p| p.photo_id),
+            message: j.error.unwrap_or_else(|| "Lỗi không rõ".to_string()),
+        })
+        .collect();
+    let dest_dir = serde_json::from_value::<ExportBatchMeta>(group.meta)
+        .map(|m| m.dest_dir)
+        .unwrap_or_default();
+    let c = counts.counts;
+    let outcome = |k: &str| counts.outcomes.get(k).copied().unwrap_or(0);
+    Ok(ExportBatchReport {
+        batch_id: group.id,
+        dest_dir,
+        created_at: group.created_at,
+        total: counts.total(),
+        completed: c.done + c.failed + c.cancelled,
+        succeeded: outcome("written"),
+        skipped: outcome("skipped"),
+        failed: c.failed,
+        cancelled: c.cancelled,
+        running: c.running,
+        queued: c.queued,
+        paused: group.paused,
+        finished: counts.finished(),
+        errors,
+    })
+}
+
+/// Báo cáo các lô xuất gần nhất của dự án, mới nhất trước.
+///
+/// # Errors
+/// Lỗi catalog.
+pub async fn list_export_batches(catalog: &Catalog, limit: i64) -> Result<Vec<ExportBatchReport>, String> {
+    let groups = catalog
+        .list_job_groups(GROUP_EXPORT, limit)
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut out = Vec::with_capacity(groups.len());
+    for g in groups {
+        out.push(build_report(catalog, g).await?);
+    }
+    Ok(out)
+}
+
+/// Xoá các lô đã kết thúc khỏi lịch sử (không đụng file đã xuất). Trả số lô đã xoá.
+///
+/// # Errors
+/// Lỗi catalog.
+pub async fn clear_finished_batches(catalog: &Catalog) -> Result<usize, String> {
+    let groups = catalog
+        .list_job_groups(GROUP_EXPORT, 500)
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut removed = 0;
+    for g in groups {
+        let counts = catalog.job_group_counts(g.id).await.map_err(|e| e.to_string())?;
+        if counts.finished() && catalog.delete_job_group(g.id).await.map_err(|e| e.to_string())? {
+            removed += 1;
         }
     }
-
-    Ok(ExportOneOutcome::Written)
+    Ok(removed)
 }
