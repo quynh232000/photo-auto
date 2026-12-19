@@ -6,6 +6,7 @@
 use crate::develop;
 use crate::export::{self, ExportBatchReport};
 use crate::import;
+use crate::luts;
 use crate::presets::{self, PresetItem};
 use crate::state::{AppState, OpenProjectInfo};
 use pa_catalog::{
@@ -228,6 +229,8 @@ pub struct FrameDescriptor {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LoadedCubeLut {
+    /// Hash nội dung `sha256:<hex>` trong kho LUT của dự án (ghi vào `lut_ref.hash`).
+    pub hash: String,
     /// Tên hiển thị (tên file không kèm đường dẫn).
     pub name: String,
     /// Kích thước cạnh LUT (vd. 33 hoặc 65).
@@ -310,9 +313,28 @@ pub async fn develop_load_history(
     catalog.history_recipe(photo_id, seq).await.map_err(|e| e.to_string())
 }
 
-/// Mở hộp thoại chọn file `.cube`, đọc bằng `pa-color` và trả dữ liệu LUT 3D cho GPU.
+/// Đổi LUT đã đọc sang dữ liệu gửi UI (mảng float phẳng, R nhanh nhất).
+fn to_loaded(hash: String, name: String, lut: Lut3D) -> LoadedCubeLut {
+    let mut flat = Vec::with_capacity(lut.data.len() * 3);
+    for rgb in lut.data {
+        flat.extend_from_slice(&rgb);
+    }
+    LoadedCubeLut {
+        hash,
+        name,
+        size: lut.size,
+        data: flat,
+    }
+}
+
+/// Mở hộp thoại chọn file `.cube`, nhập vào kho LUT của dự án (`luts::import_cube`) và trả dữ
+/// liệu LUT 3D cho GPU kèm hash `sha256:<hex>` để ghi vào `lut_ref`.
 #[tauri::command]
-pub async fn develop_pick_cube_lut(app: AppHandle) -> Result<Option<LoadedCubeLut>, String> {
+pub async fn develop_pick_cube_lut(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<LoadedCubeLut>, String> {
+    let root = state.catalog().await?.paths().root.clone();
     let picked = tokio::task::spawn_blocking(move || {
         app.dialog()
             .file()
@@ -329,17 +351,28 @@ pub async fn develop_pick_cube_lut(app: AppHandle) -> Result<Option<LoadedCubeLu
     };
 
     tokio::task::spawn_blocking(move || {
-        let lut = Lut3D::from_cube_file(&path).map_err(|e| e.to_string())?;
+        let (hash, lut) = luts::import_cube(&root, &path)?;
         let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("LUT").to_string();
-        let mut flat = Vec::with_capacity(lut.data.len() * 3);
-        for rgb in lut.data {
-            flat.extend_from_slice(&rgb);
-        }
-        Ok(Some(LoadedCubeLut {
-            name,
-            size: lut.size,
-            data: flat,
-        }))
+        Ok(Some(to_loaded(hash, name, lut)))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Đọc một LUT trong kho của dự án theo `lut_ref.hash` để nạp lên GPU (mở ảnh, áp preset,
+/// hoàn tác, dán recipe có LUT).
+///
+/// - `hash`: dạng `sha256:<hex>`.
+/// - `name`: tên hiển thị lấy từ `lut_ref.name`, trả lại nguyên vẹn.
+///
+/// # Errors
+/// Hash sai định dạng (recipe cũ `local:<tên>`) hoặc LUT không có trong kho.
+#[tauri::command]
+pub async fn develop_load_lut(state: State<'_, AppState>, hash: String, name: String) -> Result<LoadedCubeLut, String> {
+    let root = state.catalog().await?.paths().root.clone();
+    tokio::task::spawn_blocking(move || {
+        let lut = luts::load_lut(&root, &hash)?;
+        Ok(to_loaded(hash, name, lut))
     })
     .await
     .map_err(|e| e.to_string())?

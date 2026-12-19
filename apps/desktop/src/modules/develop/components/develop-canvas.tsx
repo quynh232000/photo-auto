@@ -147,13 +147,17 @@ export function DevelopCanvas({ frame, frameError }: DevelopCanvasProps) {
     };
   }, [frameUrl, frameW, frameH]);
 
-  // Nạp/bỏ LUT sáng tạo.
+  // Nạp/bỏ LUT sáng tạo: chỉ tải texture khi LUT đổi (không phải mỗi lần kéo thanh trượt).
   useEffect(() => {
     const pipeline = pipelineRef.current;
     if (!pipeline) return;
     pipeline.uploadCreativeLut(creativeLut?.lut ?? null);
-    if (loadedRef.current) pipeline.render(beforeMode ? IDENTITY_RECIPE : recipe);
-  }, [creativeLut, beforeMode, recipe]);
+    if (!loadedRef.current) return;
+    const state = useDevelopStore.getState();
+    const active = state.beforeMode ? IDENTITY_RECIPE : state.recipe;
+    pipeline.render(active);
+    state.setHistogram(pipeline.computeHistogram(active));
+  }, [creativeLut]);
 
   // Vẽ lại + tính histogram theo nhịp khung hình khi recipe đổi.
   useEffect(() => {

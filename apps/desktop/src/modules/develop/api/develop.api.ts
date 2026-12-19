@@ -51,8 +51,20 @@ export const listHistory = (photoId: number) =>
 export const loadHistoryRecipe = (photoId: number, seq: number) =>
   command<EditRecipe>("develop_load_history", { photoId, seq });
 
-/** Mở hộp thoại chọn file `.cube` và đọc dữ liệu LUT 3D bằng `pa-color`. */
+/**
+ * Mở hộp thoại chọn file `.cube`, nhập vào kho LUT của dự án và trả dữ liệu LUT 3D kèm hash.
+ * @returns `null` khi người dùng huỷ hộp thoại
+ */
 export const pickCubeLut = () => command<LoadedCubeLut | null>("develop_pick_cube_lut");
+
+/**
+ * Đọc LUT trong kho của dự án theo `lut_ref.hash` (mở ảnh, áp preset, hoàn tác…).
+ * @param hash hash nội dung dạng `sha256:<hex>`
+ * @param name tên hiển thị (`lut_ref.name`), trả lại nguyên vẹn
+ * @throws khi hash sai định dạng (recipe cũ `local:<tên>`) hoặc LUT không có trong dự án
+ */
+export const loadLut = (hash: string, name: string) =>
+  command<LoadedCubeLut>("develop_load_lut", { hash, name });
 
 /** Xuất file sidecar `<ảnh>.pa.json` bên cạnh ảnh gốc; trả đường dẫn file đã ghi. */
 export const writeSidecar = (photoId: number) =>

@@ -114,6 +114,7 @@ Moc Studio là một **ứng dụng desktop local-first**. Mọi việc nặng (
   | `<catalog>/cache/previews` | preview 2048 px từ embedded JPEG | cho lưới/culling |
   | `<catalog>/cache/develop` | ảnh làm việc half-size, linear, f16 nén zstd | LRU, có ngân sách dung lượng (mặc định 20 GB) |
   | `<catalog>/masks` | mask AI và mask cọ (PNG 8-bit / RLE) | tham chiếu từ EditRecipe theo hash |
+  | `<catalog>/luts` | LUT sáng tạo `.cube`, tên file `<sha256>.cube` | chép vào lúc chọn LUT; `lut_ref.hash` = `sha256:<hex>`. Preview và xuất đều đọc từ đây, không phụ thuộc file gốc |
   | `<ảnh>.pa.json` cạnh ảnh gốc | bản sao EditRecipe | bật/tắt được. Ghi nguyên tử. Dùng khi khôi phục catalog |
   | `%APPDATA%/…/models` | model pack ONNX | dùng chung cho các catalog |
   | PostgreSQL (cloud) | tài khoản, license, thiết bị, kích hoạt, preset studio, bản phát hành | |

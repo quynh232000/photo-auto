@@ -29,6 +29,7 @@ tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tokio = { version = "1.54.2", features = ["rt", "sync", "time", "macros", "net", "io-util"] }
 tracing = "0.1.44"
+sha2 = "0.11"
 walkdir = "2"
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
 

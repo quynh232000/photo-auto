@@ -9,6 +9,7 @@ mod develop;
 mod export;
 mod frame_server;
 mod import;
+mod luts;
 mod presets;
 mod protocol;
 mod state;
@@ -47,6 +48,7 @@ pub fn run() {
             commands::develop_history,
             commands::develop_load_history,
             commands::develop_pick_cube_lut,
+            commands::develop_load_lut,
             commands::develop_write_sidecar,
             commands::presets_list,
             commands::presets_save,

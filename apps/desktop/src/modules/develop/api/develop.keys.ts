@@ -13,6 +13,8 @@ export const developKeys = {
   recipe: (photoId: number) => [...developKeys.all, "recipe", photoId] as const,
   /** Lịch sử chỉnh sửa của một ảnh. */
   history: (photoId: number) => [...developKeys.all, "history", photoId] as const,
+  /** LUT sáng tạo trong kho của dự án, theo hash nội dung `sha256:<hex>`. */
+  lut: (hash: string) => [...developKeys.all, "lut", hash] as const,
   /** Danh sách preset của dự án hiện tại. */
   presets: () => [...developKeys.all, "presets"] as const,
   /** Danh sách ảnh trong dự án (dùng cho sidebar trái và filmstrip). */

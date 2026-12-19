@@ -43,6 +43,7 @@ import {
   writeSidecar,
 } from "../api/develop.api";
 import { developKeys } from "../api/develop.keys";
+import { useCreativeLutSync } from "../hooks/use-creative-lut-sync";
 import { useDevelopStore } from "../store/develop.store";
 import { DevelopCanvas } from "./develop-canvas";
 import { DevelopControls } from "./develop-controls";
@@ -72,6 +73,7 @@ function basename(path: string): string {
 export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
   const navigate = useNavigate();
   const qc = useQueryClient();
+  useCreativeLutSync();
   const [hasClipboard, setHasClipboard] = useState(() => getCopiedRecipe() !== null);
   const [toast, setToast] = useState<string | null>(null);
   const [panels, setPanels] = useState<PanelVisibility>({

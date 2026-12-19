@@ -3,9 +3,14 @@
 //! Mỗi lượt xuất đọc `EditRecipe` mới nhất của từng ảnh từ `pa-catalog`, xuất full-size
 //! (ghi nguyên tử `.tmp` → rename), hỗ trợ tạm dừng / huỷ qua `pa-jobs` và cập nhật báo cáo
 //! chi tiết (số thành công, bỏ qua, lỗi từng file) cho UI.
+//!
+//! LUT sáng tạo (`lut_ref`, bước 10) được tra trong kho LUT của dự án theo hash ([`crate::luts`]),
+//! mỗi LUT chỉ đọc một lần cho cả lô. Ảnh có `lut_ref` mà LUT không tìm thấy được tính là lỗi,
+//! không xuất thiếu LUT (sai màu so với preview).
 
+use crate::luts::LutCache;
 use pa_catalog::{Catalog, DecodeSupport, PhotoId};
-use pa_color::EditRecipe;
+use pa_color::{EditRecipe, Lut3D};
 use pa_jobs::{JobContext, JobError, JobRunner, NewJob, ResourceClass};
 use pa_render::{ExportProfile, render_jpeg_to_file, render_raw_to_file, resolve_output_path};
 use serde::{Deserialize, Serialize};
@@ -110,11 +115,21 @@ pub fn run_export_batch(
         return Ok(());
     }
 
+    let project_root = catalog.paths().root.clone();
+    let mut luts = LutCache::default();
     ctx.progress(0.0);
     for (idx, &photo_id) in payload.photo_ids.iter().enumerate() {
         ctx.check_cancelled()?;
 
-        let res = export_one_photo(catalog, ctx, photo_id, idx + 1, &dest_dir, &payload.profile);
+        let res = export_one_photo(
+            catalog,
+            ctx,
+            photo_id,
+            idx + 1,
+            &dest_dir,
+            &payload.profile,
+            (&project_root, &mut luts),
+        );
         match res {
             Ok(ExportOneOutcome::Written) => report.succeeded += 1,
             Ok(ExportOneOutcome::Skipped) => report.skipped += 1,
@@ -151,6 +166,7 @@ fn export_one_photo(
     seq: usize,
     dest_dir: &Path,
     profile: &ExportProfile,
+    (project_root, luts): (&Path, &mut LutCache),
 ) -> Result<ExportOneOutcome, String> {
     let photo = ctx
         .block_on(catalog.photo(photo_id))
@@ -163,6 +179,16 @@ fn export_one_photo(
         None => EditRecipe::default(),
     };
 
+    // Tra LUT trước khi đụng tới file đích: thiếu LUT thì báo lỗi, không ghi gì.
+    let creative_lut = match &recipe.lut_ref {
+        Some(lref) => Some(
+            luts.get(project_root, &lref.hash)
+                .map_err(|e| format!("{}: LUT \"{}\": {e}", photo.source_path, lref.name))?,
+        ),
+        None => None,
+    };
+    let creative_lut: Option<&Lut3D> = creative_lut.as_deref();
+
     let source_path = Path::new(&photo.source_path);
     let Some(dest_path) =
         resolve_output_path(dest_dir, source_path, seq, profile).map_err(|e| format!("{}: {e}", photo.source_path))?
@@ -172,12 +198,12 @@ fn export_one_photo(
 
     match photo.decode_support {
         DecodeSupport::Full => {
-            render_raw_to_file(source_path, &recipe, None, &dest_path, profile)
+            render_raw_to_file(source_path, &recipe, creative_lut, &dest_path, profile)
                 .map_err(|e| format!("{}: {e}", photo.source_path))?;
         }
         DecodeSupport::PreviewOnly => {
             let jpeg_path = photo.sidecar_jpeg_path.as_deref().map(Path::new).unwrap_or(source_path);
-            render_jpeg_to_file(jpeg_path, &recipe, None, &dest_path, profile)
+            render_jpeg_to_file(jpeg_path, &recipe, creative_lut, &dest_path, profile)
                 .map_err(|e| format!("{}: {e}", photo.source_path))?;
         }
     }

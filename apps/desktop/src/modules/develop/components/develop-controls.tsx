@@ -13,6 +13,7 @@ import {
 } from "@photo-auto/gl-pipeline";
 import { useState } from "react";
 import { pickCubeLut } from "../api/develop.api";
+import { toActiveLut, useSeedLutCache } from "../hooks/use-creative-lut-sync";
 import { useDevelopStore } from "../store/develop.store";
 import { CollapsibleSection } from "./collapsible-section";
 import { HistogramChart } from "./histogram-chart";
@@ -105,6 +106,8 @@ export function DevelopControls({ shot }: DevelopControlsProps) {
   const histogram = useDevelopStore((s) => s.histogram);
   const updateRecipe = useDevelopStore((s) => s.updateRecipe);
   const setCreativeLut = useDevelopStore((s) => s.setCreativeLut);
+  const creativeLutError = useDevelopStore((s) => s.creativeLutError);
+  const seedLutCache = useSeedLutCache();
   const resetRecipe = useDevelopStore((s) => s.resetRecipe);
 
   /** Áp một thay đổi từ thanh trượt; chỉ thao tác đầu tiên sau `onCommitStart` ghi mốc Undo. */
@@ -133,15 +136,14 @@ export function DevelopControls({ shot }: DevelopControlsProps) {
     try {
       const loaded = await pickCubeLut();
       if (!loaded) return;
-      setCreativeLut({
-        name: loaded.name,
-        lut: { size: loaded.size, data: new Float32Array(loaded.data) },
-      });
+      const active = toActiveLut(loaded);
+      seedLutCache(active);
+      setCreativeLut(active);
       updateRecipe(
         (prev) => ({
           ...prev,
           lut_ref: {
-            hash: `local:${loaded.name}`,
+            hash: loaded.hash,
             name: loaded.name,
             strength: prev.lut_ref?.strength ?? 0.8,
             input_space: "rec709_g24",
@@ -408,10 +410,10 @@ export function DevelopControls({ shot }: DevelopControlsProps) {
                 </button>
               )}
             </div>
-            {!creativeLut && recipe.lut_ref && (
+            {recipe.lut_ref && creativeLutError && (
               <p className="text-[10px] text-amber-400/80">
-                Recipe tham chiếu LUT "{recipe.lut_ref.name}" nhưng LUT chưa được nạp. Chọn lại file
-                .cube để xem.
+                Không nạp được LUT "{recipe.lut_ref.name}": {creativeLutError}. Ảnh xuất sẽ báo lỗi
+                cho tới khi chọn lại file .cube.
               </p>
             )}
             {recipe.lut_ref && (

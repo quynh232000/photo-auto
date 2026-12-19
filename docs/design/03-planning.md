@@ -84,6 +84,7 @@ P7 Body reshape                                                       ███�
 - **Đo trước tối ưu (2026-12-14, máy dev i5-10300H):** 0,13 ảnh/s @45 MP khi chạy 3 ảnh đồng thời, thiếu khoảng 4× so với mục tiêu tương đương trên máy dev (~0,5 ảnh/s). Màu chiếm 53% (11 MP/s), encode JPEG 26%, demosaic 13% (45 MP/s), unpack 8%. Chi tiết: [báo cáo đo xuất](../reports/phase-2-export-bench.md).
 - **Tối ưu bước 1–2 (2026-12-14, máy dev):** khâu màu dùng bảng tra 1D + ma trận gộp + nội suy tứ diện nhanh (11 → 44 MP/s), encode JPEG chuyển sang `jpeg-encoder` SIMD (nhanh 2,6×). Tuần tự 6,5 s → 2,46 s/ảnh 37 MP; 3 ảnh đồng thời đạt ~0,46 ảnh/s @45 MP (mục tiêu ~0,5). Golden test ADR-03 vẫn ĐẠT. Còn lại: demosaic, chạy chồng ảnh.
 - **Tối ưu bước 3 (2026-12-14, máy dev):** demosaic nhánh nhanh vùng trong (45 → 343 MP/s), sửa lỗi lệch màu ở viền ảnh (Bayer kẹp sai kênh, góc X-Trans thiếu R/B). Tuần tự 2,14 s/ảnh 37 MP; **3 ảnh đồng thời ~0,57 ảnh/s @45 MP, đạt mục tiêu máy dev**. Còn lại: chạy chồng ảnh, LUT sáng tạo khi xuất, đo máy tham chiếu.
+- **LUT sáng tạo khi xuất (2026-12-19):** kho LUT theo nội dung `<dự án>/luts/<sha256>.cube`, `lut_ref.hash` = `sha256:<hex>` (05 §3). Job xuất tra LUT theo hash (đọc một lần mỗi lô); ảnh tham chiếu LUT không có trong dự án được báo lỗi thay vì xuất sai màu. Preview Develop nạp LUT theo `lut_ref` khi mở ảnh, áp preset, hoàn tác hay dán recipe. Recipe cũ dạng `local:<tên>` cần chọn lại file `.cube`.
 - **Phụ thuộc:** Phase 1.
 
 ### Phase 3 — AI Culling (4–5 tuần)

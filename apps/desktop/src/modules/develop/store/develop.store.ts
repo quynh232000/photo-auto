@@ -2,6 +2,9 @@
  * @module modules/develop/store/develop.store
  * State UI cục bộ của màn hình Develop (Zustand): recipe đang kéo trực tiếp ở 60 fps,
  * chế độ so sánh Trước/Sau, LUT 3D đang nạp trên GPU và ngăn xếp Undo/Redo cục bộ.
+ *
+ * `creativeLut` đi theo `recipe.lut_ref.hash` qua hook `useCreativeLutSync`; chỉ hook đó và
+ * nút chọn `.cube` được đặt giá trị này.
  */
 import {
   defaultRecipe,
@@ -13,6 +16,8 @@ import { create } from "zustand";
 
 /** Dữ liệu LUT sáng tạo đang nạp trên phiên Develop hiện tại. */
 export interface ActiveCreativeLut {
+  /** Hash nội dung `sha256:<hex>` (khớp `recipe.lut_ref.hash` khi đã nạp xong). */
+  hash: string;
   /** Tên hiển thị. */
   name: string;
   /** Dữ liệu LUT phẳng cho `GlColorPipeline`. */
@@ -31,6 +36,8 @@ export interface DevelopState {
   beforeMode: boolean;
   /** LUT 3D sáng tạo đang nạp trên GPU (nếu có). */
   creativeLut: ActiveCreativeLut | null;
+  /** Lỗi nạp LUT mà recipe tham chiếu (LUT không có trong dự án, recipe cũ…), `null` nếu ổn. */
+  creativeLutError: string | null;
   /** Histogram RGB + Luma mới nhất tính từ WebGL2. */
   histogram: HistogramData | null;
   /** Ngăn xếp Undo. */
@@ -58,6 +65,8 @@ export interface DevelopState {
   toggleBeforeMode: () => void;
   /** Đặt hoặc bỏ LUT sáng tạo `.cube`. */
   setCreativeLut: (lut: ActiveCreativeLut | null) => void;
+  /** Ghi hoặc xoá lỗi nạp LUT. */
+  setCreativeLutError: (error: string | null) => void;
   /** Cập nhật dữ liệu histogram mới nhất. */
   setHistogram: (histogram: HistogramData | null) => void;
 }
@@ -71,6 +80,7 @@ export const useDevelopStore = create<DevelopState>((set) => ({
   lastLabel: "Chỉnh màu",
   beforeMode: false,
   creativeLut: null,
+  creativeLutError: null,
   histogram: null,
   past: [],
   future: [],
@@ -137,5 +147,6 @@ export const useDevelopStore = create<DevelopState>((set) => ({
   markSaved: () => set({ dirty: false }),
   toggleBeforeMode: () => set((s) => ({ beforeMode: !s.beforeMode })),
   setCreativeLut: (creativeLut) => set({ creativeLut }),
+  setCreativeLutError: (creativeLutError) => set({ creativeLutError }),
   setHistogram: (histogram) => set({ histogram }),
 }));

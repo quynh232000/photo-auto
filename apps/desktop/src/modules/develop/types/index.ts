@@ -76,6 +76,8 @@ export interface HistoryEntry {
 
 /** LUT 3D `.cube` đã đọc từ đĩa qua Rust. */
 export interface LoadedCubeLut {
+  /** Hash nội dung `sha256:<hex>` trong kho LUT của dự án (giá trị của `lut_ref.hash`). */
+  hash: string;
   /** Tên hiển thị. */
   name: string;
   /** Kích thước mỗi cạnh (2..65). */

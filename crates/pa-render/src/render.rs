@@ -337,4 +337,58 @@ mod tests {
         assert_eq!((r2.width, r2.height), (8, 6));
         assert!(r2.bytes > 0 && tif.exists());
     }
+
+    /// Trung bình kênh R/B của một file JPEG đã xuất.
+    fn mean_rb(path: &Path) -> (f32, f32) {
+        let img = image::open(path).expect("open").to_rgb8();
+        let n = (img.width() * img.height()) as f32;
+        let (r, b) = img
+            .pixels()
+            .fold((0.0, 0.0), |(r, b), p| (r + f32::from(p[0]), b + f32::from(p[2])));
+        (r / n, b / n)
+    }
+
+    /// LUT sáng tạo chỉ áp khi recipe có `lut_ref`, và trộn theo `strength` (bước 10, ADR-03).
+    #[test]
+    fn creative_lut_applies_only_with_lut_ref() {
+        let dir = tempdir().expect("tempdir");
+        let src = dir.path().join("ảnh gốc.jpg");
+        image::RgbImage::from_pixel(32, 24, image::Rgb([200, 120, 60]))
+            .save(&src)
+            .expect("save src");
+
+        // LUT đảo kênh R ↔ B.
+        let mut swap = Lut3D::identity(17);
+        for rgb in &mut swap.data {
+            rgb.swap(0, 2);
+        }
+        let profile = ExportProfile::default();
+        let render = |recipe: &EditRecipe, lut: Option<&Lut3D>, name: &str| {
+            let out = dir.path().join(name);
+            render_jpeg_to_file(&src, recipe, lut, &out, &profile).expect("render");
+            mean_rb(&out)
+        };
+
+        let plain = EditRecipe::default();
+        let (r0, b0) = render(&plain, None, "none.jpg");
+        assert!(r0 > b0 + 50.0, "ảnh gốc ấm: r={r0} b={b0}");
+
+        // Có LUT nhưng recipe không tham chiếu: bỏ qua LUT.
+        let (r1, b1) = render(&plain, Some(&swap), "no-ref.jpg");
+        assert!((r1 - r0).abs() < 1.0 && (b1 - b0).abs() < 1.0);
+
+        let mut with_ref = EditRecipe {
+            lut_ref: Some(pa_color::LutRef {
+                strength: 1.0,
+                ..pa_color::LutRef::default()
+            }),
+            ..EditRecipe::default()
+        };
+        let (r2, b2) = render(&with_ref, Some(&swap), "full.jpg");
+        assert!((r2 - b0).abs() < 3.0 && (b2 - r0).abs() < 3.0, "đảo R/B: r={r2} b={b2}");
+
+        with_ref.lut_ref.as_mut().expect("lut_ref").strength = 0.5;
+        let (r3, b3) = render(&with_ref, Some(&swap), "half.jpg");
+        assert!(r3 < r0 && r3 > r2 && b3 > b0 && b3 < b2, "trộn 50%: r={r3} b={b3}");
+    }
 }
