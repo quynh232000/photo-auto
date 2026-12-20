@@ -311,7 +311,7 @@ export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
   };
 
   return (
-    <div className="flex h-full flex-col overflow-hidden bg-[#121214] text-neutral-200 select-none">
+    <div className="bg-canvas flex h-full flex-col overflow-hidden text-neutral-200 select-none">
       <DevelopToolbar
         fileName={fileName}
         position={currentIndex >= 0 ? currentIndex + 1 : null}

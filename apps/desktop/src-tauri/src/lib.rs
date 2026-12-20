@@ -6,6 +6,7 @@
 
 mod ai;
 mod commands;
+mod culling;
 mod develop;
 mod export;
 mod frame_server;
@@ -80,6 +81,10 @@ pub fn run() {
             commands::analysis_cancel,
             commands::analysis_progress,
             commands::analysis_photo,
+            commands::culling_run,
+            commands::culling_clear,
+            commands::culling_overview,
+            commands::culling_burst,
         ])
         .build(tauri::generate_context!())
         .expect("không khởi tạo được ứng dụng Tauri");

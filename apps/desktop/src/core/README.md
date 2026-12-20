@@ -5,8 +5,8 @@ Lớp kỹ thuật **trung lập domain** dùng chung cho mọi module. **Không
 | Thư mục   | Nội dung                                                                                                              |
 | --------- | --------------------------------------------------------------------------------------------------------------------- |
 | `ipc/`    | `command()` gọi lệnh Rust có kiểu, `IpcError`, `setWindowTitle()`. Sau này thêm `loadFrame(key)` cho ảnh lớn (ADR-09) |
-| `ui/`     | component dùng chung: `Page`, `EmptyState`                                                                            |
+| `ui/`     | component dùng chung: nút, biểu tượng, nhóm chọn một, mũ phím, khung trang… (xem [ui/README.md](ui/README.md))                                                                            |
 | `config/` | cấu hình tĩnh lúc build: `brand` (từ `@photo-auto/brand`)                                                             |
-| `lib/`    | hàm tiện ích thuần (chưa có)                                                                                          |
+| `lib/`    | recipe đang sao chép, kiểu mô tả phím tắt                                                                                          |
 
 Dự kiến thêm theo [01-architecture](../../../../docs/design/01-architecture.md): `gl` (bọc `@photo-auto/gl-pipeline`), `virtual-grid`, `hotkeys`, `i18n`.

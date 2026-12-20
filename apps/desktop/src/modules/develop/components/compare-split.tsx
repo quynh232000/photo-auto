@@ -150,7 +150,7 @@ export function CompareSplit({ beforeCanvasRef, visible, auto, onAutoStop }: Com
         {/* Đường kẻ */}
         <div className="absolute top-0 bottom-0 left-1/2 w-px -translate-x-1/2 bg-white/90 shadow-[0_0_4px_rgba(0,0,0,0.6)]" />
         {/* Tay cầm */}
-        <div className="absolute top-1/2 left-1/2 flex h-8 w-8 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/80 bg-black/55 text-white shadow-lg backdrop-blur-sm transition-transform group-hover/split:scale-110 group-focus-visible/split:ring-2 group-focus-visible/split:ring-sky-400">
+        <div className="group-focus-visible/split:ring-lamp-400 absolute top-1/2 left-1/2 flex h-8 w-8 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/80 bg-black/55 text-white shadow-lg backdrop-blur-sm transition-transform group-hover/split:scale-110 group-focus-visible/split:ring-2">
           <svg
             className="h-3.5 w-3.5"
             viewBox="0 0 16 16"

@@ -3,6 +3,7 @@
  * Khối "Thông tin ứng dụng": tên sản phẩm (từ brand), phiên bản, OS, kiến trúc, kiểu build.
  */
 import { brand } from "@/core/config";
+import { PanelCard } from "@/core/ui";
 import { useAppInfo } from "../hooks/use-app-info";
 import { InfoRow } from "./internal/info-row";
 
@@ -10,8 +11,11 @@ import { InfoRow } from "./internal/info-row";
 export function AppInfoPanel() {
   const { data, isLoading, error } = useAppInfo();
   return (
-    <div className="max-w-md rounded-lg border border-neutral-800 p-4">
-      <h2 className="mb-2 font-medium">Thông tin ứng dụng</h2>
+    <PanelCard
+      icon="info"
+      title="Thông tin ứng dụng"
+      description="Gửi kèm các dòng này khi báo lỗi."
+    >
       {isLoading ? <p className="text-neutral-400">Đang tải…</p> : null}
       {error ? <p className="text-red-400">{error.message}</p> : null}
       {data ? (
@@ -22,6 +26,6 @@ export function AppInfoPanel() {
           <InfoRow label="Kiểu build" value={data.profile} />
         </dl>
       ) : null}
-    </div>
+    </PanelCard>
   );
 }

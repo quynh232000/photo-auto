@@ -3,6 +3,7 @@
  * Khối "AI" trong trang Cài đặt: thiết bị đang chạy, GPU của máy, model đã nạp, các lần sập và
  * nút khởi động lại (ADR-02).
  */
+import { Button, PanelCard } from "@/core/ui";
 import { useAiStatus, useRestartAi } from "../hooks/use-ai-status";
 import type { AiStatus } from "../types";
 import { InfoRow } from "./internal/info-row";
@@ -27,8 +28,11 @@ export function AiPanel() {
   const canRestart =
     data !== undefined && (data.state !== "idle" || data.blockedAdapters.length > 0);
   return (
-    <div className="max-w-md rounded-lg border border-neutral-800 p-4">
-      <h2 className="mb-2 font-medium">AI</h2>
+    <PanelCard
+      icon="chip"
+      title="AI"
+      description="Tìm khuôn mặt, đo độ nét và chọn ảnh. Chạy ngay trên máy bạn, không gửi ảnh đi đâu."
+    >
       {error ? <p className="text-sm text-red-400">{error.message}</p> : null}
       {data ? (
         <>
@@ -58,21 +62,20 @@ export function AiPanel() {
             </p>
           ) : null}
           {canRestart ? (
-            <button
-              type="button"
+            <Button
               disabled={restart.isPending || data.state === "starting"}
               onClick={() => restart.mutate()}
               title="Tắt tiến trình AI và thử lại mọi GPU, kể cả GPU đã bị chặn"
-              className="mt-3 rounded border border-neutral-700 px-3 py-1.5 text-xs text-neutral-200 hover:bg-neutral-800 disabled:opacity-50"
+              className="mt-4"
             >
               Khởi động lại AI
-            </button>
+            </Button>
           ) : null}
           {restart.error ? (
             <p className="mt-2 text-sm text-red-400">{restart.error.message}</p>
           ) : null}
         </>
       ) : null}
-    </div>
+    </PanelCard>
   );
 }

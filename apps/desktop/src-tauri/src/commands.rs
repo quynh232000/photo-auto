@@ -4,6 +4,7 @@
 //! Ảnh lớn không đi qua lệnh (ADR-09).
 
 use crate::ai::{self, AiStatus, AnalysisProgress, AnalysisStarted, PhotoAnalysisView};
+use crate::culling::{self, BurstView, CullingOverview, CullingSummary};
 use crate::develop;
 use crate::export::{self, ExportBatchReport};
 use crate::import;
@@ -641,4 +642,33 @@ pub async fn analysis_progress(state: State<'_, AppState>) -> Result<AnalysisPro
 pub async fn analysis_photo(state: State<'_, AppState>, photo_id: i64) -> Result<PhotoAnalysisView, String> {
     let catalog = state.catalog().await?;
     ai::photo_analysis(&catalog, PhotoId(photo_id)).await
+}
+
+/// Lọc tự động: gom nhóm chụp liên tiếp, chấm điểm và áp đề xuất Pick/Reject cho các ảnh đã phân
+/// tích. `strictness` 0..1 (0,5 = mặc định).
+#[tauri::command]
+pub async fn culling_run(state: State<'_, AppState>, strictness: f32) -> Result<CullingSummary, String> {
+    let catalog = state.catalog().await?;
+    culling::run(&catalog, strictness).await
+}
+
+/// Gỡ mọi cờ do AI đặt, giữ điểm và nhóm. Trả số ảnh bị gỡ cờ.
+#[tauri::command]
+pub async fn culling_clear(state: State<'_, AppState>) -> Result<u64, String> {
+    let catalog = state.catalog().await?;
+    catalog.clear_ai_flags().await.map_err(|e| e.to_string())
+}
+
+/// Điểm, đề xuất và nhóm của mọi ảnh đã chấm, kèm độ nghiêm đang dùng.
+#[tauri::command]
+pub async fn culling_overview(state: State<'_, AppState>) -> Result<CullingOverview, String> {
+    let catalog = state.catalog().await?;
+    culling::overview(&catalog).await
+}
+
+/// Ảnh của một nhóm chụp liên tiếp, theo thứ tự chụp.
+#[tauri::command]
+pub async fn culling_burst(state: State<'_, AppState>, burst_id: i64) -> Result<BurstView, String> {
+    let catalog = state.catalog().await?;
+    culling::burst(&catalog, burst_id).await
 }

@@ -183,7 +183,7 @@ export function ToneCurveEditor({ curve, luma, onChange }: ToneCurveEditorProps)
       <svg
         ref={svgRef}
         viewBox={`0 0 ${SIZE} ${SIZE}`}
-        className={`block aspect-square w-full touch-none rounded-md bg-[#111114] ${
+        className={`bg-well block aspect-square w-full touch-none rounded-md ${
           dragIdx !== null
             ? "cursor-grabbing"
             : hoverIdx !== null
@@ -200,7 +200,7 @@ export function ToneCurveEditor({ curve, luma, onChange }: ToneCurveEditorProps)
       >
         {histPath && <path d={histPath} fill="rgba(255,255,255,0.06)" />}
         {[0.25, 0.5, 0.75].map((t) => (
-          <g key={t} stroke="#26262c" strokeWidth={1}>
+          <g key={t} stroke="#2b2b2b" strokeWidth={1}>
             <line x1={t * SIZE} y1={0} x2={t * SIZE} y2={SIZE} />
             <line x1={0} y1={t * SIZE} x2={SIZE} y2={t * SIZE} />
           </g>
@@ -210,7 +210,7 @@ export function ToneCurveEditor({ curve, luma, onChange }: ToneCurveEditorProps)
           y1={SIZE}
           x2={SIZE}
           y2={0}
-          stroke="#3a3a42"
+          stroke="#3d3d3d"
           strokeWidth={1}
           strokeDasharray="4 4"
         />
@@ -222,14 +222,14 @@ export function ToneCurveEditor({ curve, luma, onChange }: ToneCurveEditorProps)
             cx={px * SIZE}
             cy={(1 - py) * SIZE}
             r={i === active ? 5.5 : 4.5}
-            fill={i === active ? "#ffffff" : "#18181c"}
+            fill={i === active ? "#ffffff" : "#1b1b1b"}
             stroke="#e5e5e5"
             strokeWidth={1.4}
           />
         ))}
       </svg>
       {activePoint && (
-        <span className="pointer-events-none absolute top-1.5 left-2 font-mono text-[10px] text-neutral-400">
+        <span className="pointer-events-none absolute top-1.5 left-2 text-[11px] text-neutral-400 tabular-nums">
           {Math.round(activePoint[0] * 255)} → {Math.round(activePoint[1] * 255)}
         </span>
       )}

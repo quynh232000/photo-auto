@@ -13,6 +13,7 @@
     "tauri:build": "node scripts/brand-config.mjs && cargo build --release -p pa-ai-worker && tauri build --config src-tauri/tauri.brand.conf.json"
   },
   "dependencies": {
+    "@fontsource/be-vietnam-pro": "5.3.1",
     "@photo-auto/brand": "workspace:*",
     "@photo-auto/gl-pipeline": "workspace:*",
     "@tanstack/react-query": "^5.108.7",

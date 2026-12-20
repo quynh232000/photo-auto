@@ -184,18 +184,18 @@ export function DevelopControls({ shot, size, sourceSize }: DevelopControlsProps
     : [];
 
   return (
-    <aside className="flex w-[300px] shrink-0 flex-col border-l border-black/40 bg-[#1b1b1f]">
+    <aside className="bg-panel flex w-[300px] shrink-0 flex-col border-l border-black/40">
       {/* ── Histogram + thông số chụp (cố định ở đầu panel) ── */}
       <div className="border-b border-neutral-800/70 px-3 pt-3 pb-2">
         <HistogramChart data={histogram} />
-        <div className="mt-1.5 grid grid-cols-4 text-center font-mono text-[10px] text-neutral-500">
+        <div className="mt-1.5 grid grid-cols-4 text-center text-[11px] text-neutral-500 tabular-nums">
           {[0, 1, 2, 3].map((i) => (
             <span key={i}>{shotParts[i] ?? "—"}</span>
           ))}
         </div>
       </div>
 
-      <div className="flex-1 scrollbar-thin overflow-y-auto">
+      <div className="flex-1 overflow-y-auto">
         {/* ── Cắt & Xoay ── */}
         <CropPanel size={size} sourceSize={sourceSize} />
 
@@ -301,7 +301,7 @@ export function DevelopControls({ shot, size, sourceSize }: DevelopControlsProps
             />
           </div>
           {curveMode === "point" ? (
-            <p className="mt-1.5 text-[10px] leading-4 text-neutral-500">
+            <p className="mt-1.5 text-[11px] leading-4 text-neutral-500">
               Nhấp để thêm điểm, kéo để chỉnh, nhấp đúp vào điểm để xoá.
             </p>
           ) : (
@@ -404,7 +404,7 @@ export function DevelopControls({ shot, size, sourceSize }: DevelopControlsProps
                 type="button"
                 onClick={handlePickLut}
                 title={creativeLut ? "Đổi file .cube" : "Chọn file .cube"}
-                className="flex-1 truncate rounded-md border border-neutral-700/60 bg-[#141417] px-2.5 py-1.5 text-left text-[11px] text-neutral-300 transition-colors hover:border-neutral-500 hover:text-neutral-100"
+                className="bg-well flex-1 truncate rounded-md border border-neutral-700/60 px-2.5 py-1.5 text-left text-[12.5px] text-neutral-300 transition-colors hover:border-neutral-500 hover:text-neutral-100"
               >
                 {creativeLut ? creativeLut.name : "Chọn file .cube…"}
               </button>
@@ -413,14 +413,14 @@ export function DevelopControls({ shot, size, sourceSize }: DevelopControlsProps
                   type="button"
                   title="Bỏ LUT"
                   onClick={handleClearLut}
-                  className="rounded-md border border-neutral-700/60 px-2 py-1.5 text-[11px] text-neutral-500 transition-colors hover:border-red-800 hover:text-red-400"
+                  className="rounded-md border border-neutral-700/60 px-2 py-1.5 text-[12.5px] text-neutral-500 transition-colors hover:border-red-800 hover:text-red-400"
                 >
                   ✕
                 </button>
               )}
             </div>
             {recipe.lut_ref && creativeLutError && (
-              <p className="text-[10px] text-amber-400/80">
+              <p className="text-[11px] text-amber-400/80">
                 Không nạp được LUT "{recipe.lut_ref.name}": {creativeLutError}. Ảnh xuất sẽ báo lỗi
                 cho tới khi chọn lại file .cube.
               </p>
@@ -452,7 +452,7 @@ export function DevelopControls({ shot, size, sourceSize }: DevelopControlsProps
                 }
               />
             )}
-            {lutError && <p className="text-[10px] text-red-400">{lutError}</p>}
+            {lutError && <p className="text-[11px] text-red-400">{lutError}</p>}
           </div>
         </CollapsibleSection>
       </div>
@@ -464,7 +464,7 @@ export function DevelopControls({ shot, size, sourceSize }: DevelopControlsProps
           disabled={!anyModified}
           onClick={resetRecipe}
           title="Đặt lại toàn bộ chỉnh sửa (Ctrl+Shift+R)"
-          className="flex-1 rounded-md border border-neutral-700/70 py-1.5 text-[11px] text-neutral-300 transition-colors hover:border-neutral-500 hover:bg-neutral-800 hover:text-white disabled:opacity-35 disabled:hover:bg-transparent"
+          className="flex-1 rounded-md border border-neutral-700/70 py-1.5 text-[12.5px] text-neutral-300 transition-colors hover:border-neutral-500 hover:bg-neutral-800 hover:text-white disabled:opacity-35 disabled:hover:bg-transparent"
         >
           Đặt lại tất cả
         </button>
@@ -476,7 +476,7 @@ export function DevelopControls({ shot, size, sourceSize }: DevelopControlsProps
 /** Nhãn nhóm nhỏ bên trong một mục (ví dụ "Cân bằng trắng"). */
 function GroupLabel({ children }: { children: React.ReactNode }) {
   return (
-    <div className="mt-2 mb-0.5 text-[9.5px] font-medium tracking-wider text-neutral-500 uppercase first:mt-0">
+    <div className="mt-2 mb-0.5 text-[11px] font-medium text-neutral-500 first:mt-0">
       {children}
     </div>
   );
@@ -493,13 +493,13 @@ function SegmentedTabs<T extends string>({
   options: ReadonlyArray<{ value: T; label: string }>;
 }) {
   return (
-    <div className="flex rounded-md bg-[#121215] p-0.5">
+    <div className="bg-well flex rounded-md p-0.5">
       {options.map((opt) => (
         <button
           key={opt.value}
           type="button"
           onClick={() => onChange(opt.value)}
-          className={`flex-1 rounded-[5px] py-1 text-center text-[10.5px] font-medium transition-colors ${
+          className={`flex-1 rounded-[5px] py-1 text-center text-[12px] font-medium transition-colors ${
             value === opt.value
               ? "bg-neutral-700/80 text-neutral-100"
               : "text-neutral-500 hover:text-neutral-300"

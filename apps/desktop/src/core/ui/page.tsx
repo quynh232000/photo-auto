@@ -12,14 +12,14 @@ export interface PageProps {
   children?: ReactNode;
 }
 
-/** Trang có tiêu đề và vùng nội dung cuộn dọc. */
+/** Trang có tiêu đề lớn, nội dung rộng tối đa 960 px và cuộn dọc. */
 export function Page({ title, children }: PageProps) {
   return (
-    <section className="flex h-full flex-col">
-      <header className="border-b border-neutral-800 px-6 py-4">
-        <h1 className="text-lg font-medium">{title}</h1>
-      </header>
-      <div className="flex-1 overflow-auto p-6">{children}</div>
+    <section className="h-full overflow-auto px-8 py-8">
+      <div className="mx-auto max-w-[960px]">
+        <h1 className="mb-8 text-2xl font-semibold text-neutral-50">{title}</h1>
+        <div>{children}</div>
+      </div>
     </section>
   );
 }

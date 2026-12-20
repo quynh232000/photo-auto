@@ -1,8 +1,42 @@
-/* CSS toàn cục: Tailwind v4 + nền tối mặc định (ảnh được xem trên nền trung tính tối). */
+/* CSS toàn cục: font, bảng màu (token Tailwind v4), control gốc của trình duyệt.
+ *
+ * Nguyên tắc màu: mọi bề mặt là xám TRUNG TÍNH tuyệt đối (R = G = B). Nền ngả màu làm mắt đánh giá
+ * sai cân bằng trắng của ảnh. Màu chỉ dùng để mang nghĩa:
+ *   lamp    hổ phách, như đèn an toàn trong phòng tối: đang chọn, hành động chính, thanh trượt
+ *   emerald giữ (Pick)      red loại (Reject), lỗi      amber sao, cảnh báo
+ */
+@import "@fontsource/be-vietnam-pro/400.css";
+@import "@fontsource/be-vietnam-pro/500.css";
+@import "@fontsource/be-vietnam-pro/600.css";
 @import "tailwindcss";
+
+@theme {
+  --font-sans: "Be Vietnam Pro", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
+
+  /* Bề mặt, tối → sáng: ô nhập, nền ảnh, panel, thanh công cụ, vật nổi. */
+  --color-well: #0e0e0e;
+  --color-canvas: #131313;
+  --color-panel: #1b1b1b;
+  --color-bar: #212121;
+  --color-raised: #2b2b2b;
+
+  /* Chữ phụ sáng hơn mặc định của Tailwind để đọc được trên nền panel. */
+  --color-neutral-500: #8f8f8f;
+  --color-neutral-600: #767676;
+
+  --color-lamp-200: #ffe0b5;
+  --color-lamp-300: #ffca82;
+  --color-lamp-400: #f5b05a;
+  --color-lamp-500: #e2963a;
+  --color-lamp-600: #b87424;
+  --color-lamp-900: #4b3013;
+  --color-lamp-950: #2b1d0d;
+}
 
 :root {
   color-scheme: dark;
+  accent-color: var(--color-lamp-400);
 }
 
 html,
@@ -12,43 +46,55 @@ body,
 }
 
 body {
-  @apply bg-neutral-900 text-neutral-200 antialiased select-none;
+  @apply bg-canvas font-sans text-[13px] text-neutral-200 antialiased select-none;
 }
 
-/* Thanh cuộn mỏng cho sidebar Develop */
-.scrollbar-thin {
-  scrollbar-width: thin;
-  scrollbar-color: #333 transparent;
+:where(button, select, input[type="checkbox"], input[type="range"]):not(:disabled) {
+  cursor: pointer;
 }
-.scrollbar-thin::-webkit-scrollbar {
-  width: 4px;
+
+:focus-visible {
+  outline: 2px solid var(--color-lamp-400);
+  outline-offset: 1px;
 }
-.scrollbar-thin::-webkit-scrollbar-track {
+
+/* Thanh trượt gốc (Develop tự vẽ thanh riêng và đặt input trong suốt lên trên). */
+input[type="range"] {
+  appearance: none;
+  height: 16px;
   background: transparent;
 }
-.scrollbar-thin::-webkit-scrollbar-thumb {
-  background: #333;
-  border-radius: 2px;
-}
-.scrollbar-thin::-webkit-scrollbar-thumb:hover {
-  background: #555;
-}
-
-/* Thanh cuộn ngang mỏng cho filmstrip */
-.filmstrip-scroll {
-  scrollbar-width: thin;
-  scrollbar-color: #333 transparent;
-}
-.filmstrip-scroll::-webkit-scrollbar {
+input[type="range"]::-webkit-slider-runnable-track {
   height: 3px;
-}
-.filmstrip-scroll::-webkit-scrollbar-track {
-  background: transparent;
-}
-.filmstrip-scroll::-webkit-scrollbar-thumb {
-  background: #333;
   border-radius: 2px;
+  background: #454545;
 }
-.filmstrip-scroll::-webkit-scrollbar-thumb:hover {
-  background: #555;
+input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: #d8d8d8;
+}
+input[type="range"]:hover:not(:disabled)::-webkit-slider-thumb {
+  background: #fff;
+}
+input[type="range"]:disabled {
+  opacity: 0.4;
+}
+
+/* Thanh cuộn gọn, cùng kiểu ở mọi vùng. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #454545 transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms;
+    transition-duration: 0.01ms;
+  }
 }

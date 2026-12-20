@@ -2,16 +2,19 @@
  * @module modules/library/components/photo-loupe
  * Chế độ xem lớn một ảnh (preview 2048 px qua `pa://`), kèm thanh EXIF và nút gắn
  * cờ/sao/nhãn nhanh. Mở bằng `Space` / `Enter` hoặc nhấp đúp trên lưới. Ảnh đã phân tích AI thì
- * hiện thêm khung mặt (bật/tắt được) và các số đo.
+ * hiện thêm khung mặt (bật/tắt được) và các số đo; đã lọc tự động thì hiện điểm và lý do gợi ý.
  */
 import { useState } from "react";
+import { useNavigate } from "react-router";
 import { paAssetUrl } from "@/core/ipc";
+import { Button, Icon, IconButton } from "@/core/ui";
+import { explainParts, explainSuggestion, scorePoints, useScoreMap } from "@/modules/culling";
 import { usePhotoAnalysis } from "../hooks/use-analysis";
-import { useSetColorLabel, useSetFlag, useSetRating } from "../hooks/use-library";
-import { basename, COLOR_LABELS, formatShutter } from "../lib/format";
+import { basename, formatShutter } from "../lib/format";
 import { useLibraryStore } from "../store/library.store";
 import type { Photo } from "../types";
 import { FaceOverlay } from "./face-overlay";
+import { PhotoMarks } from "./photo-marks";
 
 /** Thuộc tính của {@link PhotoLoupe}. */
 export interface PhotoLoupeProps {
@@ -25,14 +28,14 @@ export interface PhotoLoupeProps {
 export function PhotoLoupe({ photos, photoId }: PhotoLoupeProps) {
   const setLoupePhotoId = useLibraryStore((s) => s.setLoupePhotoId);
   const selectSingle = useLibraryStore((s) => s.selectSingle);
+  const setBurstReviewId = useLibraryStore((s) => s.setBurstReviewId);
+  const navigate = useNavigate();
 
-  const setFlagMut = useSetFlag();
-  const setRatingMut = useSetRating();
-  const setLabelMut = useSetColorLabel();
   const [showFaces, setShowFaces] = useState(true);
   const analysis = usePhotoAnalysis(photoId).data;
   const faces = analysis?.faces ?? [];
   const quality = analysis?.quality;
+  const score = useScoreMap().get(photoId);
 
   const index = photos.findIndex((p) => p.id === photoId);
   const photo = index >= 0 ? photos[index] : undefined;
@@ -55,161 +58,122 @@ export function PhotoLoupe({ photos, photoId }: PhotoLoupeProps) {
     photo.width > 0 && photo.height > 0 ? `${photo.width}×${photo.height}` : null,
   ].filter(Boolean);
 
+  const burstId = score?.burstId ?? null;
+
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-neutral-950/95">
-      <header className="flex items-center justify-between border-b border-neutral-800 px-4 py-2.5 text-xs">
-        <div className="flex items-center gap-3">
-          <span className="font-medium text-neutral-100">{basename(photo.sourcePath)}</span>
-          <span className="text-neutral-400">
-            {index + 1} / {photos.length}
-          </span>
+    <div className="bg-canvas fixed inset-0 z-50 flex flex-col">
+      <header className="bg-panel flex items-center gap-3 px-4 py-2">
+        <h2 className="truncate text-base font-semibold text-neutral-50">
+          {basename(photo.sourcePath)}
+        </h2>
+        <span className="shrink-0 text-[13px] text-neutral-400 tabular-nums">
+          {index + 1} / {photos.length}
+        </span>
+        <span className="min-w-0 flex-1 truncate text-[13px] text-neutral-400">
+          {exifParts.join(" · ") || "Không có thông số chụp"}
+        </span>
+        <div className="flex items-center gap-1.5">
+          {score && burstId !== null ? (
+            <Button
+              icon="stack"
+              title="Duyệt nhóm chụp liên tiếp (G)"
+              onClick={() => {
+                setLoupePhotoId(null);
+                setBurstReviewId(burstId);
+              }}
+            >
+              Nhóm {score.burstSize} ảnh
+            </Button>
+          ) : null}
+          <Button
+            icon="sliders"
+            title="Chỉnh màu (D)"
+            onClick={() => {
+              setLoupePhotoId(null);
+              void navigate(`/develop/${photo.id}`);
+            }}
+          >
+            Chỉnh màu
+          </Button>
+          <IconButton icon="close" label="Đóng (Esc)" onClick={() => setLoupePhotoId(null)} />
         </div>
-        <button
-          type="button"
-          onClick={() => setLoupePhotoId(null)}
-          className="rounded border border-neutral-700 px-2.5 py-1 text-neutral-200 hover:bg-neutral-800"
-        >
-          Đóng (Esc)
-        </button>
       </header>
 
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden p-4">
-        <button
-          type="button"
-          disabled={index <= 0}
-          onClick={() => go(-1)}
-          aria-label="Ảnh trước"
-          className="absolute left-4 z-10 rounded-full bg-neutral-900/80 px-3 py-2 text-sm text-neutral-200 hover:bg-neutral-800 disabled:opacity-25"
-        >
-          ←
-        </button>
-
+      <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden p-4">
+        <LoupeArrow dir="left" disabled={index <= 0} onClick={() => go(-1)} />
         {/* Khung cha co theo đúng kích thước ảnh để khung mặt đặt theo phần trăm. */}
         <div className="relative grid max-h-full max-w-full grid-rows-[minmax(0,1fr)]">
           <img
             src={paAssetUrl("previews", photo.fileHash)}
             alt={basename(photo.sourcePath)}
-            className="block max-h-[calc(100vh-8rem)] max-w-full"
+            className="block max-h-[calc(100vh-8.5rem)] max-w-full"
           />
           {showFaces && faces.length > 0 ? <FaceOverlay faces={faces} /> : null}
         </div>
-
-        <button
-          type="button"
-          disabled={index >= photos.length - 1}
-          onClick={() => go(1)}
-          aria-label="Ảnh tiếp"
-          className="absolute right-4 z-10 rounded-full bg-neutral-900/80 px-3 py-2 text-sm text-neutral-200 hover:bg-neutral-800 disabled:opacity-25"
-        >
-          →
-        </button>
+        <LoupeArrow dir="right" disabled={index >= photos.length - 1} onClick={() => go(1)} />
       </div>
 
-      <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-neutral-800 px-4 py-2.5 text-xs">
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() =>
-                setFlagMut.mutate({
-                  ids: [photo.id],
-                  flag: photo.flag === "pick" ? "none" : "pick",
-                })
-              }
-              className={`rounded px-2 py-1 ${
-                photo.flag === "pick"
-                  ? "bg-emerald-600 text-white"
-                  : "border border-neutral-700 text-neutral-300 hover:bg-neutral-800"
-              }`}
-            >
-              Pick (P)
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                setFlagMut.mutate({
-                  ids: [photo.id],
-                  flag: photo.flag === "reject" ? "none" : "reject",
-                })
-              }
-              className={`rounded px-2 py-1 ${
-                photo.flag === "reject"
-                  ? "bg-red-600 text-white"
-                  : "border border-neutral-700 text-neutral-300 hover:bg-neutral-800"
-              }`}
-            >
-              Reject (X)
-            </button>
-          </div>
-
-          <div className="flex items-center gap-0.5">
-            {[1, 2, 3, 4, 5].map((star) => (
-              <button
-                key={star}
-                type="button"
-                onClick={() =>
-                  setRatingMut.mutate({
-                    ids: [photo.id],
-                    rating: photo.rating === star ? 0 : star,
-                  })
-                }
-                className={`text-base leading-none ${
-                  photo.rating >= star
-                    ? "text-amber-400"
-                    : "text-neutral-600 hover:text-neutral-400"
-                }`}
-              >
-                ★
-              </button>
-            ))}
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            {COLOR_LABELS.map((c) => (
-              <button
-                key={c.value}
-                type="button"
-                title={c.label}
-                onClick={() =>
-                  setLabelMut.mutate({
-                    ids: [photo.id],
-                    label: photo.colorLabel === c.value ? "none" : c.value,
-                  })
-                }
-                className={`h-3.5 w-3.5 rounded-full ${c.dotClass} ${
-                  photo.colorLabel === c.value
-                    ? "ring-2 ring-white ring-offset-1 ring-offset-neutral-950"
-                    : "opacity-45 hover:opacity-100"
-                }`}
-              />
-            ))}
-          </div>
-        </div>
-
-        <div className="flex items-center gap-3 text-neutral-400">
+      <footer className="bg-panel flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-2 text-[13px]">
+        <PhotoMarks photos={[photo]} />
+        <div className="flex items-center gap-4 text-neutral-400">
+          {score ? (
+            <span title={explainParts(score)} className="text-neutral-200">
+              {scorePoints(score)} điểm · {explainSuggestion(score)}
+            </span>
+          ) : null}
           {quality ? (
-            <span title="Số đo thô của AI, dùng để so các ảnh với nhau">
-              Nét {Math.round(quality.sharpness)} · cháy {(quality.highlightClip * 100).toFixed(1)}%
-              · đen {(quality.shadowClip * 100).toFixed(1)}%
+            <span title="Số đo thô của AI, dùng để so các ảnh với nhau" className="tabular-nums">
+              Nét {Math.round(quality.sharpness)} · cháy {percent(quality.highlightClip)} · bệt{" "}
+              {percent(quality.shadowClip)}
             </span>
           ) : null}
           {faces.length > 0 ? (
             <button
               type="button"
               aria-pressed={showFaces}
+              title={showFaces ? "Ẩn khung mặt" : "Hiện khung mặt"}
               onClick={() => setShowFaces((v) => !v)}
-              className={`rounded border px-2 py-1 ${
-                showFaces
-                  ? "border-sky-500 text-sky-300"
-                  : "border-neutral-700 text-neutral-300 hover:bg-neutral-800"
+              className={`flex h-8 items-center gap-1.5 rounded-md px-2.5 transition-colors ${
+                showFaces ? "bg-neutral-700 text-neutral-50" : "hover:bg-raised"
               }`}
             >
+              <Icon name="face" />
               {faces.length} mặt
             </button>
           ) : null}
-          <span>{exifParts.join(" · ") || "Không có EXIF"}</span>
         </div>
       </footer>
     </div>
+  );
+}
+
+/** Tỉ lệ 0..1 → phần trăm một số lẻ, dấu phẩy kiểu Việt. */
+const percent = (ratio: number) =>
+  `${(ratio * 100).toLocaleString("vi-VN", { maximumFractionDigits: 1 })}%`;
+
+/** Nút chuyển ảnh ở mép trái/phải. */
+function LoupeArrow({
+  dir,
+  disabled,
+  onClick,
+}: {
+  dir: "left" | "right";
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  const label = dir === "left" ? "Ảnh trước (←)" : "Ảnh sau (→)";
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      disabled={disabled}
+      onClick={onClick}
+      className={`hover:bg-raised absolute z-10 flex h-11 w-11 items-center justify-center rounded-full bg-black/60 text-neutral-200 transition-colors disabled:opacity-0 ${
+        dir === "left" ? "left-4" : "right-4"
+      }`}
+    >
+      <Icon name={dir} className="h-5 w-5" />
+    </button>
   );
 }

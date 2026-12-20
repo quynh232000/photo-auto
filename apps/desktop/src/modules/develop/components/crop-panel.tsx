@@ -112,13 +112,15 @@ export function CropPanel({ size, sourceSize }: CropPanelProps) {
             type="button"
             disabled={!size}
             onClick={enterCrop}
-            className="flex items-center justify-center gap-2 rounded-md border border-neutral-700/70 bg-neutral-800/70 py-1.5 text-[11.5px] text-neutral-200 transition-colors hover:border-neutral-600 hover:bg-neutral-700/70 disabled:opacity-40"
+            className="flex items-center justify-center gap-2 rounded-md border border-neutral-700/70 bg-neutral-800/70 py-1.5 text-[13px] text-neutral-200 transition-colors hover:border-neutral-600 hover:bg-neutral-700/70 disabled:opacity-40"
           >
             <CropIcon />
             Cắt & xoay ảnh
-            <kbd className="rounded bg-black/40 px-1 font-mono text-[10px] text-neutral-400">R</kbd>
+            <kbd className="rounded bg-black/40 px-1 text-[11px] text-neutral-400 tabular-nums">
+              R
+            </kbd>
           </button>
-          <p className="text-center font-mono text-[10.5px] text-neutral-500">
+          <p className="text-center text-[12px] text-neutral-500 tabular-nums">
             {recipe.crop && info ? info.text : "Chưa cắt"}
           </p>
         </div>
@@ -127,12 +129,12 @@ export function CropPanel({ size, sourceSize }: CropPanelProps) {
           {/* Tỉ lệ */}
           <div>
             <div className="mb-1.5 flex items-center justify-between">
-              <span className="text-[10.5px] text-neutral-400">Tỉ lệ</span>
+              <span className="text-[12px] text-neutral-400">Tỉ lệ</span>
               <button
                 type="button"
                 onClick={swap}
                 title="Đảo dọc ↔ ngang (X)"
-                className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] text-neutral-400 hover:bg-neutral-800 hover:text-neutral-100"
+                className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[12px] text-neutral-400 hover:bg-neutral-800 hover:text-neutral-100"
               >
                 <svg
                   className="h-3.5 w-3.5"
@@ -154,9 +156,9 @@ export function CropPanel({ size, sourceSize }: CropPanelProps) {
                   key={a.id}
                   type="button"
                   onClick={() => chooseAspect(a.id)}
-                  className={`rounded px-1 py-1 text-[10.5px] transition-colors ${
+                  className={`rounded px-1 py-1 text-[12px] transition-colors ${
                     aspect === a.id
-                      ? "bg-sky-600/25 text-sky-200 ring-1 ring-sky-500/50"
+                      ? "bg-lamp-600/25 text-lamp-200 ring-lamp-500/50 ring-1"
                       : "bg-neutral-800/80 text-neutral-400 hover:bg-neutral-700 hover:text-neutral-100"
                   }`}
                 >
@@ -210,7 +212,7 @@ export function CropPanel({ size, sourceSize }: CropPanelProps) {
               type="button"
               onClick={cycleCropGuide}
               title="Đổi lưới hướng dẫn (O)"
-              className="flex items-center gap-1.5 rounded px-2 py-1 text-[10.5px] text-neutral-400 hover:bg-neutral-800 hover:text-neutral-100"
+              className="flex items-center gap-1.5 rounded px-2 py-1 text-[12px] text-neutral-400 hover:bg-neutral-800 hover:text-neutral-100"
             >
               <svg
                 className="h-3.5 w-3.5"
@@ -228,7 +230,7 @@ export function CropPanel({ size, sourceSize }: CropPanelProps) {
           </div>
 
           {info && (
-            <div className="rounded-md bg-black/25 px-2.5 py-1.5 text-center font-mono text-[10.5px] text-neutral-300">
+            <div className="rounded-md bg-black/25 px-2.5 py-1.5 text-center text-[12px] text-neutral-300 tabular-nums">
               {info.text}
             </div>
           )}
@@ -237,7 +239,7 @@ export function CropPanel({ size, sourceSize }: CropPanelProps) {
             <button
               type="button"
               onClick={() => setCrop(null, "Đặt lại vùng cắt")}
-              className="rounded px-2 py-1 text-[11px] text-neutral-400 hover:bg-neutral-800 hover:text-neutral-100"
+              className="rounded px-2 py-1 text-[12.5px] text-neutral-400 hover:bg-neutral-800 hover:text-neutral-100"
             >
               Đặt lại
             </button>
@@ -246,7 +248,7 @@ export function CropPanel({ size, sourceSize }: CropPanelProps) {
               type="button"
               onClick={cancelCrop}
               title="Huỷ thay đổi (Esc)"
-              className="rounded-md px-3 py-1 text-[11px] text-neutral-300 hover:bg-neutral-800"
+              className="rounded-md px-3 py-1 text-[12.5px] text-neutral-300 hover:bg-neutral-800"
             >
               Huỷ
             </button>
@@ -254,12 +256,12 @@ export function CropPanel({ size, sourceSize }: CropPanelProps) {
               type="button"
               onClick={finishCrop}
               title="Áp vùng cắt (Enter)"
-              className="rounded-md bg-sky-600 px-3.5 py-1 text-[11px] font-medium text-white hover:bg-sky-500"
+              className="bg-lamp-400 hover:bg-lamp-300 rounded-md px-3.5 py-1 text-[12.5px] font-medium text-neutral-950"
             >
               Xong
             </button>
           </div>
-          <p className="text-[10px] leading-relaxed text-neutral-500">
+          <p className="text-[11px] leading-relaxed text-neutral-500">
             Kéo góc/cạnh để đổi cỡ (Shift giữ tỉ lệ, Alt quanh tâm), kéo trong khung để di chuyển,
             kéo ngoài khung để xoay. Mũi tên dịch khung (Shift ×10).
           </p>

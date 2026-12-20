@@ -82,7 +82,7 @@ export function ExportProgressDock() {
       <button
         type="button"
         onClick={() => setCollapsed(false)}
-        className="fixed right-4 bottom-4 z-40 flex items-center gap-2 rounded-full border border-neutral-700/70 bg-[#202024] px-3 py-1.5 text-[11px] text-neutral-200 shadow-lg hover:bg-[#2a2a2f]"
+        className="bg-bar hover:bg-raised fixed right-4 bottom-4 z-40 flex items-center gap-2 rounded-full border border-neutral-700/70 px-3 py-1.5 text-[12.5px] text-neutral-200 shadow-lg"
       >
         <span
           className={`h-2 w-2 rounded-full ${
@@ -91,7 +91,7 @@ export function ExportProgressDock() {
                 ? "bg-amber-400"
                 : "bg-emerald-500"
               : anyRunning
-                ? "animate-pulse bg-sky-400"
+                ? "bg-lamp-400 animate-pulse"
                 : "bg-amber-400"
           }`}
         />
@@ -156,7 +156,7 @@ function BatchCard({ batch: b, clock, now, onCollapse, onDismiss }: BatchCardPro
       : "bg-emerald-500"
     : b.paused
       ? "bg-amber-400"
-      : "bg-sky-500";
+      : "bg-lamp-500";
   const title = b.finished
     ? b.cancelled > 0
       ? "Đã huỷ"
@@ -170,10 +170,10 @@ function BatchCard({ batch: b, clock, now, onCollapse, onDismiss }: BatchCardPro
         : "Đang chờ…";
 
   return (
-    <div className="shrink-0 overflow-hidden rounded-lg border border-neutral-700/70 bg-[#202024] text-[11px] text-neutral-300 shadow-[0_12px_32px_rgba(0,0,0,0.5)]">
+    <div className="bg-bar shrink-0 overflow-hidden rounded-lg border border-neutral-700/70 text-[12.5px] text-neutral-300 shadow-[0_12px_32px_rgba(0,0,0,0.5)]">
       <div className="flex items-center gap-2 px-3 pt-2.5">
         <span className="flex-1 font-medium text-neutral-100">{title}</span>
-        <span className="font-mono text-neutral-400">
+        <span className="text-neutral-400 tabular-nums">
           {b.completed}/{b.total}
         </span>
         <button
@@ -203,7 +203,7 @@ function BatchCard({ batch: b, clock, now, onCollapse, onDismiss }: BatchCardPro
             style={{ width: `${pct}%` }}
           />
         </div>
-        <div className="mt-1.5 flex justify-between text-[10.5px] text-neutral-500">
+        <div className="mt-1.5 flex justify-between text-[12px] text-neutral-500">
           <span>
             {b.succeeded} xong
             {b.skipped > 0 && ` · ${b.skipped} bỏ qua`}
@@ -221,7 +221,7 @@ function BatchCard({ batch: b, clock, now, onCollapse, onDismiss }: BatchCardPro
       </div>
 
       {showErrors && b.errors.length > 0 && (
-        <div className="mx-3 mt-2 max-h-28 scrollbar-thin overflow-y-auto rounded border border-red-900/50 bg-red-950/30 p-2 text-[10.5px] text-red-300">
+        <div className="mx-3 mt-2 max-h-28 overflow-y-auto rounded border border-red-900/50 bg-red-950/30 p-2 text-[12px] text-red-300">
           {b.errors.map((e) => (
             <div key={`${e.photoId ?? "x"}:${e.message}`} className="break-all">
               {e.message}
@@ -235,7 +235,7 @@ function BatchCard({ batch: b, clock, now, onCollapse, onDismiss }: BatchCardPro
 
       <div className="mt-2.5 flex items-center gap-1.5 border-t border-neutral-800/80 px-2 py-1.5">
         <span
-          className="min-w-0 flex-1 truncate px-1 text-[10.5px] text-neutral-500"
+          className="min-w-0 flex-1 truncate px-1 text-[12px] text-neutral-500"
           title={b.destDir}
         >
           {b.destDir}
@@ -285,7 +285,7 @@ function DockBtn({
     <button
       type="button"
       onClick={onClick}
-      className={`shrink-0 rounded px-2 py-1 text-[10.5px] transition-colors ${
+      className={`shrink-0 rounded px-2 py-1 text-[12px] transition-colors ${
         danger
           ? "text-red-300 hover:bg-red-950/50"
           : "text-neutral-300 hover:bg-neutral-700/60 hover:text-neutral-100"

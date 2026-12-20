@@ -1,0 +1,141 @@
+/**
+ * @module modules/library/components/selection-bar
+ * Thanh thao tác nổi dưới lưới, hiện khi có ảnh được chọn: gắn cờ/sao/nhãn, dán chỉnh sửa, áp
+ * preset và mở Chỉnh màu cho các ảnh đó.
+ */
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router";
+import { getCopiedRecipe, subscribeRecipeClipboard } from "@/core/lib/recipe-clipboard";
+import { Button, IconButton } from "@/core/ui";
+import { applyRecipeBatch, listLibraryPresets } from "../api/library.api";
+import { useLibraryStore } from "../store/library.store";
+import type { Photo } from "../types";
+import { PhotoMarks } from "./photo-marks";
+
+/** Thời gian hiện thông báo kết quả (ms). */
+const NOTICE_MS = 2500;
+
+/** Thuộc tính của {@link SelectionBar}. */
+export interface SelectionBarProps {
+  /** Ảnh đang hiển thị trên lưới (để tra ảnh được chọn). */
+  photos: Photo[];
+}
+
+/** Thanh thao tác cho vùng chọn; ẩn khi chưa chọn ảnh nào. */
+export function SelectionBar({ photos }: SelectionBarProps) {
+  const navigate = useNavigate();
+  const selectedIds = useLibraryStore((s) => s.selectedIds);
+  const activeId = useLibraryStore((s) => s.activeId);
+  const clearSelection = useLibraryStore((s) => s.clearSelection);
+  const [hasCopied, setHasCopied] = useState(() => getCopiedRecipe() !== null);
+  const [notice, setNotice] = useState<{ text: string; ok: boolean } | null>(null);
+  const presets = useQuery({ queryKey: ["library", "presets"], queryFn: listLibraryPresets }).data;
+
+  useEffect(() => subscribeRecipeClipboard(() => setHasCopied(getCopiedRecipe() !== null)), []);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(null), NOTICE_MS);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  const selected = useMemo(() => {
+    const ids = new Set(selectedIds);
+    return photos.filter((p) => ids.has(p.id));
+  }, [photos, selectedIds]);
+  const target = activeId ?? selectedIds[0];
+  if (selected.length === 0 || target === undefined) return null;
+
+  /** Chạy một lệnh áp hàng loạt rồi báo kết quả ngay trên thanh. */
+  const report = async (run: () => Promise<string>) => {
+    try {
+      setNotice({ text: await run(), ok: true });
+    } catch (e) {
+      setNotice({ text: e instanceof Error ? e.message : String(e), ok: false });
+    }
+  };
+
+  const paste = () => {
+    const copied = getCopiedRecipe();
+    if (!copied) return;
+    void report(async () => {
+      const n = await applyRecipeBatch(selectedIds, copied, false, "Dán chỉnh sửa");
+      return `Đã dán lên ${n} ảnh`;
+    });
+  };
+  const applyPreset = (id: string) => {
+    const preset = presets?.find((p) => p.id === id);
+    if (!preset) return;
+    void report(async () => {
+      const n = await applyRecipeBatch(
+        selectedIds,
+        preset.recipe,
+        preset.includeWbExposure,
+        `Áp preset ${preset.name}`,
+      );
+      return `Đã áp "${preset.name}" cho ${n} ảnh`;
+    });
+  };
+
+  return (
+    <div className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex flex-col items-center gap-2 px-4">
+      {notice ? (
+        <p
+          role="status"
+          className={`bg-raised rounded-md px-3 py-1.5 text-[13px] shadow-lg ${notice.ok ? "text-emerald-300" : "text-red-300"}`}
+        >
+          {notice.text}
+        </p>
+      ) : null}
+      <div
+        role="toolbar"
+        aria-label="Thao tác với ảnh đã chọn"
+        className="bg-raised pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-x-4 gap-y-1 rounded-xl py-1.5 pr-1.5 pl-4 shadow-[0_12px_40px_rgba(0,0,0,0.6)] ring-1 ring-white/10"
+      >
+        <span className="text-[13px] font-medium whitespace-nowrap text-neutral-100 tabular-nums">
+          {selected.length.toLocaleString("vi-VN")} ảnh
+        </span>
+        <PhotoMarks photos={selected} />
+        <div className="flex items-center gap-1">
+          {hasCopied ? (
+            <Button variant="ghost" className="hover:bg-neutral-700" onClick={paste}>
+              Dán chỉnh sửa
+            </Button>
+          ) : null}
+          {(presets?.length ?? 0) > 0 ? (
+            <select
+              value=""
+              aria-label="Áp preset cho ảnh đã chọn"
+              onChange={(e) => {
+                applyPreset(e.target.value);
+                e.currentTarget.blur();
+              }}
+              className="bg-raised h-8 w-28 rounded-md px-2 text-[13px] text-neutral-200 outline-none hover:bg-neutral-700"
+            >
+              <option value="">Áp preset</option>
+              {presets?.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          ) : null}
+          <Button
+            icon="sliders"
+            title="Chỉnh màu (D)"
+            className="bg-neutral-700 hover:bg-neutral-600"
+            onClick={() => void navigate(`/develop/${target}`)}
+          >
+            Chỉnh màu
+          </Button>
+          <IconButton
+            icon="close"
+            label="Bỏ chọn (Esc)"
+            className="hover:bg-neutral-700"
+            onClick={clearSelection}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -95,8 +95,8 @@ export function DevelopLeftPanel({
   const historyNewestFirst = [...history].reverse();
 
   return (
-    <aside className="flex w-[240px] shrink-0 flex-col border-r border-black/40 bg-[#1b1b1f]">
-      <div className="flex-1 scrollbar-thin overflow-y-auto">
+    <aside className="bg-panel flex w-[240px] shrink-0 flex-col border-r border-black/40">
+      <div className="flex-1 overflow-y-auto">
         {/* ── Preset ── */}
         <CollapsibleSection
           title="Preset"
@@ -138,7 +138,7 @@ export function DevelopLeftPanel({
                   setCreating(false);
                 });
               }}
-              className="mb-2 flex flex-col gap-1.5 rounded-md border border-neutral-700/60 bg-[#141417] p-2"
+              className="bg-well mb-2 flex flex-col gap-1.5 rounded-md border border-neutral-700/60 p-2"
             >
               <input
                 // biome-ignore lint/a11y/noAutofocus: người dùng vừa bấm "+" để gõ tên preset
@@ -148,14 +148,13 @@ export function DevelopLeftPanel({
                 onChange={(e) => setPresetName(e.target.value)}
                 onKeyDown={(e) => e.key === "Escape" && setCreating(false)}
                 placeholder="Tên preset"
-                className="rounded border border-neutral-700/70 bg-[#0f0f12] px-2 py-1 text-[11px] text-neutral-200 outline-none focus:border-sky-600"
+                className="bg-well focus:border-lamp-600 rounded border border-neutral-700/70 px-2 py-1 text-[12.5px] text-neutral-200 outline-none"
               />
-              <label className="flex items-center gap-1.5 text-[10.5px] text-neutral-400">
+              <label className="flex items-center gap-1.5 text-[12px] text-neutral-400">
                 <input
                   type="checkbox"
                   checked={includeWb}
                   onChange={(e) => setIncludeWb(e.target.checked)}
-                  className="accent-sky-500"
                 />
                 Gồm cân bằng trắng và phơi sáng
               </label>
@@ -163,14 +162,14 @@ export function DevelopLeftPanel({
                 <button
                   type="button"
                   onClick={() => setCreating(false)}
-                  className="rounded px-2 py-0.5 text-[10.5px] text-neutral-400 hover:text-neutral-200"
+                  className="rounded px-2 py-0.5 text-[12px] text-neutral-400 hover:text-neutral-200"
                 >
                   Huỷ
                 </button>
                 <button
                   type="submit"
                   disabled={!presetName.trim() || busy}
-                  className="rounded bg-sky-600 px-2.5 py-0.5 text-[10.5px] font-medium text-white hover:bg-sky-500 disabled:opacity-35"
+                  className="bg-lamp-400 hover:bg-lamp-300 rounded px-2.5 py-0.5 text-[12px] font-medium text-neutral-950 disabled:opacity-35"
                 >
                   Tạo
                 </button>
@@ -184,7 +183,7 @@ export function DevelopLeftPanel({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Tìm preset…"
-              className="mb-1.5 w-full rounded-md border border-neutral-800 bg-[#141417] px-2 py-1 text-[11px] text-neutral-200 outline-none placeholder:text-neutral-600 focus:border-neutral-600"
+              className="bg-well mb-1.5 w-full rounded-md border border-neutral-800 px-2 py-1 text-[12.5px] text-neutral-200 outline-none placeholder:text-neutral-600 focus:border-neutral-600"
             />
           )}
 
@@ -196,8 +195,8 @@ export function DevelopLeftPanel({
                     type="button"
                     onClick={() => applyPreset(pr)}
                     title={`Áp preset "${pr.name}"`}
-                    className={`flex-1 truncate rounded px-2 py-1 text-left text-[11px] transition-colors hover:bg-neutral-800/70 hover:text-white ${
-                      lastApplied === pr.id ? "text-sky-300" : "text-neutral-300"
+                    className={`flex-1 truncate rounded px-2 py-1 text-left text-[12.5px] transition-colors hover:bg-neutral-800/70 hover:text-white ${
+                      lastApplied === pr.id ? "text-lamp-300" : "text-neutral-300"
                     }`}
                   >
                     {pr.name}
@@ -206,7 +205,7 @@ export function DevelopLeftPanel({
                     type="button"
                     title="Xoá preset"
                     onClick={() => onDeletePreset(pr.id)}
-                    className="px-1.5 text-[10px] text-transparent transition-colors group-hover/preset:text-neutral-600 group-hover/preset:hover:text-red-400"
+                    className="px-1.5 text-[11px] text-transparent transition-colors group-hover/preset:text-neutral-600 group-hover/preset:hover:text-red-400"
                   >
                     ✕
                   </button>
@@ -214,7 +213,7 @@ export function DevelopLeftPanel({
               ))}
             </ul>
           ) : (
-            <p className="py-2 text-[10.5px] leading-4 text-neutral-600">
+            <p className="py-2 text-[12px] leading-4 text-neutral-600">
               {presets.length === 0
                 ? "Chưa có preset. Bấm + để tạo từ ảnh này, hoặc nhập .xmp từ Lightroom."
                 : "Không có preset khớp."}
@@ -227,7 +226,7 @@ export function DevelopLeftPanel({
           title="Lịch sử"
           trailing={
             history.length > 0 ? (
-              <span className="pr-1 text-[10px] text-neutral-600">{history.length}</span>
+              <span className="pr-1 text-[11px] text-neutral-600">{history.length}</span>
             ) : undefined
           }
         >
@@ -239,12 +238,12 @@ export function DevelopLeftPanel({
                     type="button"
                     onClick={() => onRestoreHistory(item.seq)}
                     title="Quay về mốc này"
-                    className={`flex w-full items-center gap-2 rounded px-2 py-1 text-left text-[11px] transition-colors hover:bg-neutral-800/70 ${
+                    className={`flex w-full items-center gap-2 rounded px-2 py-1 text-left text-[12.5px] transition-colors hover:bg-neutral-800/70 ${
                       i === 0 ? "bg-neutral-800/50 text-neutral-100" : "text-neutral-400"
                     }`}
                   >
                     <span className="flex-1 truncate">{item.label}</span>
-                    <span className="shrink-0 font-mono text-[9.5px] text-neutral-600">
+                    <span className="shrink-0 text-[11px] text-neutral-600 tabular-nums">
                       {formatTime(item.createdAt)}
                     </span>
                   </button>
@@ -252,7 +251,7 @@ export function DevelopLeftPanel({
               ))}
             </ul>
           ) : (
-            <p className="py-2 text-[10.5px] text-neutral-600">Chưa có lịch sử chỉnh sửa.</p>
+            <p className="py-2 text-[12px] text-neutral-600">Chưa có lịch sử chỉnh sửa.</p>
           )}
         </CollapsibleSection>
       </div>
@@ -263,7 +262,7 @@ export function DevelopLeftPanel({
           type="button"
           onClick={onCopy}
           title="Sao chép chỉnh sửa (Ctrl+Shift+C)"
-          className="flex-1 rounded-md border border-neutral-700/70 py-1.5 text-[11px] text-neutral-300 transition-colors hover:border-neutral-500 hover:bg-neutral-800 hover:text-white"
+          className="flex-1 rounded-md border border-neutral-700/70 py-1.5 text-[12.5px] text-neutral-300 transition-colors hover:border-neutral-500 hover:bg-neutral-800 hover:text-white"
         >
           Sao chép
         </button>
@@ -272,7 +271,7 @@ export function DevelopLeftPanel({
           onClick={onPaste}
           disabled={!hasClipboard}
           title="Dán chỉnh sửa (Ctrl+Shift+V)"
-          className="flex-1 rounded-md border border-neutral-700/70 py-1.5 text-[11px] text-neutral-300 transition-colors hover:border-neutral-500 hover:bg-neutral-800 hover:text-white disabled:opacity-35 disabled:hover:bg-transparent"
+          className="flex-1 rounded-md border border-neutral-700/70 py-1.5 text-[12.5px] text-neutral-300 transition-colors hover:border-neutral-500 hover:bg-neutral-800 hover:text-white disabled:opacity-35 disabled:hover:bg-transparent"
         >
           Dán
         </button>
@@ -303,7 +302,7 @@ function IconBtn({
       disabled={disabled}
       className={`flex h-5 w-5 items-center justify-center rounded transition-colors disabled:opacity-30 ${
         active
-          ? "bg-sky-600/25 text-sky-300"
+          ? "bg-lamp-600/25 text-lamp-300"
           : "text-neutral-500 hover:bg-neutral-800 hover:text-neutral-200"
       }`}
     >

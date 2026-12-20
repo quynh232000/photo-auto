@@ -3,6 +3,7 @@
  * Phím tắt chuẩn photographer cho lưới ảnh và chế độ xem lớn:
  * - `P` (Pick), `X` (Reject), `U` (bỏ cờ)
  * - `0`–`5` (sao), `6`–`9` (nhãn Đỏ/Vàng/Lục/Lam), `Shift+0` (bỏ nhãn màu)
+ * - `G` (duyệt nhóm chụp liên tiếp của ảnh đang trỏ)
  * - Mũi tên trái/phải/lên/xuống (di chuyển ảnh đang trỏ)
  * - `Space` / `Enter` (bật/tắt chế độ xem lớn Loupe), `Escape` (đóng Loupe / bỏ chọn)
  */
@@ -15,6 +16,7 @@ import { useSetColorLabel, useSetFlag, useSetRating } from "./use-library";
 /** Kiểm tra sự kiện bàn phím có đang xảy ra trong ô nhập liệu hay không. */
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
+  if (target instanceof HTMLInputElement && target.type === "checkbox") return false;
   const tag = target.tagName;
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
 }
@@ -27,12 +29,18 @@ const KEY_TO_LABEL: Record<string, ColorLabel> = {
 };
 
 /**
- * Gắn phím tắt cho màn hình Thư viện.
+ * Gắn phím tắt cho màn hình Thư viện. Nghỉ khi màn duyệt nhóm đang mở (màn đó có phím riêng).
  * @param orderedIds danh sách id ảnh theo thứ tự đang hiển thị trên lưới
  * @param columns số cột hiện tại của lưới (dùng cho phím mũi tên lên/xuống)
+ * @param burstOf tra nhóm chụp liên tiếp của một ảnh (`null` = ảnh lẻ hoặc chưa lọc)
  * @param enabled bật khi đã mở dự án và có ảnh
  */
-export function useLibraryShortcuts(orderedIds: number[], columns: number, enabled: boolean) {
+export function useLibraryShortcuts(
+  orderedIds: number[],
+  columns: number,
+  burstOf: (photoId: number) => number | null,
+  enabled: boolean,
+) {
   const navigate = useNavigate();
   const setFlagMut = useSetFlag();
   const setRatingMut = useSetRating();
@@ -45,6 +53,7 @@ export function useLibraryShortcuts(orderedIds: number[], columns: number, enabl
       if (isEditableTarget(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
 
       const state = useLibraryStore.getState();
+      if (state.burstReviewId !== null) return;
       const targets =
         state.loupePhotoId !== null
           ? [state.loupePhotoId]
@@ -117,6 +126,17 @@ export function useLibraryShortcuts(orderedIds: number[], columns: number, enabl
         return;
       }
 
+      if (lower === "g") {
+        const targetId = state.loupePhotoId ?? state.activeId ?? state.selectedIds[0];
+        const burstId = targetId !== undefined ? burstOf(targetId) : null;
+        if (burstId !== null) {
+          e.preventDefault();
+          state.setLoupePhotoId(null);
+          state.setBurstReviewId(burstId);
+        }
+        return;
+      }
+
       if (lower === "p" || lower === "x" || lower === "u") {
         e.preventDefault();
         const flag: Flag = lower === "p" ? "pick" : lower === "x" ? "reject" : "none";
@@ -145,5 +165,5 @@ export function useLibraryShortcuts(orderedIds: number[], columns: number, enabl
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [orderedIds, columns, enabled, navigate, setFlagMut, setRatingMut, setLabelMut]);
+  }, [orderedIds, columns, burstOf, enabled, navigate, setFlagMut, setRatingMut, setLabelMut]);
 }

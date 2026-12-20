@@ -49,7 +49,7 @@ export const COLOR_LABELS: ReadonlyArray<{
     barClass: "bg-emerald-500",
     shortcut: "8",
   },
-  { value: "blue", label: "Lam", dotClass: "bg-sky-500", barClass: "bg-sky-500", shortcut: "9" },
+  { value: "blue", label: "Lam", dotClass: "bg-blue-500", barClass: "bg-blue-500", shortcut: "9" },
   {
     value: "purple",
     label: "Tím",

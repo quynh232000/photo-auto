@@ -76,20 +76,17 @@ export function DevelopToolbar({
   onExport,
 }: DevelopToolbarProps) {
   return (
-    <header className="flex h-10 shrink-0 items-center gap-2 border-b border-black/50 bg-[#202024] px-2 text-[11px]">
+    <header className="bg-bar flex h-11 shrink-0 items-center gap-2 border-b border-black/50 px-2 text-[12.5px]">
       {/* Trái: quay lại + tên ảnh */}
       <ToolBtn onClick={onBack} title="Quay lại Thư viện (Esc)">
         <path d="M10 3L5 8l5 5" />
       </ToolBtn>
       <div className="h-4 w-px bg-neutral-700/60" />
-      <span className="text-[10px] font-semibold tracking-wider text-neutral-500 uppercase">
-        Develop
-      </span>
-      <span className="truncate font-medium text-neutral-100" title={fileName}>
+      <span className="truncate text-[13.5px] font-medium text-neutral-100" title={fileName}>
         {fileName}
       </span>
       {position !== null && total > 0 && (
-        <span className="shrink-0 font-mono text-[10px] text-neutral-500">
+        <span className="shrink-0 text-[11px] text-neutral-500 tabular-nums">
           {position}/{total}
         </span>
       )}
@@ -157,11 +154,11 @@ export function DevelopToolbar({
         onClick={onSave}
         disabled={!dirty || saving}
         title={dirty ? "Lưu ngay (tự động lưu sau khi ngừng chỉnh)" : "Mọi thay đổi đã được lưu"}
-        className="flex min-w-[72px] items-center justify-center gap-1.5 rounded px-2 py-1 text-[10.5px] text-neutral-400 transition-colors enabled:hover:bg-neutral-800 enabled:hover:text-neutral-100"
+        className="flex min-w-[72px] items-center justify-center gap-1.5 rounded px-2 py-1 text-[12px] text-neutral-400 transition-colors enabled:hover:bg-neutral-800 enabled:hover:text-neutral-100"
       >
         <span
           className={`h-1.5 w-1.5 rounded-full ${
-            saving ? "animate-pulse bg-sky-400" : dirty ? "bg-amber-400" : "bg-emerald-500"
+            saving ? "bg-lamp-400 animate-pulse" : dirty ? "bg-amber-400" : "bg-emerald-500"
           }`}
         />
         {saving ? "Đang lưu" : dirty ? "Chưa lưu" : "Đã lưu"}
@@ -171,7 +168,7 @@ export function DevelopToolbar({
         type="button"
         onClick={onExport}
         title="Xuất ảnh (Ctrl+Shift+E)"
-        className="flex items-center gap-1.5 rounded-md bg-sky-600 px-3 py-1 text-[11px] font-medium text-white transition-colors hover:bg-sky-500"
+        className="bg-lamp-400 hover:bg-lamp-300 flex items-center gap-1.5 rounded-md px-3 py-1 text-[12.5px] font-medium text-neutral-950 transition-colors"
       >
         <svg
           className="h-3.5 w-3.5"
@@ -211,12 +208,12 @@ function ToolBtn({
       onClick={onClick}
       disabled={disabled}
       title={title}
-      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded transition-colors ${
+      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors ${
         active ? "text-neutral-100" : "text-neutral-500 hover:text-neutral-200"
       } hover:bg-neutral-800 disabled:opacity-30 disabled:hover:bg-transparent`}
     >
       <svg
-        className="h-3.5 w-3.5"
+        className="h-4 w-4"
         viewBox="0 0 16 16"
         fill="none"
         stroke="currentColor"

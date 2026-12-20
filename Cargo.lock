@@ -2642,6 +2642,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "pa-culling"
+version = "0.1.0"
+dependencies = [
+ "pa-ai",
+ "serde",
+]
+
+[[package]]
 name = "pa-desktop"
 version = "0.1.0"
 dependencies = [
@@ -2649,6 +2657,7 @@ dependencies = [
  "pa-ai",
  "pa-catalog",
  "pa-color",
+ "pa-culling",
  "pa-jobs",
  "pa-raw",
  "pa-render",

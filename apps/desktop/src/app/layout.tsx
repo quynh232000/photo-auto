@@ -1,24 +1,26 @@
 /**
  * @module app/layout
- * Khung cửa sổ: thanh điều hướng bên trái + vùng trang (`<Outlet />`). Đặt tiêu đề cửa sổ theo
- * tên sản phẩm (ADR-11) khi khởi động. Gắn hộp thoại Xuất và khung tiến độ xuất (module `export`)
- * để dùng được từ mọi màn.
+ * Khung cửa sổ: thanh điều hướng hẹp bên trái + vùng trang (`<Outlet />`). Đặt tiêu đề cửa sổ
+ * theo tên sản phẩm (ADR-11) khi khởi động. Gắn hộp thoại Xuất, khung tiến độ xuất (module
+ * `export`) và bảng phím tắt để dùng được từ mọi màn.
  */
-import { useEffect } from "react";
-import { NavLink, Outlet } from "react-router";
+import { type ReactNode, useEffect, useState } from "react";
+import { NavLink, Outlet, useLocation } from "react-router";
 import { brand } from "@/core/config";
 import { setWindowTitle } from "@/core/ipc";
+import { Icon, type IconName } from "@/core/ui";
 import { ExportDialog, ExportProgressDock } from "@/modules/export";
-
-/** Các mục điều hướng chính. Thêm mục khi có route mới. */
-const NAV = [
-  { to: "/library", label: "Thư viện" },
-  { to: "/export", label: "Xuất ảnh" },
-  { to: "/settings", label: "Cài đặt" },
-] as const;
+import { useShortcutsStore } from "./shortcuts/shortcuts.store";
+import { ShortcutsDialog } from "./shortcuts/shortcuts-dialog";
 
 /** Layout gốc cho mọi route. */
 export function RootLayout() {
+  const { pathname } = useLocation();
+  const openShortcuts = useShortcutsStore((s) => s.setOpen);
+  /** Ảnh chỉnh gần nhất trong phiên, để mục "Chỉnh màu" quay lại đúng ảnh đó. */
+  const [lastDevelop, setLastDevelop] = useState<string | null>(null);
+  if (pathname.startsWith("/develop/") && pathname !== lastDevelop) setLastDevelop(pathname);
+
   useEffect(() => {
     setWindowTitle(brand.productName).catch(() => {
       // Chạy trong trình duyệt thường (không có Tauri) thì bỏ qua.
@@ -27,26 +29,74 @@ export function RootLayout() {
 
   return (
     <div className="flex h-full">
-      <nav className="flex w-48 flex-col gap-1 border-r border-neutral-800 p-3">
-        <div className="mb-4 px-2 font-semibold text-neutral-100">{brand.shortName}</div>
-        {NAV.map((item) => (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            className={({ isActive }) =>
-              `rounded px-2 py-1.5 text-sm ${isActive ? "bg-neutral-800 text-neutral-100" : "text-neutral-400 hover:bg-neutral-800/60"}`
-            }
+      <nav
+        aria-label="Điều hướng chính"
+        className="bg-well flex w-[76px] shrink-0 flex-col items-center gap-1 px-1.5 py-3"
+      >
+        <div
+          title={brand.productName}
+          className="text-lamp-400 mb-3 text-[13px] font-semibold tracking-tight"
+        >
+          {brand.shortName}
+        </div>
+        <RailLink to="/library" icon="grid" label="Thư viện" />
+        {lastDevelop ? (
+          <RailLink to={lastDevelop} icon="sliders" label="Chỉnh màu" />
+        ) : (
+          <span
+            title="Chọn một ảnh ở Thư viện rồi bấm D để chỉnh màu"
+            className={`${RAIL_ITEM} text-neutral-600`}
           >
-            {item.label}
-          </NavLink>
-        ))}
+            <RailContent icon="sliders">Chỉnh màu</RailContent>
+          </span>
+        )}
+        <RailLink to="/export" icon="export" label="Xuất ảnh" />
+        <div className="flex-1" />
+        <button
+          type="button"
+          title="Xem phím tắt (? hoặc F1)"
+          onClick={() => openShortcuts(true)}
+          className={`${RAIL_ITEM} ${RAIL_IDLE}`}
+        >
+          <RailContent icon="keyboard">Phím tắt</RailContent>
+        </button>
+        <RailLink to="/settings" icon="settings" label="Cài đặt" />
       </nav>
-      <main className="flex-1 overflow-hidden">
+      <main className="min-w-0 flex-1 overflow-hidden">
         <Outlet />
       </main>
       {/* Xuất ảnh: hộp thoại mở từ mọi màn + khung tiến độ nổi khi đang xuất. */}
       <ExportDialog />
       <ExportProgressDock />
+      <ShortcutsDialog />
     </div>
+  );
+}
+
+const RAIL_ITEM =
+  "flex w-full flex-col items-center gap-1 rounded-lg py-2 text-[11px] leading-none transition-colors";
+const RAIL_IDLE = "text-neutral-400 hover:bg-panel hover:text-neutral-100";
+
+/** Biểu tượng trên, chữ dưới. */
+function RailContent({ icon, children }: { icon: IconName; children: ReactNode }) {
+  return (
+    <>
+      <Icon name={icon} className="h-5 w-5" />
+      <span>{children}</span>
+    </>
+  );
+}
+
+/** Mục điều hướng tới một route. */
+function RailLink({ to, icon, label }: { to: string; icon: IconName; label: string }) {
+  return (
+    <NavLink
+      to={to}
+      className={({ isActive }) =>
+        `${RAIL_ITEM} ${isActive ? "bg-raised text-neutral-50 [&_svg]:text-lamp-400" : RAIL_IDLE}`
+      }
+    >
+      <RailContent icon={icon}>{label}</RailContent>
+    </NavLink>
   );
 }

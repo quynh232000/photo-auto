@@ -16,7 +16,7 @@ export function InfoRow({ label, value }: InfoRowProps) {
   return (
     <div className="flex justify-between gap-8 py-1.5">
       <dt className="text-neutral-400">{label}</dt>
-      <dd className="font-mono">{value}</dd>
+      <dd className="tabular-nums">{value}</dd>
     </div>
   );
 }

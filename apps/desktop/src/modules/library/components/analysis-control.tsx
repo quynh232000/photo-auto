@@ -1,66 +1,69 @@
 /**
  * @module modules/library/components/analysis-control
- * Nút "Phân tích AI" trên thanh công cụ Thư viện: bắt đầu/dừng phân tích ảnh còn thiếu (mặt,
+ * Bước "Phân tích AI" trên đầu trang Thư viện: bắt đầu/dừng phân tích ảnh còn thiếu (mặt,
  * embedding, độ nét), hiện tiến độ và lỗi.
  */
+import { Button, Icon } from "@/core/ui";
 import { useAnalysisProgress, useCancelAnalysis, useStartAnalysis } from "../hooks/use-analysis";
 
-/** Nút phân tích AI kèm tiến độ; ẩn khi dự án chưa có ảnh. */
+/** Bước phân tích AI kèm tiến độ; ẩn khi dự án chưa có ảnh. */
 export function AnalysisControl() {
   const { data } = useAnalysisProgress();
   const start = useStartAnalysis();
   const cancel = useCancelAnalysis();
   if (!data || data.total === 0) return null;
 
-  const count = `${data.analyzed.toLocaleString("vi-VN")}/${data.total.toLocaleString("vi-VN")}`;
+  const total = data.total.toLocaleString("vi-VN");
+  const count = `${data.analyzed.toLocaleString("vi-VN")}/${total}`;
   const error = start.error?.message ?? cancel.error?.message ?? null;
 
   if (data.pending > 0) {
     const percent = Math.round((data.analyzed / data.total) * 100);
     return (
-      <span className="flex items-center gap-2 rounded border border-neutral-700 px-2.5 py-1.5 text-xs text-sky-300">
-        <span>Đang phân tích {count}</span>
-        <span className="h-1.5 w-20 overflow-hidden rounded-full bg-neutral-700">
+      <span className="text-lamp-300 flex items-center gap-2.5" role="status">
+        <span className="tabular-nums">Đang phân tích {count}</span>
+        <span className="h-1 w-32 overflow-hidden rounded-full bg-neutral-700">
           <span
-            className="block h-full bg-sky-400 transition-all"
+            className="bg-lamp-400 block h-full transition-all"
             style={{ width: `${percent}%` }}
           />
         </span>
-        <button
-          type="button"
-          disabled={cancel.isPending}
-          onClick={() => cancel.mutate()}
-          className="text-neutral-400 underline hover:text-neutral-200 disabled:opacity-50"
-        >
+        <Button variant="ghost" disabled={cancel.isPending} onClick={() => cancel.mutate()}>
           Dừng
-        </button>
+        </Button>
       </span>
     );
   }
 
   if (data.analyzed >= data.total) {
-    return <span className="text-xs text-neutral-500">Đã phân tích AI {count}</span>;
+    return (
+      <span className="flex items-center gap-1.5 text-neutral-300">
+        <Icon name="check" className="h-4 w-4 text-emerald-400" />
+        Đã phân tích {total} ảnh
+      </span>
+    );
   }
 
   return (
     <span className="flex items-center gap-2">
-      {error || data.failed > 0 ? (
-        <span
-          title={error ?? data.error ?? undefined}
-          className="max-w-72 truncate text-xs text-red-400"
-        >
-          {error ?? `${data.failed} ảnh lỗi: ${data.error ?? "không rõ"}`}
-        </span>
-      ) : null}
-      <button
-        type="button"
+      <Button
+        variant="primary"
+        icon="sparkle"
         disabled={start.isPending}
         onClick={() => start.mutate()}
         title="Tìm khuôn mặt, đo độ nét và đặc trưng ảnh để chuẩn bị lọc ảnh tự động"
-        className="rounded border border-neutral-700 px-2.5 py-1.5 text-xs text-neutral-200 hover:bg-neutral-800 disabled:opacity-50"
       >
         {data.analyzed > 0 || data.failed > 0 ? `Phân tích tiếp (${count})` : "Phân tích AI"}
-      </button>
+      </Button>
+      {error || data.failed > 0 ? (
+        <span title={error ?? data.error ?? undefined} className="max-w-72 truncate text-red-300">
+          {error ?? `${data.failed} ảnh lỗi: ${data.error ?? "không rõ"}`}
+        </span>
+      ) : data.analyzed === 0 ? (
+        <span className="text-neutral-400">
+          Bước đầu tiên: tìm khuôn mặt và đo độ nét, chạy ngay trên máy bạn.
+        </span>
+      ) : null}
     </span>
   );
 }

@@ -1,18 +1,29 @@
 /**
  * @module modules/library/components/photo-grid
  * Lưới ảnh ảo hoá (chỉ dựng các hàng đang nằm trong khung nhìn + vùng đệm) để duyệt mượt
- * hàng nghìn ảnh RAW ở 60 fps.
+ * hàng nghìn ảnh RAW ở 60 fps. Ảnh đã lọc tự động có thêm điểm AI và nút mở nhóm chụp liên tiếp.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { paAssetUrl } from "@/core/ipc";
+import { Icon } from "@/core/ui";
+import {
+  explainParts,
+  explainSuggestion,
+  FlagBadge,
+  type PhotoScore,
+  scorePoints,
+} from "@/modules/culling";
+import { useSetFlag } from "../hooks/use-library";
 import { basename, colorLabelBarClass } from "../lib/format";
 import { useLibraryStore } from "../store/library.store";
-import type { Photo } from "../types";
+import type { Flag, Photo } from "../types";
 
 /** Khoảng cách giữa các ô ảnh (px). */
-const GAP = 10;
+const GAP = 14;
 /** Chiều cao phần chân thẻ (tên file + sao) (px). */
 const FOOTER_HEIGHT = 28;
+/** Khoảng trống dưới cùng để thanh thao tác nổi không che hàng cuối (px). */
+const BOTTOM_PAD = 84;
 /** Số hàng đệm dựng thêm phía trên và phía dưới vùng nhìn thấy. */
 const OVERSCAN_ROWS = 3;
 
@@ -20,13 +31,18 @@ const OVERSCAN_ROWS = 3;
 export interface PhotoGridProps {
   /** Danh sách ảnh đã lọc. */
   photos: Photo[];
+  /** Điểm AI theo id ảnh (rỗng khi chưa lọc tự động). */
+  scores: ReadonlyMap<number, PhotoScore>;
   /** Báo số cột hiện tại lên component cha (cho phím mũi tên lên/xuống). */
   onColumnsChange?: (columns: number) => void;
 }
 
 /** Lưới ảnh ảo hoá hỗ trợ chọn đơn, Ctrl/Cmd-click, Shift-click và nhấp đúp mở xem lớn. */
-export function PhotoGrid({ photos, onColumnsChange }: PhotoGridProps) {
+export function PhotoGrid({ photos, scores, onColumnsChange }: PhotoGridProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  /** Ảnh đang trỏ vừa đổi do bấm chuột. */
+  const pointerRef = useRef(false);
+  const setFlag = useSetFlag();
   const [viewport, setViewport] = useState({ width: 960, height: 640 });
   const [scrollTop, setScrollTop] = useState(0);
 
@@ -36,6 +52,7 @@ export function PhotoGrid({ photos, onColumnsChange }: PhotoGridProps) {
   const selectSingle = useLibraryStore((s) => s.selectSingle);
   const toggleSelect = useLibraryStore((s) => s.toggleSelect);
   const selectRange = useLibraryStore((s) => s.selectRange);
+  const setBurstReviewId = useLibraryStore((s) => s.setBurstReviewId);
   const setLoupePhotoId = useLibraryStore((s) => s.setLoupePhotoId);
 
   useEffect(() => {
@@ -83,7 +100,23 @@ export function PhotoGrid({ photos, onColumnsChange }: PhotoGridProps) {
     return result;
   }, [photos, startRow, endRow, columns]);
 
+  // Di chuyển bằng phím thì cuộn theo ảnh đang trỏ. Bấm chuột thì không: lưới nhảy giữa hai lần
+  // bấm sẽ làm hỏng thao tác nhấp đúp.
+  const activeIndex = activeId === null ? -1 : orderedIds.indexOf(activeId);
+  useEffect(() => {
+    const el = containerRef.current;
+    const byPointer = pointerRef.current;
+    pointerRef.current = false;
+    if (!el || activeIndex < 0 || byPointer) return;
+    const top = Math.floor(activeIndex / columns) * rowHeight;
+    if (top < el.scrollTop) el.scrollTop = top;
+    else if (top + rowHeight + BOTTOM_PAD > el.scrollTop + el.clientHeight) {
+      el.scrollTop = top + rowHeight + BOTTOM_PAD - el.clientHeight;
+    }
+  }, [activeIndex, columns, rowHeight]);
+
   const handleTileClick = (e: React.MouseEvent, id: number) => {
+    pointerRef.current = id !== activeId;
     if (e.shiftKey) {
       selectRange(orderedIds, id);
     } else if (e.ctrlKey || e.metaKey) {
@@ -97,7 +130,8 @@ export function PhotoGrid({ photos, onColumnsChange }: PhotoGridProps) {
     <div
       ref={containerRef}
       onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
-      className="flex-1 overflow-auto p-4"
+      className="min-h-0 flex-1 overflow-auto px-4 pt-4"
+      style={{ paddingBottom: BOTTOM_PAD }}
     >
       <div className="relative w-full" style={{ height: `${totalHeight}px` }}>
         {visiblePhotos.map(({ photo, row, col }) => {
@@ -105,80 +139,141 @@ export function PhotoGrid({ photos, onColumnsChange }: PhotoGridProps) {
           const isActive = activeId === photo.id;
           const labelBar = colorLabelBarClass(photo.colorLabel);
           const isRejected = photo.flag === "reject";
+          const score = scores.get(photo.id);
+          const burstId = score?.burstId ?? null;
+          const byAi = photo.flagSource === "ai";
+
+          const quickFlag = (flag: Flag) =>
+            setFlag.mutate({ ids: [photo.id], flag: photo.flag === flag && !byAi ? "none" : flag });
 
           return (
-            <button
+            <div
               key={photo.id}
-              type="button"
-              onClick={(e) => handleTileClick(e, photo.id)}
-              onDoubleClick={() => {
-                selectSingle(photo.id);
-                setLoupePhotoId(photo.id);
-              }}
+              className="group absolute"
               style={{
-                position: "absolute",
                 top: `${row * rowHeight}px`,
                 left: `${col * (cellWidth + GAP)}px`,
                 width: `${cellWidth}px`,
                 height: `${thumbHeight + FOOTER_HEIGHT}px`,
               }}
-              className={`group flex flex-col overflow-hidden rounded border text-left transition-colors ${
-                isSelected
-                  ? isActive
-                    ? "border-sky-400 bg-neutral-800/90 ring-1 ring-sky-400/60"
-                    : "border-sky-500/80 bg-neutral-800/80"
-                  : "border-neutral-800 bg-neutral-900/70 hover:border-neutral-700"
-              }`}
             >
-              <div
-                className="relative flex w-full items-center justify-center overflow-hidden bg-neutral-950"
-                style={{ height: `${thumbHeight}px` }}
+              {/* Ảnh đại diện nhóm: hai mép ảnh ló phía sau, như một xấp ảnh. */}
+              {score?.isBest && burstId !== null ? (
+                <>
+                  <span className="absolute inset-x-4 -top-1.5 h-4 rounded-t-md bg-neutral-800" />
+                  <span className="absolute inset-x-2 -top-[3px] h-4 rounded-t-md bg-neutral-700" />
+                </>
+              ) : null}
+              <button
+                type="button"
+                onClick={(e) => handleTileClick(e, photo.id)}
+                onDoubleClick={() => {
+                  selectSingle(photo.id);
+                  setLoupePhotoId(photo.id);
+                }}
+                className={`relative flex h-full w-full flex-col overflow-hidden rounded-md text-left transition-colors ${
+                  isSelected
+                    ? `bg-neutral-700 ring-2 ${isActive ? "ring-lamp-400" : "ring-lamp-600"}`
+                    : "bg-panel hover:bg-raised"
+                }`}
               >
-                <img
-                  src={paAssetUrl("thumbs", photo.fileHash)}
-                  alt={basename(photo.sourcePath)}
-                  loading="lazy"
-                  decoding="async"
-                  draggable={false}
-                  className={`h-full w-full object-contain ${isRejected ? "opacity-40 grayscale" : ""}`}
-                />
-
-                {/* Huy hiệu cờ */}
-                {photo.flag === "pick" && (
-                  <span className="absolute top-1.5 left-1.5 rounded bg-emerald-600/90 px-1.5 py-0.5 text-[10px] font-semibold text-white">
-                    P
+                <span
+                  className="bg-well relative flex w-full items-center justify-center overflow-hidden"
+                  style={{ height: `${thumbHeight}px` }}
+                >
+                  <img
+                    src={paAssetUrl("thumbs", photo.fileHash)}
+                    alt={basename(photo.sourcePath)}
+                    loading="lazy"
+                    decoding="async"
+                    draggable={false}
+                    className={`h-full w-full object-contain ${isRejected ? "opacity-35 grayscale" : ""}`}
+                  />
+                  <span className="absolute top-2 left-2">
+                    <FlagBadge flag={photo.flag} byAi={byAi} />
                   </span>
-                )}
-                {photo.flag === "reject" && (
-                  <span className="absolute top-1.5 left-1.5 rounded bg-red-600/90 px-1.5 py-0.5 text-[10px] font-semibold text-white">
-                    X
-                  </span>
-                )}
+                  {labelBar ? (
+                    <span className={`absolute inset-x-0 bottom-0 h-1 ${labelBar}`} />
+                  ) : null}
+                </span>
 
-                {photo.decodeSupport === "preview_only" && (
+                <span className="flex h-7 w-full items-center justify-between gap-2 px-2 text-[12.5px]">
                   <span
-                    title="Chỉ có ảnh nhúng/JPEG"
-                    className="absolute top-1.5 right-1.5 rounded bg-neutral-900/80 px-1 py-0.5 text-[10px] text-neutral-300"
+                    className="truncate text-neutral-300"
+                    title={
+                      photo.decodeSupport === "preview_only" ? "Chỉ có ảnh nhúng/JPEG" : undefined
+                    }
                   >
-                    JPG
+                    {basename(photo.sourcePath)}
                   </span>
-                )}
+                  <span className="flex shrink-0 items-center gap-1.5">
+                    {photo.rating > 0 ? (
+                      <span className="text-lamp-400">{"★".repeat(photo.rating)}</span>
+                    ) : null}
+                    {score ? (
+                      <span
+                        title={`${explainSuggestion(score)}\n${explainParts(score)}`}
+                        className="text-neutral-400 tabular-nums"
+                      >
+                        {scorePoints(score)}
+                      </span>
+                    ) : null}
+                  </span>
+                </span>
+              </button>
 
-                {labelBar && (
-                  <span className={`absolute right-0 bottom-0 left-0 h-1 ${labelBar}`} />
-                )}
-              </div>
+              {/* Giữ/loại nhanh khi rê chuột, không cần chọn ảnh trước. */}
+              <span className="absolute top-1.5 right-1.5 flex gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+                <QuickFlag icon="check" label="Giữ ảnh này" onClick={() => quickFlag("pick")} />
+                <QuickFlag icon="close" label="Loại ảnh này" onClick={() => quickFlag("reject")} />
+              </span>
 
-              <div className="flex h-7 items-center justify-between gap-2 px-2 text-[11px]">
-                <span className="truncate text-neutral-300">{basename(photo.sourcePath)}</span>
-                {photo.rating > 0 && (
-                  <span className="shrink-0 text-amber-400">{"★".repeat(photo.rating)}</span>
-                )}
-              </div>
-            </button>
+              {score && burstId !== null ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    selectSingle(photo.id);
+                    setBurstReviewId(burstId);
+                  }}
+                  title={`${score.isBest ? "Ảnh tốt nhất nhóm. " : ""}Duyệt nhóm chụp liên tiếp (G)`}
+                  style={{ bottom: `${FOOTER_HEIGHT + 7}px` }}
+                  className={`hover:bg-lamp-400 absolute right-1.5 flex items-center gap-1 rounded-md bg-black/70 px-1.5 py-0.5 text-[12px] font-medium transition-colors hover:text-neutral-950 ${
+                    score.isBest ? "text-emerald-300" : "text-neutral-200"
+                  }`}
+                >
+                  <Icon name="stack" className="h-3.5 w-3.5" />
+                  {score.burstSize}
+                </button>
+              ) : null}
+            </div>
           );
         })}
       </div>
     </div>
+  );
+}
+
+/** Nút tròn nhỏ trên góc ảnh. */
+function QuickFlag({
+  icon,
+  label,
+  onClick,
+}: {
+  icon: "check" | "close";
+  label: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      onClick={onClick}
+      className={`flex h-7 w-7 items-center justify-center rounded-full bg-black/75 text-neutral-100 transition-colors ${
+        icon === "check" ? "hover:bg-emerald-600" : "hover:bg-red-600"
+      }`}
+    >
+      <Icon name={icon} className="h-3.5 w-3.5" />
+    </button>
   );
 }

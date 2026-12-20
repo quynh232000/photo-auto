@@ -5,6 +5,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { subscribe } from "@/core/ipc";
+import { cullingKeys } from "@/modules/culling";
 import {
   closeProject,
   createProject,
@@ -50,6 +51,28 @@ export function usePhotos(filter: PhotoFilter, enabled: boolean) {
   });
 }
 
+/**
+ * Số ảnh của từng cờ khi các điều kiện lọc khác giữ nguyên (hiện trên nút lọc cờ).
+ * @param filter bộ lọc hiện tại; phần `flag` bị bỏ qua
+ */
+export function useFlagCounts(filter: PhotoFilter) {
+  const rest: PhotoFilter = { ...filter, flag: undefined };
+  return useQuery({
+    queryKey: libraryKeys.flagCounts(rest),
+    queryFn: async () => {
+      const total = async (flag?: Flag) => (await listPhotos({ ...rest, flag }, 0, 1)).total;
+      const [all, pick, reject, none] = await Promise.all([
+        total(),
+        total("pick"),
+        total("reject"),
+        total("none"),
+      ]);
+      return { all, pick, reject, none };
+    },
+    placeholderData: (prev) => prev,
+  });
+}
+
 /** Tạo dự án mới và làm mới toàn bộ cache thư viện. */
 export function useCreateProject() {
   const qc = useQueryClient();
@@ -59,6 +82,7 @@ export function useCreateProject() {
     onSuccess: () => {
       reset();
       void qc.invalidateQueries({ queryKey: libraryKeys.all });
+      void qc.resetQueries({ queryKey: cullingKeys.all });
     },
   });
 }
@@ -72,6 +96,7 @@ export function useOpenProject() {
     onSuccess: () => {
       reset();
       void qc.invalidateQueries({ queryKey: libraryKeys.all });
+      void qc.resetQueries({ queryKey: cullingKeys.all });
     },
   });
 }
@@ -85,6 +110,7 @@ export function useCloseProject() {
     onSuccess: () => {
       reset();
       qc.removeQueries({ queryKey: libraryKeys.all });
+      qc.removeQueries({ queryKey: cullingKeys.all });
       void qc.invalidateQueries({ queryKey: libraryKeys.project() });
     },
   });
@@ -107,6 +133,7 @@ export function useSetFlag() {
   return useMutation({
     mutationFn: ({ ids, flag }: { ids: number[]; flag: Flag }) => setFlag(ids, flag),
     onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: cullingKeys.burstsRoot() });
       void qc.invalidateQueries({ queryKey: libraryKeys.photosRoot() });
     },
   });

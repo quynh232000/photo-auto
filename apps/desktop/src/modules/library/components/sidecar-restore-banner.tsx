@@ -72,7 +72,7 @@ export function SidecarRestoreBanner({ enabled }: SidecarRestoreBannerProps) {
         type="button"
         onClick={handleRestore}
         disabled={restore.isPending}
-        className="rounded bg-sky-600 px-3 py-1 font-medium text-white hover:bg-sky-500 disabled:opacity-40"
+        className="bg-lamp-400 hover:bg-lamp-300 rounded px-3 py-1 font-medium text-neutral-950 disabled:opacity-40"
       >
         {restore.isPending ? "Đang khôi phục…" : "Khôi phục"}
       </button>
@@ -84,9 +84,9 @@ export function SidecarRestoreBanner({ enabled }: SidecarRestoreBannerProps) {
 function Strip({ tone, children }: { tone: "info" | "ok"; children: ReactNode }) {
   return (
     <div
-      className={`flex shrink-0 items-center gap-2 border-b px-4 py-2 text-[12px] ${
+      className={`flex shrink-0 items-center gap-2 border-b px-4 py-2 text-[13px] ${
         tone === "info"
-          ? "border-sky-900/60 bg-sky-950/40 text-neutral-300"
+          ? "border-lamp-900/60 bg-lamp-950/40 text-neutral-300"
           : "border-emerald-900/60 bg-emerald-950/30 text-neutral-300"
       }`}
     >

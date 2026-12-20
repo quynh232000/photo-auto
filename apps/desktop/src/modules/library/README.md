@@ -4,13 +4,17 @@ Module Thư viện ảnh (W1): tạo/mở dự án, nhập thư mục RAW/JPEG c
 
 Sau mỗi lần nhập xong (job `import_source` kết thúc `done`), nếu có ảnh chưa chỉnh mà cạnh file gốc có sidecar `.pa.json`, dải nhắc dưới thanh công cụ hỏi **Khôi phục** / **Bỏ qua** (ADR-04: ảnh đã có recipe không bị đè). Mở dự án không tự hỏi, để không nhắc lại những ảnh đã bỏ qua.
 
-Nút **Phân tích AI** trên thanh công cụ chạy nền cho mọi ảnh còn thiếu kết quả (dừng và chạy tiếp được). Ảnh đã phân tích hiện khung mặt và số đo thô ở chế độ xem lớn.
+Đầu trang có ba hàng: dự án + nhập/xuất, các bước chọn ảnh (Phân tích AI → Lọc tự động → Duyệt nhóm) và bộ lọc. Chỉ việc nên làm tiếp theo mang màu nhấn. Chọn ảnh thì hiện thanh thao tác nổi dưới lưới; rê chuột lên ảnh có nút giữ/loại nhanh.
+
+Bước **Phân tích AI** chạy nền cho mọi ảnh còn thiếu kết quả (dừng và chạy tiếp được). Ảnh đã phân tích hiện khung mặt và số đo thô ở chế độ xem lớn.
+
+Khi đã có ảnh phân tích, thanh **lọc tự động** (module `culling`) gợi ý giữ/loại; lưới hiện điểm AI, huy hiệu viền rỗng cho gợi ý của AI (nền đặc là người dùng chọn) và nút số ảnh của nhóm để mở màn duyệt (phím `G`). Bộ lọc có thêm điểm AI tối thiểu và **Thu gọn nhóm**.
 
 ## Tệp
 
 | Đường dẫn | Vai trò |
 | --- | --- |
-| `index.ts` | Public API: chỉ xuất `LibraryWorkspace` và các kiểu domain |
+| `index.ts` | Public API: xuất `LibraryWorkspace` (nhận `onExport`), `LIBRARY_SHORTCUTS` và các kiểu domain |
 | `types/index.ts` | Kiểu dữ liệu khớp JSON camelCase từ `pa-catalog`, `pa-jobs`, `pa-desktop` |
 | `api/library.keys.ts` | Khoá React Query cho dự án, thư mục nguồn, lưới ảnh, ứng viên sidecar, phân tích AI |
 | `api/library.api.ts` | Hàm gọi lệnh Tauri qua `@/core/ipc` |
@@ -19,17 +23,21 @@ Nút **Phân tích AI** trên thanh công cụ chạy nền cho mọi ảnh còn
 | `hooks/use-library.ts` | Hook React Query + lắng nghe event `jobs:event` để cập nhật tiến độ và lưới ảnh, ghi nhận job nhập xong; `useSidecarCandidates`, `useRestoreSidecars` |
 | `hooks/use-library-shortcuts.ts` | Phím tắt (`P`/`X`/`U`, `0`–`5`, `6`–`9`, `Shift+0`, mũi tên, `Space`/`Enter`, `Esc`) |
 | `hooks/use-analysis.ts` | Hook tiến độ (đọc mỗi giây khi còn ảnh chờ), bắt đầu/dừng, kết quả một ảnh |
+| `lib/shortcuts.ts` | Mô tả phím tắt cho bảng phím tắt; sửa cùng `hooks/use-library-shortcuts.ts` |
 | `lib/format.ts` | Định dạng tên file, tốc độ màn trập, bảng màu nhãn |
 | `components/library-workspace.tsx` | Component gốc ghép toàn bộ màn hình Thư viện |
 | `components/project-welcome.tsx` | Màn chào tạo dự án mới hoặc mở dự án có sẵn |
-| `components/library-toolbar.tsx` | Thanh công cụ: nút nhập thư mục, tiến độ job, bộ lọc, cỡ ô lưới |
-| `components/analysis-control.tsx` | Nút phân tích AI kèm tiến độ và lỗi |
+| `components/library-toolbar.tsx` | Đầu trang: dự án, nhập/xuất, các bước chọn ảnh |
+| `components/library-filters.tsx` | Hàng lọc (cờ kèm số ảnh, sao, nhãn, điểm AI, nhóm, thư mục) và cỡ ô lưới |
+| `components/selection-bar.tsx` | Thanh thao tác nổi cho ảnh đang chọn |
+| `components/photo-marks.tsx` | Cụm nút giữ/loại, sao, nhãn màu dùng chung |
+| `components/analysis-control.tsx` | Bước phân tích AI kèm tiến độ và lỗi |
 | `components/face-overlay.tsx` | Khung mặt vẽ đè lên ảnh xem lớn |
 | `components/photo-grid.tsx` | Lưới ảnh ảo hoá 60 fps hiển thị thumbnail qua `pa://` |
 | `components/sidecar-restore-banner.tsx` | Dải nhắc khôi phục recipe từ `.pa.json` sau khi nhập |
-| `components/photo-loupe.tsx` | Màn xem lớn preview 2048 px kèm thanh EXIF và nút gắn cờ/sao/nhãn |
+| `components/photo-loupe.tsx` | Màn xem lớn preview 2048 px kèm EXIF, nút gắn cờ/sao/nhãn, mở nhóm và Chỉnh màu |
 
 ## Phụ thuộc
 
-- Chỉ import từ `@/core/ipc` và `@/core/ui` (không phụ thuộc module domain khác).
+- `@/core/ipc`, `@/core/ui` và public API của `@/modules/culling` (một chiều: `culling` không import `library`).
 - Nối với Rust core qua lệnh `project_*`, `library_*`, `analysis_*`, `pick_folder`, sự kiện `jobs:event` và giao thức `pa://`.

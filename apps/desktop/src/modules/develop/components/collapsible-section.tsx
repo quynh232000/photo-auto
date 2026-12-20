@@ -38,7 +38,7 @@ export function CollapsibleSection({
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
-          className="flex flex-1 items-center gap-2 py-2.5 pl-3 text-left text-[11px] font-semibold tracking-wide uppercase transition-colors hover:text-neutral-100"
+          className="flex flex-1 items-center gap-2 py-2.5 pl-3 text-left text-[12.5px] font-semibold transition-colors hover:text-neutral-100"
         >
           <svg
             className={`h-2.5 w-2.5 shrink-0 text-neutral-500 transition-transform duration-150 ${open ? "rotate-90" : ""}`}
@@ -49,7 +49,7 @@ export function CollapsibleSection({
             <path d="M4 1.5L9.5 6L4 10.5V1.5Z" />
           </svg>
           <span className={modified ? "text-neutral-200" : "text-neutral-400"}>{title}</span>
-          {modified && <span className="h-1 w-1 rounded-full bg-sky-400" />}
+          {modified && <span className="bg-lamp-400 h-1 w-1 rounded-full" />}
         </button>
         {trailing && <div className="flex items-center gap-1">{trailing}</div>}
         {onReset && (

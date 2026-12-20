@@ -1,25 +1,44 @@
 /**
  * @module modules/library/components/library-workspace
  * Không gian làm việc chính của màn hình Thư viện (W1): điều phối màn chào dự án, thanh
- * công cụ, lời nhắc khôi phục sidecar, lưới ảnh ảo hoá, chế độ xem lớn, sự kiện job nền và
+ * công cụ, lời nhắc khôi phục sidecar, lưới ảnh ảo hoá, chế độ xem lớn, màn duyệt nhóm, sự kiện job nền và
  * phím tắt.
  */
-import { useMemo, useState } from "react";
-import { EmptyState } from "@/core/ui";
-import { useCurrentProject, useJobEvents, usePhotos, useSources } from "../hooks/use-library";
+import { useCallback, useMemo, useState } from "react";
+import { Button, EmptyState } from "@/core/ui";
+import { BurstReview, useScoreMap } from "@/modules/culling";
+import {
+  useCurrentProject,
+  useJobEvents,
+  usePhotos,
+  useSetFlag,
+  useSources,
+} from "../hooks/use-library";
 import { useLibraryShortcuts } from "../hooks/use-library-shortcuts";
-import { useLibraryStore } from "../store/library.store";
-import { LibraryToolbar } from "./library-toolbar";
+import { hasActiveFilter, useLibraryStore } from "../store/library.store";
+import { LibraryToolbar, useImportFolder } from "./library-toolbar";
 import { PhotoGrid } from "./photo-grid";
 import { PhotoLoupe } from "./photo-loupe";
 import { ProjectWelcome } from "./project-welcome";
+import { SelectionBar } from "./selection-bar";
 import { SidecarRestoreBanner } from "./sidecar-restore-banner";
 
+/** Thuộc tính của {@link LibraryWorkspace}. */
+export interface LibraryWorkspaceProps {
+  /** Mở hộp thoại Xuất (module `export`, nối ở tầng `app`). */
+  onExport: () => void;
+}
+
 /** Thành phần chính của route `/library`. */
-export function LibraryWorkspace() {
+export function LibraryWorkspace({ onExport }: LibraryWorkspaceProps) {
   const [columns, setColumns] = useState(4);
   const filter = useLibraryStore((s) => s.filter);
   const loupePhotoId = useLibraryStore((s) => s.loupePhotoId);
+  const burstReviewId = useLibraryStore((s) => s.burstReviewId);
+  const setBurstReviewId = useLibraryStore((s) => s.setBurstReviewId);
+
+  const clearFilters = useLibraryStore((s) => s.clearFilters);
+  const importFolder = useImportFolder();
 
   const projectQuery = useCurrentProject();
   const project = projectQuery.data ?? null;
@@ -33,7 +52,11 @@ export function LibraryWorkspace() {
   const totalPhotos = photosQuery.data?.total ?? 0;
   const orderedIds = useMemo(() => photos.map((p) => p.id), [photos]);
 
-  useLibraryShortcuts(orderedIds, columns, hasProject);
+  const scores = useScoreMap(hasProject);
+  const burstOf = useCallback((id: number) => scores.get(id)?.burstId ?? null, [scores]);
+  const { mutate: mutateFlag } = useSetFlag();
+
+  useLibraryShortcuts(orderedIds, columns, burstOf, hasProject);
 
   if (projectQuery.isPending) {
     return (
@@ -61,23 +84,58 @@ export function LibraryWorkspace() {
         project={project}
         totalPhotos={totalPhotos}
         sources={sourcesQuery.data ?? []}
+        onExport={onExport}
       />
       <SidecarRestoreBanner enabled={hasProject} />
 
-      {photos.length === 0 ? (
-        <div className="flex flex-1 items-center justify-center p-6">
-          <EmptyState
-            title={totalPhotos === 0 ? "Chưa có ảnh nào trong dự án" : "Không có ảnh khớp bộ lọc"}
-          >
-            Bấm <strong>+ Nhập thư mục</strong> ở góc trên để quét ảnh RAW / JPEG và tạo thumbnail
-            tự động.
-          </EmptyState>
+      {photosQuery.isPending ? (
+        <div className="flex-1" />
+      ) : photos.length > 0 ? (
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <PhotoGrid photos={photos} scores={scores} onColumnsChange={setColumns} />
+          <SelectionBar photos={photos} />
         </div>
       ) : (
-        <PhotoGrid photos={photos} onColumnsChange={setColumns} />
+        <div className="min-h-0 flex-1 p-6">
+          {hasActiveFilter(filter) ? (
+            <EmptyState
+              icon="filter"
+              title="Không có ảnh nào khớp bộ lọc"
+              action={<Button onClick={clearFilters}>Xoá lọc</Button>}
+            />
+          ) : (
+            <EmptyState
+              icon="import"
+              title="Dự án chưa có ảnh"
+              action={
+                <Button
+                  variant="primary"
+                  icon="import"
+                  disabled={importFolder.isPending}
+                  onClick={() => void importFolder.run()}
+                >
+                  Nhập ảnh
+                </Button>
+              }
+            >
+              Chọn thư mục chứa ảnh RAW hoặc JPEG. Ảnh gốc chỉ được đọc, không bị di chuyển hay sửa.
+              {importFolder.error ? (
+                <p className="mt-2 text-red-300">{importFolder.error}</p>
+              ) : null}
+            </EmptyState>
+          )}
+        </div>
       )}
 
       {loupePhotoId !== null && <PhotoLoupe photos={photos} photoId={loupePhotoId} />}
+      {burstReviewId !== null && (
+        <BurstReview
+          burstId={burstReviewId}
+          onChangeBurst={setBurstReviewId}
+          onClose={() => setBurstReviewId(null)}
+          onSetFlag={(ids, flag) => mutateFlag({ ids, flag })}
+        />
+      )}
     </div>
   );
 }

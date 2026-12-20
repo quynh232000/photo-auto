@@ -31,7 +31,7 @@ export interface DevelopFilmstripProps {
 
 const FILTERS: ReadonlyArray<{ value: FilmstripFilter; label: string; title: string }> = [
   { value: "all", label: "Tất cả", title: "Mọi ảnh trong dự án" },
-  { value: "pick", label: "Pick", title: "Chỉ ảnh đã Pick" },
+  { value: "pick", label: "Giữ", title: "Chỉ ảnh được giữ" },
   { value: "rated", label: "★", title: "Chỉ ảnh có từ 1 sao" },
 ];
 
@@ -76,11 +76,11 @@ const FilmstripThumb = memo(function FilmstripThumb({
       title={basename(photo.sourcePath)}
       className={`group relative flex h-full w-[92px] shrink-0 flex-col overflow-hidden rounded-sm border transition-colors ${
         isCurrent
-          ? "border-neutral-300 bg-[#3a3a40]"
-          : "border-transparent bg-[#26262b] hover:bg-[#303035]"
+          ? "border-neutral-300 bg-neutral-700"
+          : "bg-raised border-transparent hover:bg-neutral-700"
       } ${photo.flag === "reject" ? "opacity-40" : ""}`}
     >
-      <div className="flex h-3.5 items-center justify-between px-1 text-[8.5px] leading-none">
+      <div className="flex h-3.5 items-center justify-between px-1 text-[10px] leading-none">
         <span className={isCurrent ? "text-neutral-300" : "text-neutral-600"}>{index + 1}</span>
         {photo.flag === "pick" && <span className="text-emerald-400">⚑</span>}
         {photo.flag === "reject" && <span className="text-red-400">✕</span>}
@@ -96,7 +96,7 @@ const FilmstripThumb = memo(function FilmstripThumb({
           }`}
         />
       </div>
-      <div className="flex h-3.5 items-center justify-center text-[8px] leading-none tracking-tighter text-neutral-400">
+      <div className="flex h-3.5 items-center justify-center text-[10px] leading-none tracking-tighter text-neutral-400">
         {photo.rating > 0 ? "★".repeat(photo.rating) : ""}
       </div>
       {labelClass && <span className={`absolute right-0 bottom-0 left-0 h-[2px] ${labelClass}`} />}
@@ -118,9 +118,9 @@ export const DevelopFilmstrip = memo(function DevelopFilmstrip({
   const current = index >= 0 ? photos[index] : undefined;
 
   return (
-    <div className="flex h-[104px] shrink-0 flex-col border-t border-black/50 bg-[#1b1b1f]">
+    <div className="bg-panel flex h-[104px] shrink-0 flex-col border-t border-black/50">
       {/* Thanh thông tin trên dải ảnh */}
-      <div className="flex h-6 shrink-0 items-center gap-2 border-b border-neutral-800/60 px-2 text-[10.5px]">
+      <div className="flex h-6 shrink-0 items-center gap-2 border-b border-neutral-800/60 px-2 text-[12px]">
         <NavBtn title="Ảnh trước (←)" disabled={index <= 0} onClick={() => onStep(-1)}>
           <path d="M10 3L5 8l5 5" />
         </NavBtn>
@@ -132,7 +132,7 @@ export const DevelopFilmstrip = memo(function DevelopFilmstrip({
           <path d="M6 3l5 5-5 5" />
         </NavBtn>
         <span className="text-neutral-400">
-          {filter === "all" ? "Tất cả ảnh" : filter === "pick" ? "Ảnh đã Pick" : "Ảnh có sao"}
+          {filter === "all" ? "Tất cả ảnh" : filter === "pick" ? "Ảnh được giữ" : "Ảnh có sao"}
           <span className="text-neutral-600">
             {" "}
             · {photos.length}
@@ -148,7 +148,7 @@ export const DevelopFilmstrip = memo(function DevelopFilmstrip({
         <div className="flex-1" />
 
         <span className="text-neutral-600">Lọc</span>
-        <div className="flex rounded bg-[#121215] p-px">
+        <div className="bg-well flex rounded p-px">
           {FILTERS.map((f) => (
             <button
               key={f.value}
@@ -168,7 +168,7 @@ export const DevelopFilmstrip = memo(function DevelopFilmstrip({
       </div>
 
       {/* Dải thumbnail */}
-      <div className="filmstrip-scroll flex min-h-0 flex-1 items-stretch gap-1 overflow-x-auto px-2 py-1.5">
+      <div className="flex min-h-0 flex-1 items-stretch gap-1 overflow-x-auto px-2 py-1.5">
         {photos.map((photo, i) => (
           <FilmstripThumb
             key={photo.id}
@@ -179,7 +179,7 @@ export const DevelopFilmstrip = memo(function DevelopFilmstrip({
           />
         ))}
         {photos.length === 0 && (
-          <span className="self-center px-2 text-[10.5px] text-neutral-600">
+          <span className="self-center px-2 text-[12px] text-neutral-600">
             Không có ảnh nào khớp bộ lọc.
           </span>
         )}

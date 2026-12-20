@@ -9,9 +9,9 @@ import { ExportForm } from "./export-form";
 /** Trang cấu hình xuất ảnh hàng loạt. */
 export function ExportWorkspace() {
   return (
-    <div className="flex h-full items-center justify-center overflow-auto bg-[#121214] p-6">
-      <div className="flex h-[min(640px,100%)] w-[min(860px,100%)] flex-col overflow-hidden rounded-xl border border-neutral-700/60 bg-[#1b1b1f] text-neutral-200 shadow-[0_24px_64px_rgba(0,0,0,0.45)]">
-        <header className="flex h-11 shrink-0 items-center border-b border-black/50 bg-[#202024] px-4 text-[13px] font-medium text-neutral-100">
+    <div className="bg-canvas flex h-full items-center justify-center overflow-auto p-6">
+      <div className="bg-panel flex h-[min(640px,100%)] w-[min(860px,100%)] flex-col overflow-hidden rounded-xl border border-neutral-700/60 text-neutral-200 shadow-[0_24px_64px_rgba(0,0,0,0.45)]">
+        <header className="bg-bar flex h-11 shrink-0 items-center border-b border-black/50 px-4 text-[14px] font-medium text-neutral-100">
           Xuất ảnh
         </header>
         <ExportForm context={{}} />

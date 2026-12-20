@@ -46,12 +46,12 @@ export function ExportDialog() {
         role="dialog"
         aria-modal="true"
         aria-label="Xuất ảnh"
-        className="relative flex h-[min(640px,88vh)] w-[min(860px,94vw)] flex-col overflow-hidden rounded-xl border border-neutral-700/60 bg-[#1b1b1f] text-neutral-200 shadow-[0_24px_64px_rgba(0,0,0,0.6)]"
+        className="bg-panel relative flex h-[min(640px,88vh)] w-[min(860px,94vw)] flex-col overflow-hidden rounded-xl border border-neutral-700/60 text-neutral-200 shadow-[0_24px_64px_rgba(0,0,0,0.6)]"
       >
-        <header className="flex h-11 shrink-0 items-center justify-between border-b border-black/50 bg-[#202024] px-4">
+        <header className="bg-bar flex h-11 shrink-0 items-center justify-between border-b border-black/50 px-4">
           <div className="flex items-center gap-2">
             <svg
-              className="h-4 w-4 text-sky-400"
+              className="text-lamp-400 h-4 w-4"
               viewBox="0 0 16 16"
               fill="none"
               stroke="currentColor"
@@ -62,7 +62,7 @@ export function ExportDialog() {
             >
               <path d="M8 10V2M5 5l3-3 3 3M3 10v3.5h10V10" />
             </svg>
-            <span className="text-[13px] font-medium text-neutral-100">Xuất ảnh</span>
+            <span className="text-[14px] font-medium text-neutral-100">Xuất ảnh</span>
           </div>
           <button
             type="button"

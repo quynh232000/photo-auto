@@ -55,8 +55,8 @@ const IDENTITY_RECIPE = defaultRecipe();
 /** Mức zoom cố định (tỉ lệ theo pixel ảnh làm việc). */
 const ZOOM_STEPS = [0.125, 0.25, 1 / 3, 0.5, 2 / 3, 1, 2, 3, 4, 8] as const;
 
-/** Màu nền vùng xem (sRGB `#121214`), dùng cho phần ngoài ảnh khi xoay trong công cụ Cắt. */
-const VIEW_BG: [number, number, number] = [0x12 / 255, 0x12 / 255, 0x14 / 255];
+/** Màu nền vùng xem (sRGB `#131313`, khớp token `canvas`), dùng cho phần ngoài ảnh khi xoay trong công cụ Cắt. */
+const VIEW_BG: [number, number, number] = [0x13 / 255, 0x13 / 255, 0x13 / 255];
 
 /** Khoảng đệm quanh ảnh khi Vừa khung (px CSS). */
 const FIT_PAD = 32;
@@ -458,14 +458,17 @@ export function DevelopCanvas({ frame, frameError, sourceSize }: DevelopCanvasPr
   const cropped = recipe.crop !== null;
 
   return (
-    <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-[#121214]">
+    <div
+      data-shortcuts={cropMode ? "crop" : undefined}
+      className="bg-canvas relative flex min-w-0 flex-1 flex-col overflow-hidden"
+    >
       {/* Vùng xem ảnh */}
       <div
         ref={viewportRef}
         className={`relative min-h-0 flex-1 ${
           zoom === "fit"
             ? "overflow-hidden"
-            : `scrollbar-thin overflow-auto ${panning ? "cursor-grabbing" : "cursor-grab"}`
+            : `overflow-auto ${panning ? "cursor-grabbing" : "cursor-grab"}`
         }`}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
@@ -516,11 +519,11 @@ export function DevelopCanvas({ frame, frameError, sourceSize }: DevelopCanvasPr
 
         {status === "ready" && !cropMode && (beforeMode || split) && (
           <>
-            <span className="pointer-events-none absolute top-3 left-3 rounded-full bg-black/65 px-3 py-1 text-[10.5px] font-medium text-neutral-100 backdrop-blur-sm">
+            <span className="pointer-events-none absolute top-3 left-3 rounded-full bg-black/65 px-3 py-1 text-[12px] font-medium text-neutral-100 backdrop-blur-sm">
               Trước
             </span>
             {split && !beforeMode && (
-              <span className="pointer-events-none absolute top-3 right-3 rounded-full bg-black/65 px-3 py-1 text-[10.5px] font-medium text-neutral-100 backdrop-blur-sm">
+              <span className="pointer-events-none absolute top-3 right-3 rounded-full bg-black/65 px-3 py-1 text-[12px] font-medium text-neutral-100 backdrop-blur-sm">
                 Sau
               </span>
             )}
@@ -529,8 +532,8 @@ export function DevelopCanvas({ frame, frameError, sourceSize }: DevelopCanvasPr
 
         {showSpinner && (
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2">
-            <div className="h-5 w-5 animate-spin rounded-full border-2 border-neutral-700 border-t-sky-500" />
-            <span className="text-[11px] text-neutral-500">
+            <div className="border-t-lamp-500 h-5 w-5 animate-spin rounded-full border-2 border-neutral-700" />
+            <span className="text-[12.5px] text-neutral-500">
               {frame
                 ? `Đang tải ảnh làm việc (${frame.width}×${frame.height})`
                 : "Đang giải mã RAW sang ảnh làm việc (Rec.2020 f16)…"}
@@ -540,7 +543,7 @@ export function DevelopCanvas({ frame, frameError, sourceSize }: DevelopCanvasPr
 
         {errorText && (
           <div className="absolute inset-0 flex items-center justify-center p-6">
-            <div className="max-w-md rounded-lg border border-red-900/50 bg-red-950/40 p-4 text-[11px] text-red-300">
+            <div className="max-w-md rounded-lg border border-red-900/50 bg-red-950/40 p-4 text-[12.5px] text-red-300">
               Không mở được ảnh: {errorText}
             </div>
           </div>
@@ -548,10 +551,10 @@ export function DevelopCanvas({ frame, frameError, sourceSize }: DevelopCanvasPr
       </div>
 
       {/* Thanh dưới ảnh: Trước/Sau · zoom · thông tin (công cụ Cắt: gợi ý phím) */}
-      <div className="flex h-8 shrink-0 items-center gap-2 border-t border-black/40 bg-[#1b1b1f] px-3 text-[10.5px]">
+      <div className="bg-panel flex h-8 shrink-0 items-center gap-2 border-t border-black/40 px-3 text-[12px]">
         {cropMode ? (
           <span className="flex items-center gap-2 text-neutral-400">
-            <span className="rounded bg-sky-500/15 px-2 py-0.5 font-medium text-sky-300">
+            <span className="bg-lamp-500/15 text-lamp-300 rounded px-2 py-0.5 font-medium">
               Cắt & Xoay
             </span>
             <Kbd>Enter</Kbd> xong <Kbd>Esc</Kbd> huỷ <Kbd>X</Kbd> đảo hướng <Kbd>O</Kbd> lưới
@@ -592,7 +595,7 @@ export function DevelopCanvas({ frame, frameError, sourceSize }: DevelopCanvasPr
               title="Thanh quét so sánh Trước/Sau (Y)"
               className={`flex items-center gap-1.5 rounded px-2 py-0.5 transition-colors ${
                 split
-                  ? "bg-sky-500/15 text-sky-300"
+                  ? "bg-lamp-500/15 text-lamp-300"
                   : "text-neutral-400 hover:bg-neutral-800 hover:text-neutral-200"
               }`}
             >
@@ -618,7 +621,7 @@ export function DevelopCanvas({ frame, frameError, sourceSize }: DevelopCanvasPr
                 title={splitAuto ? "Dừng quét tự động" : "Tự động quét qua lại"}
                 className={`flex items-center gap-1.5 rounded px-2 py-0.5 transition-colors ${
                   splitAuto
-                    ? "bg-sky-500/15 text-sky-300"
+                    ? "bg-lamp-500/15 text-lamp-300"
                     : "text-neutral-400 hover:bg-neutral-800 hover:text-neutral-200"
                 }`}
               >
@@ -657,7 +660,7 @@ export function DevelopCanvas({ frame, frameError, sourceSize }: DevelopCanvasPr
           <ZoomBtn onClick={() => stepZoom(-1)} title="Thu nhỏ (Ctrl + lăn chuột)">
             −
           </ZoomBtn>
-          <span className="w-11 text-center font-mono text-neutral-400">
+          <span className="w-11 text-center text-neutral-400 tabular-nums">
             {Math.round(effectiveScale * 100)}%
           </span>
           <ZoomBtn onClick={() => stepZoom(1)} title="Phóng to (Ctrl + lăn chuột)">
@@ -666,9 +669,9 @@ export function DevelopCanvas({ frame, frameError, sourceSize }: DevelopCanvasPr
         </div>
 
         <div className="flex flex-1 justify-end">
-          {frame && (
-            <span className="font-mono text-neutral-600">
-              {cropped && !cropMode
+          {frame && !cropMode && (
+            <span className="truncate text-neutral-500 tabular-nums">
+              {cropped
                 ? `${display.width}×${display.height} · đã cắt`
                 : `${frame.width}×${frame.height}`}{" "}
               · Rec.2020 f16
@@ -683,7 +686,7 @@ export function DevelopCanvas({ frame, frameError, sourceSize }: DevelopCanvasPr
 /** Nhãn phím nhỏ trong thanh gợi ý. */
 function Kbd({ children }: { children: React.ReactNode }) {
   return (
-    <kbd className="rounded border border-neutral-700 bg-neutral-800 px-1 font-mono text-[9.5px] text-neutral-300">
+    <kbd className="rounded border border-neutral-700 bg-neutral-800 px-1 text-[11px] text-neutral-300 tabular-nums">
       {children}
     </kbd>
   );

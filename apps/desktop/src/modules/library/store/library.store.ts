@@ -16,6 +16,8 @@ export interface LibraryState {
   activeId: number | null;
   /** Ảnh đang mở chế độ xem lớn (Loupe), `null` nếu đang ở chế độ lưới. */
   loupePhotoId: number | null;
+  /** Nhóm chụp liên tiếp đang mở màn duyệt, `null` nếu không mở. */
+  burstReviewId: number | null;
   /** Chiều rộng mong muốn của mỗi ô ảnh trên lưới (px, 140–320). */
   tileSize: number;
   /** Tiến độ job nhập gần nhất (0..1), `null` khi không có job đang chạy. */
@@ -36,6 +38,10 @@ export interface LibraryState {
   setColorLabelFilter: (colorLabel: ColorLabel | undefined) => void;
   /** Đặt bộ lọc thư mục nguồn (`undefined` để xem tất cả). */
   setSourceFilter: (sourceId: number | undefined) => void;
+  /** Đặt điểm AI tối thiểu 0..1 (`undefined` để bỏ lọc). */
+  setMinScoreFilter: (minScore: number | undefined) => void;
+  /** Bật/tắt thu gọn nhóm chụp liên tiếp. */
+  setCollapseBursts: (collapse: boolean) => void;
   /** Xoá toàn bộ bộ lọc. */
   clearFilters: () => void;
 
@@ -50,6 +56,8 @@ export interface LibraryState {
 
   /** Mở/đóng chế độ xem lớn cho một ảnh. */
   setLoupePhotoId: (id: number | null) => void;
+  /** Mở/đóng màn duyệt một nhóm. */
+  setBurstReviewId: (id: number | null) => void;
   /** Đặt kích thước ô lưới (kẹp trong 140–320 px). */
   setTileSize: (size: number) => void;
   /** Cập nhật tiến độ nhập nền. */
@@ -67,6 +75,7 @@ const initialState = {
   selectedIds: [] as number[],
   activeId: null as number | null,
   loupePhotoId: null as number | null,
+  burstReviewId: null as number | null,
   tileSize: 200,
   importProgress: null as number | null,
   importsFinished: 0,
@@ -85,6 +94,14 @@ export const useLibraryStore = create<LibraryState>((set) => ({
     set((s) => ({ filter: { ...s.filter, colorLabel }, selectedIds: [], activeId: null })),
   setSourceFilter: (sourceId) =>
     set((s) => ({ filter: { ...s.filter, sourceId }, selectedIds: [], activeId: null })),
+  setMinScoreFilter: (minScore) =>
+    set((s) => ({ filter: { ...s.filter, minScore }, selectedIds: [], activeId: null })),
+  setCollapseBursts: (collapse) =>
+    set((s) => ({
+      filter: { ...s.filter, collapseBursts: collapse || undefined },
+      selectedIds: [],
+      activeId: null,
+    })),
   clearFilters: () => set({ filter: {}, selectedIds: [], activeId: null }),
 
   selectSingle: (id) => set({ selectedIds: [id], activeId: id }),
@@ -108,6 +125,7 @@ export const useLibraryStore = create<LibraryState>((set) => ({
   clearSelection: () => set({ selectedIds: [], activeId: null }),
 
   setLoupePhotoId: (loupePhotoId) => set({ loupePhotoId }),
+  setBurstReviewId: (burstReviewId) => set({ burstReviewId }),
   setTileSize: (size) => set({ tileSize: Math.max(140, Math.min(320, Math.round(size))) }),
   setImportProgress: (importProgress) => set({ importProgress }),
   markImportFinished: () =>
@@ -115,3 +133,11 @@ export const useLibraryStore = create<LibraryState>((set) => ({
   dismissSidecarPrompt: () => set({ sidecarPromptDismissed: true }),
   reset: () => set(initialState),
 }));
+
+/**
+ * Có bộ lọc nào đang bật.
+ * @param filter bộ lọc hiện tại
+ */
+export function hasActiveFilter(filter: PhotoFilter): boolean {
+  return Object.values(filter).some((v) => v !== undefined);
+}

@@ -27,7 +27,7 @@ export interface Source {
 /** Cờ chọn/loại của ảnh. */
 export type Flag = "none" | "pick" | "reject";
 
-/** Nguồn đặt cờ: người dùng hay AI. */
+/** Ai quyết định cờ: `user` = người dùng (kể cả bỏ cờ), `ai` = người dùng chưa quyết định. */
 export type FlagSource = "user" | "ai";
 
 /** Nhãn màu (như Lightroom). */
@@ -96,6 +96,10 @@ export interface PhotoFilter {
   colorLabel?: ColorLabel;
   /** Lọc theo thư mục nguồn. */
   sourceId?: number;
+  /** Lọc ảnh có điểm AI ≥ giá trị này (0..1). */
+  minScore?: number;
+  /** Thu gọn nhóm chụp liên tiếp: chỉ hiện ảnh tốt nhất và ảnh đã Pick (bỏ qua khi lọc theo cờ). */
+  collapseBursts?: boolean;
 }
 
 /** Một trang ảnh kèm tổng số ảnh khớp bộ lọc. */

@@ -31,7 +31,7 @@ export function HistogramChart({ data }: HistogramChartProps) {
   const h = 80;
 
   return (
-    <div className="rounded-md bg-[#111114] p-2">
+    <div className="bg-well rounded-md p-2">
       <svg
         viewBox={`0 0 ${w} ${h}`}
         className="block w-full"
@@ -62,7 +62,7 @@ export function HistogramChart({ data }: HistogramChartProps) {
             y1={0}
             x2={w * pct}
             y2={h}
-            stroke="#222228"
+            stroke="#2b2b2b"
             strokeWidth={0.5}
           />
         ))}
@@ -80,17 +80,6 @@ export function HistogramChart({ data }: HistogramChartProps) {
             />
           </>
         )}
-
-        {/* Nhãn zones */}
-        <text x={4} y={h - 3} fontSize="7" fill="#444">
-          Shadows
-        </text>
-        <text x={w / 2 - 14} y={h - 3} fontSize="7" fill="#444">
-          Mids
-        </text>
-        <text x={w - 42} y={h - 3} fontSize="7" fill="#444">
-          Highlights
-        </text>
       </svg>
     </div>
   );

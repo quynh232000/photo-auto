@@ -7,8 +7,10 @@
  * nút Xuất.
  * Dùng chung cho hộp thoại ({@link ExportDialog}) và trang `/export`.
  */
+
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
+import { Segmented } from "@/core/ui";
 import {
   fetchPhotoIds,
   getOpenProject,
@@ -96,11 +98,11 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
   });
 
   if (projectQuery.isPending) {
-    return <div className="p-8 text-center text-[12px] text-neutral-500">Đang kiểm tra dự án…</div>;
+    return <div className="p-8 text-center text-[13px] text-neutral-500">Đang kiểm tra dự án…</div>;
   }
   if (!projectQuery.data) {
     return (
-      <div className="p-8 text-center text-[12px] text-neutral-400">
+      <div className="p-8 text-center text-[13px] text-neutral-400">
         Chưa mở dự án nào. Hãy mở hoặc tạo dự án ở <strong>Thư viện</strong> trước khi xuất ảnh.
       </div>
     );
@@ -129,7 +131,7 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
   const blocker =
     targetIds.length === 0
       ? scope === "pick"
-        ? "Chưa có ảnh nào được gắn cờ Pick."
+        ? "Chưa có ảnh nào được chọn giữ."
         : scope === "rated"
           ? "Chưa có ảnh nào được gắn sao."
           : "Không có ảnh nào để xuất."
@@ -163,11 +165,11 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex min-h-0 flex-1">
         {/* ── Cột preset ── */}
-        <aside className="flex w-[220px] shrink-0 flex-col border-r border-black/40 bg-[#18181b]">
-          <div className="px-3 pt-3 pb-1.5 text-[10px] font-semibold tracking-wider text-neutral-500 uppercase">
+        <aside className="bg-well flex w-[220px] shrink-0 flex-col border-r border-black/40">
+          <div className="px-3 pt-3 pb-1.5 text-[11px] font-semibold text-neutral-500">
             Preset xuất
           </div>
-          <div className="flex-1 scrollbar-thin overflow-y-auto px-1.5 pb-2">
+          <div className="flex-1 overflow-y-auto px-1.5 pb-2">
             {BUILTIN_EXPORT_PRESETS.map((p) => (
               <PresetItem
                 key={p.id}
@@ -177,7 +179,7 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
               />
             ))}
             {userPresets.length > 0 && (
-              <div className="mt-2 px-1.5 pb-1 text-[10px] font-semibold tracking-wider text-neutral-500 uppercase">
+              <div className="mt-2 px-1.5 pb-1 text-[11px] font-semibold text-neutral-500">
                 Của tôi
               </div>
             )}
@@ -209,20 +211,20 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
                   value={presetName}
                   onChange={(e) => setPresetName(e.target.value)}
                   placeholder="Tên preset"
-                  className="rounded border border-neutral-700 bg-[#0f0f12] px-2 py-1 text-[11px] text-neutral-200 outline-none focus:border-sky-600"
+                  className="bg-well focus:border-lamp-600 rounded border border-neutral-700 px-2 py-1 text-[12.5px] text-neutral-200 outline-none"
                 />
                 <div className="flex justify-end gap-1.5">
                   <button
                     type="button"
                     onClick={() => setSavingPreset(false)}
-                    className="px-2 py-0.5 text-[10.5px] text-neutral-400 hover:text-neutral-200"
+                    className="px-2 py-0.5 text-[12px] text-neutral-400 hover:text-neutral-200"
                   >
                     Huỷ
                   </button>
                   <button
                     type="submit"
                     disabled={!presetName.trim()}
-                    className="rounded bg-sky-600 px-2.5 py-0.5 text-[10.5px] font-medium text-white hover:bg-sky-500 disabled:opacity-35"
+                    className="bg-lamp-400 hover:bg-lamp-300 rounded px-2.5 py-0.5 text-[12px] font-medium text-neutral-950 disabled:opacity-35"
                   >
                     Lưu
                   </button>
@@ -232,7 +234,7 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
               <button
                 type="button"
                 onClick={() => setSavingPreset(true)}
-                className="w-full rounded-md border border-dashed border-neutral-700 py-1.5 text-[11px] text-neutral-400 transition-colors hover:border-neutral-500 hover:text-neutral-200"
+                className="w-full rounded-md border border-dashed border-neutral-700 py-1.5 text-[12.5px] text-neutral-400 transition-colors hover:border-neutral-500 hover:text-neutral-200"
               >
                 + Lưu cấu hình thành preset
               </button>
@@ -241,7 +243,7 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
         </aside>
 
         {/* ── Cột cấu hình ── */}
-        <div className="flex min-w-0 flex-1 scrollbar-thin flex-col gap-0 overflow-y-auto">
+        <div className="flex min-w-0 flex-1 flex-col gap-0 overflow-y-auto">
           <Section title="Ảnh xuất">
             <Segmented<ExportScope>
               value={scope}
@@ -250,7 +252,7 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
                 ...(context.currentPhotoId
                   ? [{ value: "current" as const, label: "Ảnh đang chỉnh", count: 1 }]
                   : []),
-                { value: "pick", label: "Đã Pick", count: scopeIds.pick.length },
+                { value: "pick", label: "Ảnh giữ", count: scopeIds.pick.length },
                 { value: "rated", label: "Có sao", count: scopeIds.rated.length },
                 { value: "all", label: "Tất cả", count: scopeIds.all.length },
               ]}
@@ -260,7 +262,7 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
           <Section title="Vị trí lưu">
             <div className="flex gap-2">
               <div
-                className={`flex min-w-0 flex-1 items-center rounded-md border border-neutral-700/70 bg-[#121215] px-2.5 py-1.5 text-[11.5px] ${
+                className={`bg-well flex min-w-0 flex-1 items-center rounded-md border border-neutral-700/70 px-2.5 py-1.5 text-[13px] ${
                   settings.destDir ? "text-neutral-200" : "text-neutral-600"
                 }`}
                 title={settings.destDir}
@@ -274,17 +276,16 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
                   const picked = await pickExportFolder();
                   if (picked) patch({ destDir: picked });
                 }}
-                className="shrink-0 rounded-md border border-neutral-700/70 bg-neutral-800 px-3 text-[11.5px] text-neutral-200 transition-colors hover:bg-neutral-700"
+                className="shrink-0 rounded-md border border-neutral-700/70 bg-neutral-800 px-3 text-[13px] text-neutral-200 transition-colors hover:bg-neutral-700"
               >
                 Chọn…
               </button>
             </div>
-            <label className="mt-2 flex items-center gap-2 text-[11.5px] text-neutral-300">
+            <label className="mt-2 flex items-center gap-2 text-[13px] text-neutral-300">
               <input
                 type="checkbox"
                 checked={useSubfolder}
                 onChange={(e) => setUseSubfolder(e.target.checked)}
-                className="accent-sky-500"
               />
               Đặt vào thư mục con
               <input
@@ -293,7 +294,7 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
                 value={settings.subfolder}
                 onChange={(e) => patch({ subfolder: e.target.value })}
                 placeholder="vd: JPG-giao-khach"
-                className="ml-1 min-w-0 flex-1 rounded border border-neutral-700/70 bg-[#121215] px-2 py-1 text-[11.5px] text-neutral-200 outline-none focus:border-neutral-500 disabled:opacity-40"
+                className="bg-well ml-1 min-w-0 flex-1 rounded border border-neutral-700/70 px-2 py-1 text-[13px] text-neutral-200 outline-none focus:border-neutral-500 disabled:opacity-40"
               />
             </label>
           </Section>
@@ -306,7 +307,7 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
                   if (e.target.value !== "custom") patch({ nameTemplate: e.target.value });
                   else patch({ nameTemplate: "Album_{seq}" });
                 }}
-                className="w-[190px] shrink-0 rounded-md border border-neutral-700/70 bg-[#121215] px-2 py-1.5 text-[11.5px] text-neutral-200 outline-none"
+                className="bg-well w-[190px] shrink-0 rounded-md border border-neutral-700/70 px-2 py-1.5 text-[13px] text-neutral-200 outline-none"
               >
                 {NAME_TEMPLATES.map((t) => (
                   <option key={t.value} value={t.value}>
@@ -320,12 +321,12 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
                 value={settings.nameTemplate}
                 onChange={(e) => patch({ nameTemplate: e.target.value })}
                 spellCheck={false}
-                className={`min-w-0 flex-1 rounded-md border bg-[#121215] px-2.5 py-1.5 font-mono text-[11.5px] text-neutral-200 outline-none ${
+                className={`bg-well min-w-0 flex-1 rounded-md border px-2.5 py-1.5 font-mono text-[13px] text-neutral-200 outline-none ${
                   nameInvalid ? "border-red-700" : "border-neutral-700/70 focus:border-neutral-500"
                 }`}
               />
             </div>
-            <div className="mt-1.5 flex items-center gap-1.5 text-[10.5px] text-neutral-500">
+            <div className="mt-1.5 flex items-center gap-1.5 text-[12px] text-neutral-500">
               Chèn:
               {(["{name}", "{seq}"] as const).map((tok) => (
                 <button
@@ -342,7 +343,7 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
               </span>
             </div>
             <div className="mt-2.5 flex items-center gap-3">
-              <span className="text-[11.5px] text-neutral-400">Khi trùng tên</span>
+              <span className="text-[13px] text-neutral-400">Khi trùng tên</span>
               <Segmented<ConflictPolicy>
                 value={settings.conflict}
                 onChange={(conflict) => patch({ conflict })}
@@ -366,19 +367,19 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
             />
             {settings.format === "jpeg" ? (
               <div className="mt-3 flex items-center gap-3">
-                <span className="w-[72px] text-[11.5px] text-neutral-400">Chất lượng</span>
+                <span className="w-[72px] text-[13px] text-neutral-400">Chất lượng</span>
                 <input
                   type="range"
                   min={50}
                   max={100}
                   value={settings.quality}
                   onChange={(e) => patch({ quality: Number(e.target.value) })}
-                  className="flex-1 accent-sky-500"
+                  className="flex-1"
                 />
-                <span className="w-9 text-right font-mono text-[11.5px] text-neutral-200">
+                <span className="w-9 text-right text-[13px] text-neutral-200 tabular-nums">
                   {settings.quality}
                 </span>
-                <span className="w-24 text-[10.5px] text-neutral-500">
+                <span className="w-24 text-[12px] text-neutral-500">
                   {settings.quality >= 95
                     ? "Tối đa"
                     : settings.quality >= 88
@@ -389,23 +390,22 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
                 </span>
               </div>
             ) : (
-              <p className="mt-2 text-[10.5px] text-neutral-500">
+              <p className="mt-2 text-[12px] text-neutral-500">
                 Giữ trọn độ sâu màu cho in ấn hoặc chỉnh tiếp ở phần mềm khác. File lớn (~6 byte mỗi
                 điểm ảnh).
               </p>
             )}
-            <p className="mt-2 text-[10.5px] text-neutral-500">
+            <p className="mt-2 text-[12px] text-neutral-500">
               Không gian màu: sRGB (nhúng profile ICC)
             </p>
           </Section>
 
           <Section title="Kích thước">
-            <label className="flex items-center gap-2 text-[11.5px] text-neutral-300">
+            <label className="flex items-center gap-2 text-[13px] text-neutral-300">
               <input
                 type="checkbox"
                 checked={settings.resize}
                 onChange={(e) => patch({ resize: e.target.checked })}
-                className="accent-sky-500"
               />
               Giới hạn cạnh dài
               <input
@@ -419,7 +419,7 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
                   const v = Math.round(Number(e.target.value));
                   if (Number.isFinite(v) && v > 0) patch({ longEdge: v });
                 }}
-                className="w-20 rounded border border-neutral-700/70 bg-[#121215] px-2 py-1 text-right font-mono text-[11.5px] text-neutral-200 outline-none focus:border-neutral-500 disabled:opacity-40"
+                className="bg-well w-20 rounded border border-neutral-700/70 px-2 py-1 text-right text-[13px] text-neutral-200 tabular-nums outline-none focus:border-neutral-500 disabled:opacity-40"
               />
               <span className="text-neutral-500">px</span>
             </label>
@@ -429,9 +429,9 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
                   key={px}
                   type="button"
                   onClick={() => patch({ resize: true, longEdge: px })}
-                  className={`rounded px-2 py-0.5 font-mono text-[10.5px] transition-colors ${
+                  className={`rounded px-2 py-0.5 text-[12px] tabular-nums transition-colors ${
                     settings.resize && settings.longEdge === px
-                      ? "bg-sky-600/25 text-sky-300"
+                      ? "bg-lamp-600/25 text-lamp-300"
                       : "bg-neutral-800 text-neutral-400 hover:bg-neutral-700 hover:text-neutral-200"
                   }`}
                 >
@@ -439,7 +439,7 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
                 </button>
               ))}
             </div>
-            <p className="mt-2 text-[10.5px] text-neutral-500">
+            <p className="mt-2 text-[12px] text-neutral-500">
               Không bao giờ phóng to: ảnh nhỏ hơn giới hạn giữ nguyên kích thước.
             </p>
           </Section>
@@ -457,7 +457,7 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
             />
             {settings.sharpen !== "off" && (
               <div className="mt-2.5 flex items-center gap-3">
-                <span className="w-[72px] text-[11.5px] text-neutral-400">Mức</span>
+                <span className="w-[72px] text-[13px] text-neutral-400">Mức</span>
                 <Segmented<SharpenAmount>
                   value={settings.sharpenAmount}
                   onChange={(sharpenAmount) => patch({ sharpenAmount })}
@@ -469,41 +469,40 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
                 />
               </div>
             )}
-            <p className="mt-2 text-[10.5px] text-neutral-500">
+            <p className="mt-2 text-[12px] text-neutral-500">
               Bù độ mềm sau khi thu nhỏ và khi in. Áp lúc xuất theo kích thước file đích, không hiện
               trong khung xem ở Develop.
             </p>
           </Section>
 
           <Section title="Thông tin ảnh">
-            <label className="flex items-center gap-2 text-[11.5px] text-neutral-300">
+            <label className="flex items-center gap-2 text-[13px] text-neutral-300">
               <input
                 type="checkbox"
                 checked={settings.writeCameraInfo}
                 onChange={(e) => patch({ writeCameraInfo: e.target.checked })}
-                className="accent-sky-500"
               />
               Ghi máy ảnh, ống kính, thông số và giờ chụp
             </label>
             <div className="mt-2.5 grid grid-cols-[72px_1fr] items-center gap-x-3 gap-y-2">
-              <span className="text-[11.5px] text-neutral-400">Tác giả</span>
+              <span className="text-[13px] text-neutral-400">Tác giả</span>
               <input
                 type="text"
                 value={settings.artist}
                 onChange={(e) => patch({ artist: e.target.value })}
                 placeholder="vd: Nguyễn Văn A"
-                className="min-w-0 rounded border border-neutral-700/70 bg-[#121215] px-2 py-1 text-[11.5px] text-neutral-200 outline-none focus:border-neutral-500"
+                className="bg-well min-w-0 rounded border border-neutral-700/70 px-2 py-1 text-[13px] text-neutral-200 outline-none focus:border-neutral-500"
               />
-              <span className="text-[11.5px] text-neutral-400">Bản quyền</span>
+              <span className="text-[13px] text-neutral-400">Bản quyền</span>
               <input
                 type="text"
                 value={settings.copyright}
                 onChange={(e) => patch({ copyright: e.target.value })}
                 placeholder="vd: © 2026 Tên studio"
-                className="min-w-0 rounded border border-neutral-700/70 bg-[#121215] px-2 py-1 text-[11.5px] text-neutral-200 outline-none focus:border-neutral-500"
+                className="bg-well min-w-0 rounded border border-neutral-700/70 px-2 py-1 text-[13px] text-neutral-200 outline-none focus:border-neutral-500"
               />
             </div>
-            <p className="mt-2 text-[10.5px] text-neutral-500">
+            <p className="mt-2 text-[12px] text-neutral-500">
               Tác giả và bản quyền dùng chung cho mọi preset. Ghi vào EXIF và XMP (giữ đúng dấu
               tiếng Việt).
             </p>
@@ -512,8 +511,8 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
       </div>
 
       {/* ── Chân: tóm tắt + nút ── */}
-      <div className="flex shrink-0 items-center gap-3 border-t border-black/50 bg-[#202024] px-4 py-3">
-        <div className="min-w-0 flex-1 text-[11px]">
+      <div className="bg-bar flex shrink-0 items-center gap-3 border-t border-black/50 px-4 py-3">
+        <div className="min-w-0 flex-1 text-[12.5px]">
           {error || blocker ? (
             <span className={error ? "text-red-400" : "text-amber-400/90"}>{error ?? blocker}</span>
           ) : (
@@ -528,7 +527,7 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
           <button
             type="button"
             onClick={onCancel}
-            className="rounded-md px-3.5 py-1.5 text-[12px] text-neutral-300 transition-colors hover:bg-neutral-800"
+            className="rounded-md px-3.5 py-1.5 text-[13px] text-neutral-300 transition-colors hover:bg-neutral-800"
           >
             Huỷ
           </button>
@@ -537,7 +536,7 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
           type="button"
           onClick={() => void handleStart()}
           disabled={Boolean(blocker) || submitting}
-          className="rounded-md bg-sky-600 px-5 py-1.5 text-[12px] font-medium text-white transition-colors hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-35"
+          className="bg-lamp-400 hover:bg-lamp-300 rounded-md px-5 py-1.5 text-[13px] font-medium text-neutral-950 transition-colors disabled:cursor-not-allowed disabled:opacity-35"
         >
           {submitting
             ? "Đang xếp hàng…"
@@ -554,9 +553,7 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="border-b border-neutral-800/70 px-5 py-4">
-      <h3 className="mb-2.5 text-[10.5px] font-semibold tracking-wider text-neutral-500 uppercase">
-        {title}
-      </h3>
+      <h3 className="mb-2.5 text-[12px] font-semibold text-neutral-500">{title}</h3>
       {children}
     </section>
   );
@@ -577,64 +574,25 @@ function PresetItem({
   return (
     <div
       className={`group/preset relative mb-0.5 rounded-md transition-colors ${
-        active ? "bg-sky-600/20" : "hover:bg-neutral-800/70"
+        active ? "bg-lamp-600/20" : "hover:bg-neutral-800/70"
       }`}
     >
       <button type="button" onClick={onApply} className="w-full px-2.5 py-1.5 text-left">
-        <div className={`truncate text-[11.5px] ${active ? "text-sky-200" : "text-neutral-200"}`}>
+        <div className={`truncate text-[13px] ${active ? "text-lamp-200" : "text-neutral-200"}`}>
           {preset.name}
         </div>
-        <div className="truncate text-[10px] text-neutral-500">{preset.hint}</div>
+        <div className="truncate text-[11px] text-neutral-500">{preset.hint}</div>
       </button>
       {onDelete && (
         <button
           type="button"
           title="Xoá preset"
           onClick={onDelete}
-          className="absolute top-1.5 right-1.5 px-1 text-[10px] text-transparent group-hover/preset:text-neutral-500 group-hover/preset:hover:text-red-400"
+          className="absolute top-1.5 right-1.5 px-1 text-[11px] text-transparent group-hover/preset:text-neutral-500 group-hover/preset:hover:text-red-400"
         >
           ✕
         </button>
       )}
-    </div>
-  );
-}
-
-/** Nhóm nút chọn một (segmented control), tuỳ chọn có số đếm. */
-function Segmented<T extends string>({
-  value,
-  onChange,
-  options,
-}: {
-  value: T;
-  onChange: (value: T) => void;
-  options: ReadonlyArray<{ value: T; label: string; count?: number }>;
-}) {
-  return (
-    <div className="inline-flex rounded-md bg-[#121215] p-0.5">
-      {options.map((opt) => (
-        <button
-          key={opt.value}
-          type="button"
-          onClick={() => onChange(opt.value)}
-          className={`rounded-[5px] px-3 py-1 text-[11.5px] transition-colors ${
-            value === opt.value
-              ? "bg-neutral-700/90 text-neutral-50"
-              : "text-neutral-400 hover:text-neutral-200"
-          }`}
-        >
-          {opt.label}
-          {opt.count !== undefined && (
-            <span
-              className={`ml-1.5 font-mono text-[10px] ${
-                value === opt.value ? "text-neutral-300" : "text-neutral-600"
-              }`}
-            >
-              {opt.count}
-            </span>
-          )}
-        </button>
-      ))}
     </div>
   );
 }

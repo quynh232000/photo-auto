@@ -1,18 +1,21 @@
 /**
  * @module modules/library/components/library-toolbar
- * Thanh công cụ đầu trang Thư viện: tên dự án, nút nhập thư mục RAW, tiến độ nhập, phân tích AI,
- * bộ lọc (cờ, sao, nhãn màu, thư mục nguồn) và thanh chỉnh kích thước ô lưới.
+ * Đầu trang Thư viện, ba hàng: (1) tên dự án, nhập và xuất ảnh; (2) các bước chọn ảnh theo thứ tự
+ * Phân tích AI → Lọc tự động → Duyệt nhóm; (3) bộ lọc lưới. Chỉ việc nên làm tiếp theo mang màu
+ * nhấn, để người dùng luôn biết bấm vào đâu.
  */
-import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
-import { useNavigate } from "react-router";
-import { getCopiedRecipe, subscribeRecipeClipboard } from "@/core/lib/recipe-clipboard";
-import { applyRecipeBatch, listLibraryPresets, pickFolder } from "../api/library.api";
+import { useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { Button, Icon, IconButton } from "@/core/ui";
+import { CullingBar, useCullingOverview } from "@/modules/culling";
+import { pickFolder } from "../api/library.api";
+import { libraryKeys } from "../api/library.keys";
+import { useAnalysisProgress } from "../hooks/use-analysis";
 import { useCloseProject, useImportSource } from "../hooks/use-library";
-import { COLOR_LABELS } from "../lib/format";
-import { useLibraryStore } from "../store/library.store";
-import type { Flag, OpenProjectInfo, Source } from "../types";
+import { hasActiveFilter, useLibraryStore } from "../store/library.store";
+import type { OpenProjectInfo, Source } from "../types";
 import { AnalysisControl } from "./analysis-control";
+import { LibraryFilters } from "./library-filters";
 
 /** Thuộc tính của {@link LibraryToolbar}. */
 export interface LibraryToolbarProps {
@@ -22,266 +25,110 @@ export interface LibraryToolbarProps {
   totalPhotos: number;
   /** Danh sách thư mục nguồn đã nhập. */
   sources: Source[];
+  /** Mở hộp thoại Xuất (module `export`, nối ở tầng `app`). */
+  onExport: () => void;
 }
 
-const FLAG_OPTIONS: ReadonlyArray<{ value: Flag | undefined; label: string }> = [
-  { value: undefined, label: "Tất cả" },
-  { value: "pick", label: "Pick (P)" },
-  { value: "reject", label: "Reject (X)" },
-  { value: "none", label: "Chưa gắn" },
-];
-
-/** Thanh điều khiển và lọc của màn hình Thư viện. */
-export function LibraryToolbar({ project, totalPhotos, sources }: LibraryToolbarProps) {
-  const navigate = useNavigate();
-  const [importError, setImportError] = useState<string | null>(null);
-  const [batchNotice, setBatchNotice] = useState<string | null>(null);
-  const [hasCopied, setHasCopied] = useState(() => getCopiedRecipe() !== null);
-
-  useEffect(() => subscribeRecipeClipboard(() => setHasCopied(getCopiedRecipe() !== null)), []);
-
-  const presetsQuery = useQuery({
-    queryKey: ["library", "presets"],
-    queryFn: listLibraryPresets,
-  });
-
-  const filter = useLibraryStore((s) => s.filter);
-  const tileSize = useLibraryStore((s) => s.tileSize);
-  const selectedIds = useLibraryStore((s) => s.selectedIds);
-  const selectedCount = selectedIds.length;
-  const activeId = useLibraryStore((s) => s.activeId ?? s.selectedIds[0] ?? null);
-  const importProgress = useLibraryStore((s) => s.importProgress);
-  const setFlagFilter = useLibraryStore((s) => s.setFlagFilter);
-  const setMinRatingFilter = useLibraryStore((s) => s.setMinRatingFilter);
-  const setColorLabelFilter = useLibraryStore((s) => s.setColorLabelFilter);
-  const setSourceFilter = useLibraryStore((s) => s.setSourceFilter);
-  const clearFilters = useLibraryStore((s) => s.clearFilters);
-  const setTileSize = useLibraryStore((s) => s.setTileSize);
-
-  const importMut = useImportSource();
-  const closeMut = useCloseProject();
-
-  const hasFilter =
-    filter.flag !== undefined ||
-    filter.minRating !== undefined ||
-    filter.colorLabel !== undefined ||
-    filter.sourceId !== undefined;
-
-  const handleImport = async () => {
-    setImportError(null);
+/** Chọn thư mục rồi xếp hàng nhập; `error` là lỗi của lần gần nhất. */
+export function useImportFolder() {
+  const [error, setError] = useState<string | null>(null);
+  const mutation = useImportSource();
+  const run = async () => {
+    setError(null);
     try {
       const folder = await pickFolder("Chọn thư mục chứa ảnh RAW / JPEG");
-      if (!folder) return;
-      await importMut.mutateAsync(folder);
+      if (folder) await mutation.mutateAsync(folder);
     } catch (e) {
-      setImportError(e instanceof Error ? e.message : String(e));
+      setError(e instanceof Error ? e.message : String(e));
     }
   };
+  return { run, error, isPending: mutation.isPending };
+}
+
+/** Thanh điều khiển và lọc của màn hình Thư viện. */
+export function LibraryToolbar({ project, totalPhotos, sources, onExport }: LibraryToolbarProps) {
+  const qc = useQueryClient();
+  const filter = useLibraryStore((s) => s.filter);
+  const importProgress = useLibraryStore((s) => s.importProgress);
+  const setBurstReviewId = useLibraryStore((s) => s.setBurstReviewId);
+  const analysis = useAnalysisProgress().data;
+  const scored = useCullingOverview().data?.scores.length ?? 0;
+  const importFolder = useImportFolder();
+  const closeMut = useCloseProject();
+
+  const total = analysis?.total ?? 0;
+  const analyzed = analysis?.analyzed ?? 0;
+  /** Đã đi hết các bước chọn ảnh: việc tiếp theo là xuất. */
+  const readyToExport = total > 0 && analyzed >= total && scored >= analyzed;
+  const count = (n: number) => n.toLocaleString("vi-VN");
 
   return (
-    <header className="flex flex-col gap-2 border-b border-neutral-800 bg-neutral-950/90 px-4 py-3">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-baseline gap-3">
-          <h1 className="text-base font-medium text-neutral-100">{project.name}</h1>
-          <span className="text-xs text-neutral-400">
-            {totalPhotos.toLocaleString("vi-VN")} ảnh
-            {selectedCount > 0 ? ` · đã chọn ${selectedCount}` : ""}
-          </span>
-          {importProgress !== null && (
-            <span className="flex items-center gap-2 rounded bg-neutral-800 px-2 py-0.5 text-xs text-amber-300">
-              <span>Đang nhập {Math.round(importProgress * 100)}%</span>
-              <span className="h-1.5 w-20 overflow-hidden rounded-full bg-neutral-700">
-                <span
-                  className="block h-full bg-amber-400 transition-all"
-                  style={{ width: `${Math.round(importProgress * 100)}%` }}
-                />
-              </span>
+    <header className="shrink-0 border-b border-black/60">
+      <div className="bg-panel flex min-h-13 flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2">
+        <h1 className="truncate text-base font-semibold text-neutral-50">{project.name}</h1>
+        <span className="text-[13px] text-neutral-400 tabular-nums">
+          {hasActiveFilter(filter) && total > 0
+            ? `${count(totalPhotos)} trong ${count(total)} ảnh`
+            : `${count(totalPhotos)} ảnh`}
+        </span>
+        {importProgress !== null ? (
+          <span className="text-lamp-300 flex items-center gap-2 text-[13px]" role="status">
+            Đang nhập {Math.round(importProgress * 100)}%
+            <span className="h-1 w-24 overflow-hidden rounded-full bg-neutral-700">
+              <span
+                className="bg-lamp-400 block h-full transition-all"
+                style={{ width: `${Math.round(importProgress * 100)}%` }}
+              />
             </span>
-          )}
-        </div>
-
-        <div className="flex items-center gap-2">
-          {batchNotice && <span className="text-xs text-emerald-400">{batchNotice}</span>}
-          {selectedCount > 0 && hasCopied && (
-            <button
-              type="button"
-              onClick={async () => {
-                const copied = getCopiedRecipe();
-                if (!copied) return;
-                const n = await applyRecipeBatch(selectedIds, copied, false, "Dán chỉnh sửa");
-                setBatchNotice(`Đã dán lên ${n} ảnh`);
-                window.setTimeout(() => setBatchNotice(null), 2500);
-              }}
-              className="rounded border border-neutral-700 px-2.5 py-1.5 text-xs text-neutral-200 hover:bg-neutral-800"
-            >
-              Dán lên {selectedCount} ảnh
-            </button>
-          )}
-          {selectedCount > 0 && (presetsQuery.data?.length ?? 0) > 0 && (
-            <select
-              value=""
-              onChange={async (e) => {
-                const preset = presetsQuery.data?.find((p) => p.id === e.target.value);
-                if (!preset) return;
-                const n = await applyRecipeBatch(
-                  selectedIds,
-                  preset.recipe,
-                  preset.includeWbExposure,
-                  `Áp preset ${preset.name}`,
-                );
-                setBatchNotice(`Đã áp "${preset.name}" cho ${n} ảnh`);
-                window.setTimeout(() => setBatchNotice(null), 2500);
-              }}
-              className="rounded border border-neutral-700 bg-neutral-900 px-2 py-1.5 text-xs text-neutral-200 outline-none"
-            >
-              <option value="">Áp preset ({selectedCount})…</option>
-              {presetsQuery.data?.map((pr) => (
-                <option key={pr.id} value={pr.id}>
-                  {pr.name}
-                </option>
-              ))}
-            </select>
-          )}
-          <AnalysisControl />
-          {activeId !== null && (
-            <button
-              type="button"
-              onClick={() => void navigate(`/develop/${activeId}`)}
-              className="rounded bg-sky-500 px-3 py-1.5 text-xs font-medium text-neutral-950 hover:bg-sky-400"
-            >
-              Chỉnh màu (D)
-            </button>
-          )}
-          <button
-            type="button"
-            disabled={importMut.isPending}
-            onClick={handleImport}
-            className="rounded bg-neutral-100 px-3 py-1.5 text-xs font-medium text-neutral-950 hover:bg-white disabled:opacity-50"
+          </span>
+        ) : null}
+        <div className="ml-auto flex items-center gap-1.5">
+          <Button
+            icon="import"
+            disabled={importFolder.isPending}
+            onClick={() => void importFolder.run()}
           >
-            {importMut.isPending ? "Đang xếp hàng..." : "+ Nhập thư mục"}
-          </button>
-          <button
-            type="button"
+            {importFolder.isPending ? "Đang xếp hàng…" : "Nhập ảnh"}
+          </Button>
+          <Button
+            icon="export"
+            variant={readyToExport ? "primary" : "secondary"}
+            disabled={total === 0}
+            onClick={onExport}
+          >
+            Xuất ảnh
+          </Button>
+          <IconButton
+            icon="eject"
+            label="Đóng dự án"
             disabled={closeMut.isPending}
             onClick={() => closeMut.mutate()}
-            className="rounded border border-neutral-700 px-3 py-1.5 text-xs text-neutral-300 hover:bg-neutral-800 disabled:opacity-50"
-          >
-            Đóng dự án
-          </button>
-        </div>
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
-        <div className="flex flex-wrap items-center gap-3">
-          {/* Lọc cờ */}
-          <div className="flex items-center gap-1 rounded border border-neutral-800 bg-neutral-900 p-0.5">
-            {FLAG_OPTIONS.map((opt) => {
-              const active = filter.flag === opt.value;
-              return (
-                <button
-                  key={opt.label}
-                  type="button"
-                  onClick={() => setFlagFilter(opt.value)}
-                  className={`rounded px-2 py-1 ${
-                    active
-                      ? "bg-neutral-700 text-neutral-100"
-                      : "text-neutral-400 hover:text-neutral-200"
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Lọc sao tối thiểu */}
-          <div className="flex items-center gap-1">
-            <span className="text-neutral-500">Sao ≥</span>
-            {[1, 2, 3, 4, 5].map((star) => {
-              const active = (filter.minRating ?? 0) >= star;
-              return (
-                <button
-                  key={star}
-                  type="button"
-                  title={`Từ ${star} sao trở lên`}
-                  onClick={() => setMinRatingFilter(filter.minRating === star ? undefined : star)}
-                  className={`px-0.5 text-sm leading-none ${
-                    active ? "text-amber-400" : "text-neutral-600 hover:text-neutral-400"
-                  }`}
-                >
-                  ★
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Lọc nhãn màu */}
-          <div className="flex items-center gap-1.5">
-            {COLOR_LABELS.map((c) => {
-              const active = filter.colorLabel === c.value;
-              return (
-                <button
-                  key={c.value}
-                  type="button"
-                  title={`Lọc nhãn ${c.label}`}
-                  onClick={() => setColorLabelFilter(active ? undefined : c.value)}
-                  className={`h-3.5 w-3.5 rounded-full ${c.dotClass} ${
-                    active
-                      ? "ring-2 ring-white ring-offset-1 ring-offset-neutral-950"
-                      : "opacity-50 hover:opacity-100"
-                  }`}
-                />
-              );
-            })}
-          </div>
-
-          {/* Lọc thư mục nguồn */}
-          {sources.length > 1 && (
-            <select
-              value={filter.sourceId ?? ""}
-              onChange={(e) => setSourceFilter(e.target.value ? Number(e.target.value) : undefined)}
-              className="max-w-52 rounded border border-neutral-800 bg-neutral-900 px-2 py-1 text-xs text-neutral-200 outline-none"
-            >
-              <option value="">Tất cả thư mục ({sources.length})</option>
-              {sources.map((src) => (
-                <option key={src.id} value={src.id}>
-                  {src.path}
-                </option>
-              ))}
-            </select>
-          )}
-
-          {hasFilter && (
-            <button
-              type="button"
-              onClick={clearFilters}
-              className="text-neutral-400 underline hover:text-neutral-200"
-            >
-              Xoá lọc
-            </button>
-          )}
-        </div>
-
-        {/* Kích thước ô lưới */}
-        <label className="flex items-center gap-2 text-neutral-400">
-          <span>Cỡ ô</span>
-          <input
-            type="range"
-            min={140}
-            max={320}
-            step={10}
-            value={tileSize}
-            onChange={(e) => setTileSize(Number(e.target.value))}
-            className="w-24 accent-neutral-200"
           />
-        </label>
+        </div>
       </div>
 
-      {importError && (
-        <p className="rounded border border-red-900/70 bg-red-950/50 px-3 py-1.5 text-xs text-red-300">
-          {importError}
+      {importFolder.error ? (
+        <p role="alert" className="bg-red-950/60 px-4 py-2 text-[13px] text-red-300">
+          {importFolder.error}
         </p>
-      )}
+      ) : null}
+
+      {total > 0 ? (
+        <>
+          <div className="bg-bar flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-1.5 text-[13px]">
+            <AnalysisControl />
+            {analyzed > 0 ? <Icon name="right" className="h-3 w-3 text-neutral-600" /> : null}
+            <CullingBar
+              analyzed={analyzed}
+              analyzing={(analysis?.pending ?? 0) > 0}
+              isNext={analyzed >= total}
+              onApplied={() => void qc.invalidateQueries({ queryKey: libraryKeys.photosRoot() })}
+              onReview={setBurstReviewId}
+            />
+          </div>
+          <LibraryFilters sources={sources} hasScores={scored > 0} />
+        </>
+      ) : null}
     </header>
   );
 }

@@ -23,7 +23,7 @@ export function FaceOverlay({ faces }: FaceOverlayProps) {
         return (
           <div
             key={f.bbox.join(",")}
-            className="absolute rounded-sm border border-sky-400 shadow-[0_0_0_1px_rgba(0,0,0,0.5)]"
+            className="border-lamp-400 absolute rounded-sm border shadow-[0_0_0_1px_rgba(0,0,0,0.5)]"
             style={{ left: pct(x), top: pct(y), width: pct(w), height: pct(h) }}
           />
         );

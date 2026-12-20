@@ -49,7 +49,7 @@ export function SliderRow({
   display,
   origin,
   track,
-  accent = "#38bdf8",
+  accent = "var(--color-lamp-400)",
   onChange,
   onReset,
   onCommitStart,
@@ -62,7 +62,7 @@ export function SliderRow({
 
   return (
     <div className="group/slider flex flex-col">
-      <div className="flex items-center justify-between text-[11px] leading-5">
+      <div className="flex items-center justify-between text-[12.5px] leading-5">
         <button
           type="button"
           title="Nhấp đúp để đặt lại"
@@ -77,7 +77,7 @@ export function SliderRow({
           type="button"
           title="Nhấp đúp để đặt lại"
           onDoubleClick={onReset}
-          className={`min-w-[3.5em] text-right font-mono text-[10.5px] tabular-nums ${
+          className={`min-w-[3.5em] text-right text-[12px] tabular-nums ${
             changed ? "text-neutral-200" : "text-neutral-500"
           }`}
         >
@@ -87,7 +87,7 @@ export function SliderRow({
       <div className="relative h-4">
         <div
           className="absolute top-1/2 h-[3px] w-full -translate-y-1/2 rounded-full"
-          style={{ background: track ?? "#2c2c33", opacity: track ? 0.85 : 1 }}
+          style={{ background: track ?? "#383838", opacity: track ? 0.85 : 1 }}
         />
         {!track && changed && (
           <div
