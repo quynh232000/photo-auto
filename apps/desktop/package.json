@@ -9,8 +9,8 @@
     "check-types": "tsc -p tsconfig.json",
     "brand-config": "node scripts/brand-config.mjs",
     "tauri": "tauri",
-    "tauri:dev": "node scripts/brand-config.mjs && tauri dev --config src-tauri/tauri.brand.conf.json",
-    "tauri:build": "node scripts/brand-config.mjs && tauri build --config src-tauri/tauri.brand.conf.json"
+    "tauri:dev": "node scripts/brand-config.mjs && cargo build -p pa-ai-worker && tauri dev --config src-tauri/tauri.brand.conf.json",
+    "tauri:build": "node scripts/brand-config.mjs && cargo build --release -p pa-ai-worker && tauri build --config src-tauri/tauri.brand.conf.json"
   },
   "dependencies": {
     "@photo-auto/brand": "workspace:*",

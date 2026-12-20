@@ -8,7 +8,6 @@ import type {
   ColorLabel,
   Flag,
   ImportQueued,
-  JobCounts,
   OpenProjectInfo,
   PhotoFilter,
   PhotoPage,
@@ -96,9 +95,6 @@ export const getSidecarCandidates = () => command<SidecarCandidate[]>("library_s
  */
 export const restoreSidecars = (photoIds: number[]) =>
   command<SidecarRestoreReport>("library_restore_sidecars", { photoIds });
-
-/** Thống kê số job theo trạng thái trong dự án đang mở. */
-export const getJobCounts = () => command<JobCounts>("jobs_counts");
 
 /** Thông tin preset gọn dùng cho menu áp hàng loạt ở Thư viện. */
 export interface LibraryPresetSummary {

@@ -3,7 +3,7 @@
  * Route `/settings`: ghép các khối của module `settings`.
  */
 import { Page } from "@/core/ui";
-import { AppInfoPanel, ProjectSettingsPanel } from "@/modules/settings";
+import { AiPanel, AppInfoPanel, ProjectSettingsPanel } from "@/modules/settings";
 
 /** Trang cài đặt. */
 export function SettingsPage() {
@@ -11,6 +11,7 @@ export function SettingsPage() {
     <Page title="Cài đặt">
       <div className="flex flex-col gap-4">
         <ProjectSettingsPanel />
+        <AiPanel />
         <AppInfoPanel />
       </div>
     </Page>

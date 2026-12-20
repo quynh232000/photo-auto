@@ -9,4 +9,6 @@ export const settingsKeys = {
   appInfo: () => [...settingsKeys.all, "app-info"] as const,
   /** Khoá cho thiết lập dự án đang mở. */
   projectSettings: () => [...settingsKeys.all, "project"] as const,
+  /** Khoá cho trạng thái AI. */
+  aiStatus: () => [...settingsKeys.all, "ai-status"] as const,
 };

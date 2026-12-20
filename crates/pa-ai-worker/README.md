@@ -16,6 +16,8 @@ stdout chỉ chứa khung giao thức; log ghi stderr. Mở model trên EP đư�
 | `src/main.rs` | Đọc tham số, gửi `Hello`, vòng lặp đọc yêu cầu / ghi phản hồi, thoát gọn khi `Shutdown` hoặc pipe đóng |
 | `src/session.rs` | `Worker`: môi trường ORT, mở session (DirectML: tắt memory pattern, chạy tuần tự, `error_on_failure`), hạ về CPU khi lỗi mềm, đổi tensor giao thức ↔ `ort` (inline hoặc file little-endian, kiểm kích thước), `TestAbort` khi có `PA_AI_WORKER_TEST_OPS` |
 | `src/adapters.rs` | Liệt kê GPU qua DXGI (tên, vendor/device id, VRAM riêng, cờ phần mềm); chỉ đọc mô tả, không tạo thiết bị |
+| `examples/analyze_bench.rs` | Đo thông lượng phân tích trên một thư mục JPEG (`--max`, `--threads`, `--cpu`) |
+| `tests/analyzer.rs` | `Analyzer` với YuNet + CLIP thật: embedding, sập giả lập, kết quả giữ nguyên sau khi hạ về CPU (bỏ qua nếu thiếu model) |
 | `tests/supervisor.rs` | Test tích hợp `Supervisor` + worker thật: probe, sập cứng giả lập → hạ EP → chạy lại → phục hồi; với YuNet thật (`PA_AI_MODELS`, mặc định `D:\dev\models`, bỏ qua nếu thiếu) so kết quả GPU và CPU sau khi hạ EP |
 
 ## Phụ thuộc
@@ -30,4 +32,11 @@ $env:CARGO_TARGET_DIR = 'D:\dev\target\photo-auto'
 cargo test -p pa-ai-worker -- --nocapture
 ```
 
-Số đo trên máy dev (i5-10300H, Intel UHD + GTX 1650 Ti, 2026-12-20): kế hoạch tự động `[DirectML #1, CPU]` (bỏ Intel UHD và Basic Render Driver); mở YuNet trên DirectML ~2,1 s (bản debug, gồm biên dịch shader); sau khi giả lập sập, worker CPU nạp lại YuNet và kết quả lệch tối đa 4,3e-6 so với DirectML.
+Thông lượng phân tích (release, máy dev, 349 preview 1616×1080, giải mã JPEG + tiền xử lý + YuNet + CLIP):
+
+| Thiết bị | 1 luồng | 2 luồng | 3 luồng |
+| --- | --- | --- | --- |
+| DirectML, GTX 1650 Ti | 9,3 ảnh/s | 16,2 ảnh/s | 16,4 ảnh/s |
+| CPU | – | – | 7,3 ảnh/s |
+
+Số đo khác trên máy dev (i5-10300H, Intel UHD + GTX 1650 Ti, 2026-12-20): kế hoạch tự động `[DirectML #1, CPU]` (bỏ Intel UHD và Basic Render Driver); mở YuNet trên DirectML ~2,1 s (bản debug, gồm biên dịch shader); sau khi giả lập sập, worker CPU nạp lại YuNet và kết quả lệch tối đa 4,3e-6 so với DirectML.

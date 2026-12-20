@@ -4,6 +4,7 @@
 //! nghiệp vụ nằm trong các crate `pa-*`; crate này chỉ nối chúng với UI qua lệnh, event,
 //! `pa://` và kênh khung ảnh (ADR-09).
 
+mod ai;
 mod commands;
 mod develop;
 mod export;
@@ -28,6 +29,11 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState::new())
+        .setup(|app| {
+            let cfg = ai::AiConfig::for_app(app.path().resource_dir().ok(), app.path().app_config_dir().ok());
+            app.state::<AppState>().set_ai(ai::AiService::new(cfg));
+            Ok(())
+        })
         .register_uri_scheme_protocol("pa", protocol::handle_pa_protocol)
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
@@ -68,6 +74,12 @@ pub fn run() {
             commands::export_retry_failed,
             commands::export_batches,
             commands::export_clear_finished,
+            commands::ai_status,
+            commands::ai_restart,
+            commands::analysis_start,
+            commands::analysis_cancel,
+            commands::analysis_progress,
+            commands::analysis_photo,
         ])
         .build(tauri::generate_context!())
         .expect("không khởi tạo được ứng dụng Tauri");
@@ -76,6 +88,8 @@ pub fn run() {
         if let RunEvent::Exit = event {
             let state = handle.state::<AppState>();
             tauri::async_runtime::block_on(state.close_project());
+            // Thả worker AI (supervisor gửi Shutdown) thay vì để nó tự thoát khi pipe đóng.
+            state.ai().restart();
         }
     });
 }

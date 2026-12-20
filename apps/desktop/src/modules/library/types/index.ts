@@ -150,6 +150,60 @@ export interface SidecarRestoreReport {
   errors: string[];
 }
 
+/** Kết quả lệnh `analysis_start` (khớp `AnalysisStarted` ở Rust). */
+export interface AnalysisStarted {
+  /** Số ảnh còn thiếu kết quả, kể cả ảnh đã chờ sẵn (0 = đã phân tích hết). */
+  queued: number;
+}
+
+/** Tiến độ phân tích AI của dự án (khớp `AnalysisProgress` ở Rust). */
+export interface AnalysisProgress {
+  /** Số ảnh đã đủ kết quả. */
+  analyzed: number;
+  /** Tổng số ảnh. */
+  total: number;
+  /** Số ảnh đang chờ hoặc đang phân tích. */
+  pending: number;
+  /** Số ảnh phân tích lỗi. */
+  failed: number;
+  /** Một lỗi gần nhất (khi `failed > 0`). */
+  error: string | null;
+}
+
+/** Một khuôn mặt (khớp `Face` ở `pa-ai`); toạ độ 0..1 theo ảnh đã xoay đúng chiều. */
+export interface Face {
+  /** Độ tin cậy 0..1. */
+  score: number;
+  /** Khung `[x, y, rộng, cao]`, gốc ở góc trên trái. */
+  bbox: [number, number, number, number];
+  /** 5 điểm mốc, mỗi điểm hai số `(x, y)`. */
+  landmarks: number[];
+  /** Độ nét trên mặt (số đo thô); không có khi mặt quá nhỏ. */
+  sharpness?: number;
+}
+
+/** Chỉ số chất lượng thô của ảnh (khớp `GlobalQuality` ở `pa-ai`). */
+export interface GlobalQuality {
+  /** Độ nét toàn ảnh (số đo thô, cao = nét). */
+  sharpness: number;
+  /** Độ nét từng ô của lưới 4×4, theo hàng. */
+  sharpnessCells: number[];
+  /** Độ đồng hướng gradient 0..1 (cao = nghi mờ chuyển động). */
+  motionBlur: number;
+  /** Tỉ lệ điểm ảnh cháy sáng 0..1. */
+  highlightClip: number;
+  /** Tỉ lệ điểm ảnh tối đen 0..1. */
+  shadowClip: number;
+}
+
+/** Kết quả phân tích một ảnh; trường `null` khi chưa phân tích. */
+export interface PhotoAnalysis {
+  /** Các khuôn mặt, tin cậy nhất trước. */
+  faces: Face[] | null;
+  /** Chỉ số chất lượng. */
+  quality: GlobalQuality | null;
+}
+
 /** Sự kiện từ `pa-jobs` phát qua Tauri event `"jobs:event"`. */
 export type JobEvent =
   | { type: "enqueued"; id: number; kind: string }

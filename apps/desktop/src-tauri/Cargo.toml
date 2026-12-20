@@ -17,6 +17,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+pa-ai = { path = "../../../crates/pa-ai" }
 pa-catalog = { path = "../../../crates/pa-catalog" }
 pa-color = { path = "../../../crates/pa-color" }
 pa-jobs = { path = "../../../crates/pa-jobs" }

@@ -59,7 +59,7 @@ mise exec -- pnpm --filter @photo-auto/desktop tauri:build --no-bundle
 
 ## 4. Gom file để mang sang máy khác
 
-Trong thư mục `<CARGO_TARGET_DIR>\release\`, bắt buộc phải copy **đủ 6 file sau** vào cùng một thư mục (giữ ngang hàng với nhau):
+Trong thư mục `<CARGO_TARGET_DIR>\release\`, bắt buộc phải copy **đủ 8 file sau** vào cùng một thư mục (giữ ngang hàng với nhau):
 
 - `pa-desktop.exe`
 - `raw_r.dll`
@@ -67,6 +67,10 @@ Trong thư mục `<CARGO_TARGET_DIR>\release\`, bắt buộc phải copy **đủ
 - `lcms2-2.dll`
 - `libz.dll`
 - `jasper.dll`
+- `pa-ai-worker.exe` (tiến trình AI)
+- `DirectML.dll`
+
+Muốn dùng **Phân tích AI** thì thêm thư mục `models\` cạnh `pa-desktop.exe`, chứa `face_detection_yunet_2023mar.onnx` và `clip-vit-b32-vision.onnx` (~350 MB, lấy từ `D:\dev\models`). Thiếu model thì app vẫn chạy, chỉ nút này báo lỗi.
 
 Có thể dùng đoạn PowerShell sau để gom nhanh và nén `.zip`:
 
@@ -82,12 +86,17 @@ $files = @(
   'jpeg62.dll',
   'lcms2-2.dll',
   'libz.dll',
-  'jasper.dll'
+  'jasper.dll',
+  'pa-ai-worker.exe',
+  'DirectML.dll'
 )
 
 foreach ($f in $files) {
   Copy-Item -Path (Join-Path $releaseDir $f) -Destination $outDir -Force
 }
+
+New-Item -ItemType Directory -Force -Path "$outDir\models" | Out-Null
+Copy-Item D:\dev\models\face_detection_yunet_2023mar.onnx, D:\dev\models\clip-vit-b32-vision.onnx "$outDir\models" -Force
 
 Compress-Archive -Path "$outDir\*" -DestinationPath 'D:\dev\dist-portable\photo-auto-win-x64.zip' -Force
 ```
@@ -103,7 +112,7 @@ Compress-Archive -Path "$outDir\*" -DestinationPath 'D:\dev\dist-portable\photo-
 
 ### Cách chạy
 1. Giải nén file `photo-auto-win-x64.zip` ra một thư mục bất kỳ.
-2. Đảm bảo `pa-desktop.exe` và 5 file `.dll` nằm cùng thư mục.
+2. Đảm bảo `pa-desktop.exe`, `pa-ai-worker.exe` và 6 file `.dll` nằm cùng thư mục.
 3. Chạy trực tiếp `pa-desktop.exe`.
 
 ---

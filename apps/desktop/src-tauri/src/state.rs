@@ -1,8 +1,10 @@
-//! Trạng thái dùng chung của app desktop: dự án đang mở (`Catalog` + `JobRunner`).
+//! Trạng thái dùng chung của app desktop: dự án đang mở (`Catalog` + `JobRunner`) và dịch vụ AI
+//! dùng chung giữa các dự án ([`AiService`]).
 //!
 //! Chỉ một dự án mở tại một thời điểm. Khi mở dự án khác hoặc đóng app, `JobRunner` cũ
 //! được dừng gọn gàng và kết nối SQLite được đóng trước khi thay thế.
 
+use crate::ai::AiService;
 use crate::frame_server::FrameServer;
 use crate::import;
 use pa_catalog::{Catalog, CatalogPaths, Project};
@@ -48,6 +50,8 @@ pub struct AppState {
     cache_paths: Arc<StdRwLock<Option<CatalogPaths>>>,
     /// Máy chủ HTTP loopback phục vụ ảnh làm việc RGBA16F (khởi tạo lười khi mở Develop đầu tiên).
     frame_server: OnceCell<FrameServer>,
+    /// Dịch vụ AI (đặt một lần trong `setup` của Tauri, khi đã biết thư mục tài nguyên/cấu hình).
+    ai: std::sync::OnceLock<Arc<AiService>>,
 }
 
 impl Default for AppState {
@@ -63,7 +67,20 @@ impl AppState {
             active: RwLock::new(None),
             cache_paths: Arc::new(StdRwLock::new(None)),
             frame_server: OnceCell::new(),
+            ai: std::sync::OnceLock::new(),
         }
+    }
+
+    /// Đặt dịch vụ AI (gọi một lần trong `setup`; lần gọi sau bị bỏ qua).
+    pub fn set_ai(&self, ai: AiService) {
+        let _ = self.ai.set(Arc::new(ai));
+    }
+
+    /// Dịch vụ AI; tạo bản mặc định (không có thư mục tài nguyên) nếu `setup` chưa đặt.
+    pub fn ai(&self) -> Arc<AiService> {
+        self.ai
+            .get_or_init(|| Arc::new(AiService::new(crate::ai::AiConfig::for_app(None, None))))
+            .clone()
     }
 
     /// Lấy (hoặc khởi động lần đầu) [`FrameServer`] loopback.
@@ -142,7 +159,9 @@ impl AppState {
     async fn activate(&self, app: AppHandle, catalog: Catalog, root: PathBuf) -> Result<OpenProjectInfo, String> {
         self.close_project().await;
 
-        let runner = import::start_runner(catalog.clone()).await.map_err(|e| e.to_string())?;
+        let runner = import::start_runner(catalog.clone(), self.ai())
+            .await
+            .map_err(|e| e.to_string())?;
         let mut rx = runner.subscribe();
         let event_task = tokio::spawn(async move {
             loop {

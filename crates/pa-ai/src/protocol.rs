@@ -20,7 +20,7 @@ use std::io::{self, Read, Write};
 use std::path::PathBuf;
 
 /// Phiên bản giao thức. Supervisor và worker phải trùng nhau.
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 
 /// Kích thước thân khung tối đa (byte). Tensor lớn hơn phải đi qua [`TensorSource::File`].
 pub const MAX_FRAME_BYTES: usize = 64 << 20;
@@ -139,15 +139,19 @@ impl DType {
 }
 
 /// Dữ liệu tensor theo kiểu phần tử.
+///
+/// Mọi kiểu đều ghi thành một khối bin MessagePack (little-endian) thay vì mảng số: tensor
+/// YuNet 1,2 triệu phần tử tốn ~18 ms mỗi chiều khi ghi từng số, ~1 ms khi ghi khối byte
+/// (giao thức v2).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "dtype", content = "values", rename_all = "camelCase")]
 pub enum TensorData {
     /// Mảng `f32`.
-    F32(Vec<f32>),
+    F32(#[serde(with = "serde_le")] Vec<f32>),
     /// Mảng `u8`.
     U8(#[serde(with = "serde_bytes_compat")] Vec<u8>),
     /// Mảng `i64`.
-    I64(Vec<i64>),
+    I64(#[serde(with = "serde_le")] Vec<i64>),
 }
 
 impl TensorData {
@@ -205,6 +209,73 @@ mod serde_bytes_compat {
             }
         }
         d.deserialize_byte_buf(V)
+    }
+}
+
+/// Số có thể ghi/đọc little-endian, dùng cho [`serde_le`].
+trait LeNum: Copy {
+    /// Số byte mỗi phần tử.
+    const SIZE: usize;
+    /// Nối byte little-endian vào `out`.
+    fn put(self, out: &mut Vec<u8>);
+    /// Đọc từ đúng `SIZE` byte.
+    fn get(b: &[u8]) -> Self;
+}
+
+impl LeNum for f32 {
+    const SIZE: usize = 4;
+    fn put(self, out: &mut Vec<u8>) {
+        out.extend_from_slice(&self.to_le_bytes());
+    }
+    fn get(b: &[u8]) -> Self {
+        Self::from_le_bytes([b[0], b[1], b[2], b[3]])
+    }
+}
+
+impl LeNum for i64 {
+    const SIZE: usize = 8;
+    fn put(self, out: &mut Vec<u8>) {
+        out.extend_from_slice(&self.to_le_bytes());
+    }
+    fn get(b: &[u8]) -> Self {
+        let mut a = [0u8; 8];
+        a.copy_from_slice(&b[..8]);
+        Self::from_le_bytes(a)
+    }
+}
+
+/// `Vec<f32>` / `Vec<i64>` ghi thành một khối bin little-endian.
+mod serde_le {
+    use super::LeNum;
+    use serde::{Deserializer, Serializer};
+    use std::marker::PhantomData;
+
+    pub fn serialize<T: LeNum, S: Serializer>(v: &[T], s: S) -> Result<S::Ok, S::Error> {
+        let mut buf = Vec::with_capacity(v.len() * T::SIZE);
+        for x in v {
+            x.put(&mut buf);
+        }
+        s.serialize_bytes(&buf)
+    }
+
+    pub fn deserialize<'de, T: LeNum, D: Deserializer<'de>>(d: D) -> Result<Vec<T>, D::Error> {
+        struct V<T>(PhantomData<T>);
+        impl<'de, T: LeNum> serde::de::Visitor<'de> for V<T> {
+            type Value = Vec<T>;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                write!(f, "khối byte little-endian, bội số của {}", T::SIZE)
+            }
+            fn visit_bytes<E: serde::de::Error>(self, v: &[u8]) -> Result<Self::Value, E> {
+                if !v.len().is_multiple_of(T::SIZE) {
+                    return Err(E::invalid_length(v.len(), &self));
+                }
+                Ok(v.chunks_exact(T::SIZE).map(T::get).collect())
+            }
+            fn visit_byte_buf<E: serde::de::Error>(self, v: Vec<u8>) -> Result<Self::Value, E> {
+                self.visit_bytes(&v)
+            }
+        }
+        d.deserialize_byte_buf(V(PhantomData))
     }
 }
 

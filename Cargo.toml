@@ -22,3 +22,14 @@ all = { level = "warn", priority = -1 }
 
 [profile.release]
 debug = 1
+
+# Bản dev vẫn tối ưu các crate tính toán của AI: băm model 350 MB và tiền xử lý ảnh chậm hơn
+# hàng chục lần khi không tối ưu.
+[profile.dev.package.pa-ai]
+opt-level = 3
+[profile.dev.package.sha2]
+opt-level = 3
+[profile.dev.package.fast_image_resize]
+opt-level = 3
+[profile.dev.package.zune-jpeg]
+opt-level = 3

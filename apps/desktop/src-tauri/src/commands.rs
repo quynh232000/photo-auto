@@ -3,6 +3,7 @@
 //! Quy ước: lệnh chỉ nhận/trả JSON nhỏ; lỗi trả về dạng `String` (UI bọc thành `IpcError`).
 //! Ảnh lớn không đi qua lệnh (ADR-09).
 
+use crate::ai::{self, AiStatus, AnalysisProgress, AnalysisStarted, PhotoAnalysisView};
 use crate::develop;
 use crate::export::{self, ExportBatchReport};
 use crate::import;
@@ -596,4 +597,48 @@ pub async fn export_batches(state: State<'_, AppState>) -> Result<Vec<ExportBatc
 pub async fn export_clear_finished(state: State<'_, AppState>) -> Result<usize, String> {
     let catalog = state.catalog().await?;
     export::clear_finished_batches(&catalog).await
+}
+
+/// Trạng thái AI: GPU đang dùng, model đã nạp, các lần worker sập (không khởi động AI).
+#[tauri::command(async)]
+pub fn ai_status(state: State<'_, AppState>) -> AiStatus {
+    state.ai().status()
+}
+
+/// Bỏ worker hiện tại, lỗi khởi động đã giữ và danh sách GPU bị chặn; job phân tích kế tiếp khởi
+/// động AI lại từ đầu (thử lại cả GPU từng làm sập worker).
+#[tauri::command(async)]
+pub fn ai_restart(state: State<'_, AppState>) {
+    let ai = state.ai();
+    ai.clear_blocklist();
+    ai.restart();
+}
+
+/// Xếp hàng phân tích AI mọi ảnh của dự án còn thiếu kết quả (mặt, embedding, độ nét).
+#[tauri::command]
+pub async fn analysis_start(state: State<'_, AppState>) -> Result<AnalysisStarted, String> {
+    let (catalog, runner) = state.catalog_and_runner().await?;
+    state.ai().allow_retry();
+    ai::enqueue_missing(&catalog, &runner).await
+}
+
+/// Dừng phân tích: huỷ ảnh đang chờ, giữ kết quả đã có.
+#[tauri::command]
+pub async fn analysis_cancel(state: State<'_, AppState>) -> Result<(), String> {
+    let (catalog, runner) = state.catalog_and_runner().await?;
+    ai::cancel_all(&catalog, &runner).await
+}
+
+/// Tiến độ phân tích của dự án: đã xong, tổng, đang chờ, lỗi.
+#[tauri::command]
+pub async fn analysis_progress(state: State<'_, AppState>) -> Result<AnalysisProgress, String> {
+    let catalog = state.catalog().await?;
+    ai::progress(&catalog).await
+}
+
+/// Kết quả phân tích của một ảnh (mặt + chỉ số chất lượng), rỗng nếu chưa phân tích.
+#[tauri::command]
+pub async fn analysis_photo(state: State<'_, AppState>, photo_id: i64) -> Result<PhotoAnalysisView, String> {
+    let catalog = state.catalog().await?;
+    ai::photo_analysis(&catalog, PhotoId(photo_id)).await
 }

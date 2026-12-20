@@ -6,13 +6,7 @@
  */
 import { useMemo, useState } from "react";
 import { EmptyState } from "@/core/ui";
-import {
-  useCurrentProject,
-  useJobCounts,
-  useJobEvents,
-  usePhotos,
-  useSources,
-} from "../hooks/use-library";
+import { useCurrentProject, useJobEvents, usePhotos, useSources } from "../hooks/use-library";
 import { useLibraryShortcuts } from "../hooks/use-library-shortcuts";
 import { useLibraryStore } from "../store/library.store";
 import { LibraryToolbar } from "./library-toolbar";
@@ -34,7 +28,6 @@ export function LibraryWorkspace() {
   useJobEvents(hasProject);
   const sourcesQuery = useSources(hasProject);
   const photosQuery = usePhotos(filter, hasProject);
-  const jobCountsQuery = useJobCounts(hasProject);
 
   const photos = photosQuery.data?.items ?? [];
   const totalPhotos = photosQuery.data?.total ?? 0;
@@ -68,7 +61,6 @@ export function LibraryWorkspace() {
         project={project}
         totalPhotos={totalPhotos}
         sources={sourcesQuery.data ?? []}
-        jobCounts={jobCountsQuery.data}
       />
       <SidecarRestoreBanner enabled={hasProject} />
 

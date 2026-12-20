@@ -22,5 +22,9 @@ windows = { version = "0.62", features = ["Win32_Graphics_Dxgi", "Win32_Graphics
 [target.'cfg(target_os = "macos")'.dependencies]
 ort = { version = "=2.0.0-rc.15", features = ["coreml"] }
 
+[dev-dependencies]
+# Ví dụ `analyze_bench` đọc preview JPEG.
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+
 [lints]
 workspace = true

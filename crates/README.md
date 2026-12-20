@@ -9,7 +9,7 @@ Cargo workspace của core Rust. Mỗi crate là một thư mục `pa-<tên>/` c
 | [pa-catalog](pa-catalog/) | SQLite (sqlx, WAL), migration, dự án/nguồn/ảnh/cờ/sao/nhãn, recipe + lịch sử. **Đã có** (schema v1) | ADR-04 |
 | [pa-jobs](pa-jobs/) | hàng đợi job bền vững (bảng `job` trong catalog), lập lịch theo lớp IO/CPU/GPU, ưu tiên, thử lại có backoff, huỷ, tạm dừng, event tiến độ. **Đã có** | |
 | [pa-render](pa-render/) | render xuất file full-size (demosaic MHC/X-Trans + `pa-color` CPU + JPEG/TIFF 16-bit nguyên tử). **Đã có** | ADR-03, ADR-12 |
-| `pa-ai`        | giao thức RPC, kế hoạch EP, supervisor tiến trình worker (không link `ort`)              | ADR-02         |
+| `pa-ai`        | giao thức RPC, kế hoạch EP, supervisor, registry model, phân tích ảnh (không link `ort`) | ADR-02         |
 | `pa-ai-worker` | binary tiến trình AI: `ort` (DirectML/CoreML/CPU), liệt kê GPU DXGI                      | ADR-02         |
 | `pa-license`   | xác thực token license, HWID                                                             |                |
 | `pa-brand`     | hằng số thương hiệu sinh từ `config/brand.json`                                          | ADR-11         |

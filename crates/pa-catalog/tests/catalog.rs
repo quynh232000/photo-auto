@@ -1,7 +1,9 @@
 //! Test tích hợp của `pa-catalog` trên file SQLite thật trong thư mục tạm (tên có dấu tiếng
 //! Việt để kiểm tra đường dẫn Unicode).
 
-use pa_catalog::{Catalog, CatalogError, ColorLabel, Flag, FlagSource, NewPhoto, Page, PhotoFilter, PhotoId};
+use pa_catalog::{
+    Catalog, CatalogError, ColorLabel, Flag, FlagSource, NewAnalysis, NewPhoto, Page, PhotoFilter, PhotoId,
+};
 use serde_json::json;
 use std::path::PathBuf;
 
@@ -206,5 +208,60 @@ async fn unedited_photos_and_settings() {
     assert!(matches!(
         cat.setting::<bool>("ghi chú").await,
         Err(CatalogError::Json(_))
+    ));
+}
+
+#[tokio::test]
+async fn analyses_upsert_missing_and_progress() {
+    let (_tmp, dir) = project_dir();
+    let cat = Catalog::create(&dir, "p").await.unwrap();
+    let src = cat.add_source(std::path::Path::new("E:/Ảnh")).await.unwrap();
+    let ids = cat
+        .upsert_photos(src, &[photo("a", Some(1)), photo("b", Some(2))])
+        .await
+        .unwrap();
+    let keys = [("faces", "yunet@1"), ("embedding", "clip@1")];
+    assert_eq!(cat.analysis_progress(&keys).await.unwrap(), (0, 2));
+    assert_eq!(cat.photos_missing_analysis(&keys).await.unwrap().len(), 2);
+
+    let item = |photo: PhotoId, kind: &str, model: &str, hash: &str| NewAnalysis {
+        photo_id: photo,
+        kind: kind.into(),
+        model_ref: model.into(),
+        input_hash: hash.into(),
+        payload: json!({ "n": 1 }),
+        data: Some(vec![1, 2, 3]),
+    };
+    cat.save_analyses(&[
+        item(ids[0], "faces", "yunet@1", "hash-a"),
+        item(ids[0], "embedding", "clip@1", "hash-a"),
+        // Ảnh b: embedding có nhưng băm đầu vào cũ, nên vẫn thiếu.
+        item(ids[1], "faces", "yunet@1", "hash-b"),
+        item(ids[1], "embedding", "clip@1", "hash-cũ"),
+    ])
+    .await
+    .unwrap();
+    assert_eq!(cat.analysis_progress(&keys).await.unwrap(), (1, 2));
+    assert_eq!(
+        cat.photos_missing_analysis(&keys).await.unwrap(),
+        [(ids[1], "hash-b".to_string())]
+    );
+    assert_eq!(cat.analyses_of_kind("embedding", "clip@1").await.unwrap().len(), 1);
+
+    // Ghi lại thay hàng cũ (không thêm hàng); model khác là hàng riêng.
+    let mut fixed = item(ids[1], "embedding", "clip@1", "hash-b");
+    fixed.payload = json!({ "n": 2 });
+    cat.save_analyses(&[fixed, item(ids[1], "embedding", "clip@2", "hash-b")])
+        .await
+        .unwrap();
+    assert_eq!(cat.analysis_progress(&keys).await.unwrap(), (2, 2));
+    let b = cat.analyses(ids[1]).await.unwrap();
+    assert_eq!(b.len(), 3);
+    assert_eq!(b[0].payload, json!({ "n": 2 }));
+    assert_eq!(b[0].data.as_deref(), Some(&[1u8, 2, 3][..]));
+
+    assert!(matches!(
+        cat.save_analyses(&[item(PhotoId(999), "faces", "yunet@1", "x")]).await,
+        Err(CatalogError::Missing("photo"))
     ));
 }

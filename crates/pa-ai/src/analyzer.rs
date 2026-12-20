@@ -1,0 +1,229 @@
+//! Phân tích một ảnh cho culling (05 §4.1): mặt (YuNet), embedding (CLIP), độ nét, phơi sáng.
+//!
+//! Chia hai pha để gọi từ nhiều luồng mà vẫn tận dụng GPU:
+//!
+//! 1. [`prepare`] (CPU, chạy song song được): ảnh xám, chỉ số toàn ảnh, tensor YuNet + CLIP.
+//! 2. [`Analyzer::analyze`] (gửi worker; [`Supervisor`] tuần tự hoá các yêu cầu): suy luận rồi
+//!    giải mã mặt, đo độ nét trên từng mặt, chuẩn hoá embedding.
+//!
+//! Nhiều luồng gọi `prepare` cho ảnh kế tiếp trong khi ảnh hiện tại đang suy luận, nên phần tiền
+//! xử lý (nút cổ chai ở spike D4) chồng lên phần GPU.
+
+use crate::embedding::{clip_input, l2_normalize};
+use crate::face::{DEFAULT_SCORE_THRESHOLD, DecodeError, Face, YunetInput, decode_yunet, yunet_input};
+use crate::models::{CLIP_VIT_B32, ModelError, ModelSpec, YUNET, resolve_model};
+use crate::protocol::{InferBatch, LoadModel, ModelInfo, Tensor, TensorData, TensorSource};
+use crate::quality::{GlobalQuality, face_sharpness, global_quality, luma};
+use crate::supervisor::{AiError, Supervisor};
+use image::{GrayImage, RgbImage};
+use serde::Serialize;
+use std::path::PathBuf;
+use std::time::Instant;
+
+/// Tên đầu ra embedding của bản ONNX CLIP (Xenova).
+const CLIP_OUTPUT: &str = "image_embeds";
+
+/// Lỗi khi khởi động hoặc chạy phân tích.
+#[derive(Debug, thiserror::Error)]
+pub enum AnalyzeError {
+    /// Thiếu file model hoặc file sai bản.
+    #[error(transparent)]
+    Model(#[from] ModelError),
+    /// Lỗi từ worker hoặc supervisor (sập, quá hạn, lỗi suy luận).
+    #[error(transparent)]
+    Ai(#[from] AiError),
+    /// Đầu ra YuNet sai dạng.
+    #[error(transparent)]
+    Decode(#[from] DecodeError),
+    /// Đầu ra model khác sai dạng.
+    #[error("đầu ra model không hợp lệ: {0}")]
+    Output(String),
+}
+
+/// Dữ liệu đã tiền xử lý của một ảnh, sẵn sàng gửi worker.
+#[derive(Debug, Clone)]
+pub struct Prepared {
+    yunet: YunetInput,
+    clip: Tensor,
+    gray: GrayImage,
+    quality: GlobalQuality,
+    prepare_ms: f64,
+}
+
+impl Prepared {
+    /// Chỉ số chất lượng toàn ảnh đã đo ở pha tiền xử lý.
+    pub fn quality(&self) -> &GlobalQuality {
+        &self.quality
+    }
+}
+
+/// Tiền xử lý một ảnh RGB 8-bit (thường là preview 2048 px đã xoay đúng chiều).
+///
+/// Chi phí trên máy dev: ~30–50 ms với preview 2048 px. Không cần worker.
+pub fn prepare(img: &RgbImage) -> Prepared {
+    let t0 = Instant::now();
+    let gray = luma(img);
+    let quality = global_quality(&gray);
+    let yunet = yunet_input(img);
+    let clip = clip_input(img);
+    Prepared {
+        yunet,
+        clip,
+        gray,
+        quality,
+        prepare_ms: t0.elapsed().as_secs_f64() * 1e3,
+    }
+}
+
+/// Thời gian từng phần của một lần phân tích (ms).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnalysisTimings {
+    /// Pha [`prepare`].
+    pub prepare_ms: f64,
+    /// Gửi + suy luận YuNet + giải mã + độ nét trên mặt.
+    pub faces_ms: f64,
+    /// Gửi + suy luận CLIP.
+    pub embedding_ms: f64,
+}
+
+/// Kết quả phân tích một ảnh.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PhotoAnalysis {
+    /// Mặt tìm được (toạ độ chuẩn hoá 0..1), xếp theo độ tin cậy giảm dần, có độ nét từng mặt.
+    pub faces: Vec<Face>,
+    /// Embedding ảnh đã chuẩn hoá L2.
+    pub embedding: Vec<f32>,
+    /// Chỉ số chất lượng toàn ảnh.
+    pub quality: GlobalQuality,
+    /// Thời gian từng phần.
+    pub timings: AnalysisTimings,
+}
+
+/// Bộ phân tích: giữ [`Supervisor`] và tên vào/ra của các model đã nạp.
+pub struct Analyzer {
+    sup: Supervisor,
+    models: Vec<ModelInfo>,
+    yunet_input: String,
+    clip_input: String,
+    face_threshold: f32,
+}
+
+impl Analyzer {
+    /// Tìm, kiểm SHA-256 và nạp các model culling vào worker.
+    ///
+    /// - `sup`: supervisor đã khởi động.
+    /// - `model_dirs`: thư mục tìm file model, theo thứ tự ưu tiên.
+    ///
+    /// Mất ~1 s băm CLIP + 0,3–2 s mở session DirectML: gọi một lần, giữ lại dùng cho cả phiên.
+    ///
+    /// # Errors
+    /// [`AnalyzeError::Model`] khi thiếu/sai file; [`AnalyzeError::Ai`] khi worker không mở được.
+    pub fn start(sup: Supervisor, model_dirs: &[PathBuf]) -> Result<Self, AnalyzeError> {
+        let load = |spec: &ModelSpec| -> Result<ModelInfo, AnalyzeError> {
+            let path = resolve_model(spec, model_dirs)?;
+            Ok(sup.load_model(LoadModel {
+                model: spec.name.to_string(),
+                path,
+            })?)
+        };
+        let yunet = load(&YUNET)?;
+        let clip = load(&CLIP_VIT_B32)?;
+        let first_input = |m: &ModelInfo| {
+            m.inputs
+                .first()
+                .map(|i| i.name.clone())
+                .ok_or_else(|| AnalyzeError::Output(format!("{} không có đầu vào", m.model)))
+        };
+        if !clip.outputs.iter().any(|o| o.name == CLIP_OUTPUT) {
+            return Err(AnalyzeError::Output(format!("CLIP thiếu đầu ra {CLIP_OUTPUT}")));
+        }
+        Ok(Self {
+            yunet_input: first_input(&yunet)?,
+            clip_input: first_input(&clip)?,
+            models: vec![yunet, clip],
+            sup,
+            face_threshold: DEFAULT_SCORE_THRESHOLD,
+        })
+    }
+
+    /// Supervisor bên dưới (đọc EP hiện tại, lịch sử sập, danh sách chặn).
+    pub fn supervisor(&self) -> &Supervisor {
+        &self.sup
+    }
+
+    /// Thông tin các model đã nạp lúc khởi động (EP, lý do hạ cấp, thời gian mở).
+    pub fn models(&self) -> &[ModelInfo] {
+        &self.models
+    }
+
+    /// `model_ref` của từng loại kết quả: `(mặt, embedding)`.
+    pub fn model_refs() -> (String, String) {
+        (YUNET.model_ref(), CLIP_VIT_B32.model_ref())
+    }
+
+    /// Suy luận trên dữ liệu đã [`prepare`] và ghép kết quả.
+    ///
+    /// Gọi được từ nhiều luồng; supervisor xếp các yêu cầu tuần tự. Nếu worker sập, supervisor
+    /// tự hạ EP, nạp lại model và chạy lại yêu cầu (ADR-02).
+    ///
+    /// # Errors
+    /// [`AnalyzeError::Ai`] (kể cả sập trên CPU), [`AnalyzeError::Decode`], [`AnalyzeError::Output`].
+    pub fn analyze(&self, prepared: Prepared) -> Result<PhotoAnalysis, AnalyzeError> {
+        let Prepared {
+            mut yunet,
+            clip,
+            gray,
+            quality,
+            prepare_ms,
+        } = prepared;
+
+        let t0 = Instant::now();
+        // Chuyển tensor (~4,9 MB) vào yêu cầu thay vì clone; giải mã chỉ cần tỉ lệ và kích thước.
+        let tensor = std::mem::replace(&mut yunet.tensor, Tensor::f32(Vec::new(), Vec::new()));
+        let out = self.sup.infer(InferBatch {
+            model: YUNET.name.to_string(),
+            inputs: vec![(self.yunet_input.clone(), TensorSource::Inline { tensor })],
+        })?;
+        let mut faces = decode_yunet(
+            |n| out.outputs.iter().find(|o| o.name == n).map(|o| &o.tensor),
+            &yunet,
+            self.face_threshold,
+        )?;
+        for f in &mut faces {
+            f.sharpness = face_sharpness(&gray, &f.bbox);
+        }
+        let faces_ms = t0.elapsed().as_secs_f64() * 1e3;
+
+        let t1 = Instant::now();
+        let out = self.sup.infer(InferBatch {
+            model: CLIP_VIT_B32.name.to_string(),
+            inputs: vec![(self.clip_input.clone(), TensorSource::Inline { tensor: clip })],
+        })?;
+        let emb = out
+            .outputs
+            .into_iter()
+            .find(|o| o.name == CLIP_OUTPUT)
+            .ok_or_else(|| AnalyzeError::Output(format!("thiếu {CLIP_OUTPUT}")))?;
+        let TensorData::F32(mut embedding) = emb.tensor.data else {
+            return Err(AnalyzeError::Output(format!("{CLIP_OUTPUT} không phải f32")));
+        };
+        if embedding.is_empty() {
+            return Err(AnalyzeError::Output(format!("{CLIP_OUTPUT} rỗng")));
+        }
+        l2_normalize(&mut embedding);
+        let embedding_ms = t1.elapsed().as_secs_f64() * 1e3;
+
+        Ok(PhotoAnalysis {
+            faces,
+            embedding,
+            quality,
+            timings: AnalysisTimings {
+                prepare_ms,
+                faces_ms,
+                embedding_ms,
+            },
+        })
+    }
+}

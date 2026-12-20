@@ -1,6 +1,6 @@
 /**
  * @module modules/library/components/library-toolbar
- * Thanh công cụ đầu trang Thư viện: tên dự án, nút nhập thư mục RAW, tiến độ job nền,
+ * Thanh công cụ đầu trang Thư viện: tên dự án, nút nhập thư mục RAW, tiến độ nhập, phân tích AI,
  * bộ lọc (cờ, sao, nhãn màu, thư mục nguồn) và thanh chỉnh kích thước ô lưới.
  */
 import { useQuery } from "@tanstack/react-query";
@@ -11,7 +11,8 @@ import { applyRecipeBatch, listLibraryPresets, pickFolder } from "../api/library
 import { useCloseProject, useImportSource } from "../hooks/use-library";
 import { COLOR_LABELS } from "../lib/format";
 import { useLibraryStore } from "../store/library.store";
-import type { Flag, JobCounts, OpenProjectInfo, Source } from "../types";
+import type { Flag, OpenProjectInfo, Source } from "../types";
+import { AnalysisControl } from "./analysis-control";
 
 /** Thuộc tính của {@link LibraryToolbar}. */
 export interface LibraryToolbarProps {
@@ -21,8 +22,6 @@ export interface LibraryToolbarProps {
   totalPhotos: number;
   /** Danh sách thư mục nguồn đã nhập. */
   sources: Source[];
-  /** Thống kê hàng đợi job nền. */
-  jobCounts?: JobCounts;
 }
 
 const FLAG_OPTIONS: ReadonlyArray<{ value: Flag | undefined; label: string }> = [
@@ -33,7 +32,7 @@ const FLAG_OPTIONS: ReadonlyArray<{ value: Flag | undefined; label: string }> = 
 ];
 
 /** Thanh điều khiển và lọc của màn hình Thư viện. */
-export function LibraryToolbar({ project, totalPhotos, sources, jobCounts }: LibraryToolbarProps) {
+export function LibraryToolbar({ project, totalPhotos, sources }: LibraryToolbarProps) {
   const navigate = useNavigate();
   const [importError, setImportError] = useState<string | null>(null);
   const [batchNotice, setBatchNotice] = useState<string | null>(null);
@@ -68,8 +67,6 @@ export function LibraryToolbar({ project, totalPhotos, sources, jobCounts }: Lib
     filter.colorLabel !== undefined ||
     filter.sourceId !== undefined;
 
-  const activeJobs = (jobCounts?.running ?? 0) + (jobCounts?.queued ?? 0);
-
   const handleImport = async () => {
     setImportError(null);
     try {
@@ -90,20 +87,15 @@ export function LibraryToolbar({ project, totalPhotos, sources, jobCounts }: Lib
             {totalPhotos.toLocaleString("vi-VN")} ảnh
             {selectedCount > 0 ? ` · đã chọn ${selectedCount}` : ""}
           </span>
-          {(activeJobs > 0 || importProgress !== null) && (
+          {importProgress !== null && (
             <span className="flex items-center gap-2 rounded bg-neutral-800 px-2 py-0.5 text-xs text-amber-300">
-              <span>
-                Đang nhập
-                {importProgress !== null ? ` ${Math.round(importProgress * 100)}%` : "..."}
+              <span>Đang nhập {Math.round(importProgress * 100)}%</span>
+              <span className="h-1.5 w-20 overflow-hidden rounded-full bg-neutral-700">
+                <span
+                  className="block h-full bg-amber-400 transition-all"
+                  style={{ width: `${Math.round(importProgress * 100)}%` }}
+                />
               </span>
-              {importProgress !== null && (
-                <span className="h-1.5 w-20 overflow-hidden rounded-full bg-neutral-700">
-                  <span
-                    className="block h-full bg-amber-400 transition-all"
-                    style={{ width: `${Math.round(importProgress * 100)}%` }}
-                  />
-                </span>
-              )}
             </span>
           )}
         </div>
@@ -150,6 +142,7 @@ export function LibraryToolbar({ project, totalPhotos, sources, jobCounts }: Lib
               ))}
             </select>
           )}
+          <AnalysisControl />
           {activeId !== null && (
             <button
               type="button"

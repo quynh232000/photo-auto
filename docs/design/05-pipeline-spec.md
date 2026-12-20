@@ -205,7 +205,7 @@ Mỗi mục trong registry ghi: `name@version`, `sha256`, `input_spec` (kích th
 |---|---|---|
 | `io` | 4 | quét, đọc EXIF, embedded preview |
 | `cpu` | số nhân − 2 | demosaic, render export, thumbnail |
-| `gpu` | 1 hàng đợi (batch hoá trong worker) | inference |
+| `gpu` | 1 hàng đợi (batch hoá trong worker) | inference (phân tích culling chạy ở lớp `cpu`, tối đa 2 ảnh cùng lúc; supervisor xếp suy luận tuần tự, để tiền xử lý chồng lên GPU) |
 | `ui-priority` | luôn chen đầu | giải mã ảnh đang mở trong Develop |
 
 - Ưu tiên: thao tác tương tác > nhập > phân tích > xuất (người dùng đổi được thứ tự).

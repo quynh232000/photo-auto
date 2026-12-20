@@ -1,0 +1,199 @@
+//! Registry model (05 §8): mô tả các model app biết dùng, nơi tìm file và kiểm tính toàn vẹn.
+//!
+//! Mỗi [`ModelSpec`] ghi tên, version, file, SHA-256, giấy phép và kích thước đầu vào. `model_ref`
+//! (`tên@version`) được lưu cùng mỗi kết quả phân tích (02-domain bất biến 6): đổi model thì kết
+//! quả cũ thành "cũ" và phân tích lại, không lẫn kết quả hai model.
+//!
+//! Tìm file theo thứ tự thư mục truyền vào ([`resolve_model`]); file thiếu hoặc sai SHA-256 thì
+//! báo lỗi rõ ràng thay vì nạp model lạ vào worker.
+
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
+
+/// Mô tả một model trong registry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ModelSpec {
+    /// Tên ngắn, dùng làm khoá trong worker (`LoadModel::model`).
+    pub name: &'static str,
+    /// Version của trọng số (đổi khi đổi file).
+    pub version: &'static str,
+    /// Tên file `.onnx` trong thư mục model.
+    pub file: &'static str,
+    /// SHA-256 của file (hex chữ thường).
+    pub sha256: &'static str,
+    /// Kích thước file (byte), để báo lỗi nhanh trước khi băm.
+    pub size: u64,
+    /// Cạnh đầu vào của model (px).
+    pub input_edge: u32,
+    /// Giấy phép code + trọng số (đã xác minh cho dùng thương mại, ADR-02).
+    pub license: &'static str,
+    /// Nguồn file.
+    pub source: &'static str,
+}
+
+impl ModelSpec {
+    /// `tên@version`, lưu cùng kết quả phân tích.
+    pub fn model_ref(&self) -> String {
+        format!("{}@{}", self.name, self.version)
+    }
+}
+
+/// YuNet 2023mar: phát hiện mặt + 5 điểm mốc, đầu vào 640×640 BGR 0..255.
+pub const YUNET: ModelSpec = ModelSpec {
+    name: "yunet",
+    version: "2023mar",
+    file: "face_detection_yunet_2023mar.onnx",
+    sha256: "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4",
+    size: 232_589,
+    input_edge: 640,
+    license: "MIT",
+    source: "OpenCV Zoo (opencv/opencv_zoo, models/face_detection_yunet)",
+};
+
+/// CLIP ViT-B/32, phần mã hoá ảnh: embedding 512 chiều, đầu vào 224×224 RGB chuẩn hoá.
+pub const CLIP_VIT_B32: ModelSpec = ModelSpec {
+    name: "clip-vit-b32",
+    version: "xenova-1",
+    file: "clip-vit-b32-vision.onnx",
+    sha256: "fd6e1402a588279d1723c7534d4bcba5bc0b14b47dfab0e46f8c47b8270d7d40",
+    size: 351_685_709,
+    input_edge: 224,
+    license: "MIT",
+    source: "Xenova/clip-vit-base-patch32 (onnx/vision_model.onnx)",
+};
+
+/// Các model của gói culling (05 §8, gói `core`).
+pub const CULLING_MODELS: [ModelSpec; 2] = [YUNET, CLIP_VIT_B32];
+
+/// Lỗi khi tìm hoặc kiểm file model.
+#[derive(Debug, thiserror::Error)]
+pub enum ModelError {
+    /// Không thấy file trong thư mục nào.
+    #[error("không tìm thấy model {file} trong: {searched}")]
+    NotFound {
+        /// Tên file cần tìm.
+        file: String,
+        /// Các thư mục đã tìm, nối bằng `; `.
+        searched: String,
+    },
+    /// File có nhưng sai kích thước hoặc SHA-256.
+    #[error("model {path} không đúng bản mong đợi: {reason}")]
+    Mismatch {
+        /// Đường dẫn file.
+        path: PathBuf,
+        /// Lý do (kích thước hoặc SHA-256 thực tế).
+        reason: String,
+    },
+    /// Lỗi đọc file.
+    #[error("đọc model {path}: {source}")]
+    Io {
+        /// Đường dẫn file.
+        path: PathBuf,
+        /// Lỗi gốc.
+        source: io::Error,
+    },
+}
+
+/// Tìm file của `spec` trong `dirs` (theo thứ tự) và kiểm kích thước + SHA-256.
+///
+/// - `dirs`: các thư mục ứng viên (vd. `PA_AI_MODELS`, `resources/models` cạnh app).
+/// - Trả đường dẫn file đầu tiên tìm thấy.
+///
+/// Băm cả file: CLIP ~350 MB mất ~1 s, nên chỉ gọi một lần mỗi phiên (khi khởi động AI).
+///
+/// # Errors
+/// [`ModelError::NotFound`], [`ModelError::Mismatch`], [`ModelError::Io`].
+pub fn resolve_model(spec: &ModelSpec, dirs: &[PathBuf]) -> Result<PathBuf, ModelError> {
+    let Some(path) = dirs.iter().map(|d| d.join(spec.file)).find(|p| p.is_file()) else {
+        return Err(ModelError::NotFound {
+            file: spec.file.to_string(),
+            searched: dirs
+                .iter()
+                .map(|d| d.display().to_string())
+                .collect::<Vec<_>>()
+                .join("; "),
+        });
+    };
+    verify(spec, &path)?;
+    Ok(path)
+}
+
+/// Kiểm kích thước và SHA-256 của file `path` so với `spec`.
+///
+/// # Errors
+/// [`ModelError::Mismatch`] khi lệch; [`ModelError::Io`] khi không đọc được.
+pub fn verify(spec: &ModelSpec, path: &Path) -> Result<(), ModelError> {
+    let io_err = |source| ModelError::Io {
+        path: path.to_path_buf(),
+        source,
+    };
+    let size = std::fs::metadata(path).map_err(io_err)?.len();
+    if size != spec.size {
+        return Err(ModelError::Mismatch {
+            path: path.to_path_buf(),
+            reason: format!("kích thước {size} byte, cần {}", spec.size),
+        });
+    }
+    let digest = sha256_file(path).map_err(io_err)?;
+    if digest != spec.sha256 {
+        return Err(ModelError::Mismatch {
+            path: path.to_path_buf(),
+            reason: format!("SHA-256 {digest}"),
+        });
+    }
+    Ok(())
+}
+
+/// SHA-256 của một file, dạng hex chữ thường (đọc từng khối 1 MiB).
+///
+/// # Errors
+/// Lỗi I/O khi mở hoặc đọc file.
+pub fn sha256_file(path: &Path) -> io::Result<String> {
+    use sha2::{Digest, Sha256};
+    let mut f = std::fs::File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; 1 << 20];
+    loop {
+        let n = f.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    Ok(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn model_ref_is_name_at_version() {
+        assert_eq!(YUNET.model_ref(), "yunet@2023mar");
+        assert_eq!(CLIP_VIT_B32.model_ref(), "clip-vit-b32@xenova-1");
+    }
+
+    #[test]
+    fn missing_and_mismatched_files_are_reported() {
+        let dir = std::env::temp_dir().join(format!("pa-ai-models-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let err = resolve_model(&YUNET, std::slice::from_ref(&dir)).unwrap_err();
+        assert!(matches!(err, ModelError::NotFound { .. }), "{err}");
+
+        std::fs::write(dir.join(YUNET.file), b"not a model").unwrap();
+        let err = resolve_model(&YUNET, std::slice::from_ref(&dir)).unwrap_err();
+        assert!(matches!(err, ModelError::Mismatch { .. }), "{err}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn sha256_of_known_bytes() {
+        let path = std::env::temp_dir().join(format!("pa-ai-sha-{}.bin", std::process::id()));
+        std::fs::write(&path, b"abc").unwrap();
+        assert_eq!(
+            sha256_file(&path).unwrap(),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        std::fs::remove_file(&path).unwrap();
+    }
+}

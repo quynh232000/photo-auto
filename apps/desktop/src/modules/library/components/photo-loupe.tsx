@@ -1,13 +1,17 @@
 /**
  * @module modules/library/components/photo-loupe
  * Chế độ xem lớn một ảnh (preview 2048 px qua `pa://`), kèm thanh EXIF và nút gắn
- * cờ/sao/nhãn nhanh. Mở bằng `Space` / `Enter` hoặc nhấp đúp trên lưới.
+ * cờ/sao/nhãn nhanh. Mở bằng `Space` / `Enter` hoặc nhấp đúp trên lưới. Ảnh đã phân tích AI thì
+ * hiện thêm khung mặt (bật/tắt được) và các số đo.
  */
+import { useState } from "react";
 import { paAssetUrl } from "@/core/ipc";
+import { usePhotoAnalysis } from "../hooks/use-analysis";
 import { useSetColorLabel, useSetFlag, useSetRating } from "../hooks/use-library";
 import { basename, COLOR_LABELS, formatShutter } from "../lib/format";
 import { useLibraryStore } from "../store/library.store";
 import type { Photo } from "../types";
+import { FaceOverlay } from "./face-overlay";
 
 /** Thuộc tính của {@link PhotoLoupe}. */
 export interface PhotoLoupeProps {
@@ -25,6 +29,10 @@ export function PhotoLoupe({ photos, photoId }: PhotoLoupeProps) {
   const setFlagMut = useSetFlag();
   const setRatingMut = useSetRating();
   const setLabelMut = useSetColorLabel();
+  const [showFaces, setShowFaces] = useState(true);
+  const analysis = usePhotoAnalysis(photoId).data;
+  const faces = analysis?.faces ?? [];
+  const quality = analysis?.quality;
 
   const index = photos.findIndex((p) => p.id === photoId);
   const photo = index >= 0 ? photos[index] : undefined;
@@ -76,11 +84,15 @@ export function PhotoLoupe({ photos, photoId }: PhotoLoupeProps) {
           ←
         </button>
 
-        <img
-          src={paAssetUrl("previews", photo.fileHash)}
-          alt={basename(photo.sourcePath)}
-          className="max-h-full max-w-full object-contain"
-        />
+        {/* Khung cha co theo đúng kích thước ảnh để khung mặt đặt theo phần trăm. */}
+        <div className="relative grid max-h-full max-w-full grid-rows-[minmax(0,1fr)]">
+          <img
+            src={paAssetUrl("previews", photo.fileHash)}
+            alt={basename(photo.sourcePath)}
+            className="block max-h-[calc(100vh-8rem)] max-w-full"
+          />
+          {showFaces && faces.length > 0 ? <FaceOverlay faces={faces} /> : null}
+        </div>
 
         <button
           type="button"
@@ -174,7 +186,29 @@ export function PhotoLoupe({ photos, photoId }: PhotoLoupeProps) {
           </div>
         </div>
 
-        <div className="text-neutral-400">{exifParts.join(" · ") || "Không có EXIF"}</div>
+        <div className="flex items-center gap-3 text-neutral-400">
+          {quality ? (
+            <span title="Số đo thô của AI, dùng để so các ảnh với nhau">
+              Nét {Math.round(quality.sharpness)} · cháy {(quality.highlightClip * 100).toFixed(1)}%
+              · đen {(quality.shadowClip * 100).toFixed(1)}%
+            </span>
+          ) : null}
+          {faces.length > 0 ? (
+            <button
+              type="button"
+              aria-pressed={showFaces}
+              onClick={() => setShowFaces((v) => !v)}
+              className={`rounded border px-2 py-1 ${
+                showFaces
+                  ? "border-sky-500 text-sky-300"
+                  : "border-neutral-700 text-neutral-300 hover:bg-neutral-800"
+              }`}
+            >
+              {faces.length} mặt
+            </button>
+          ) : null}
+          <span>{exifParts.join(" · ") || "Không có EXIF"}</span>
+        </div>
       </footer>
     </div>
   );
