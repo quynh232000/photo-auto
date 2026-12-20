@@ -165,7 +165,7 @@ Jobs: dùng chung cho mọi context      Licensing: cấp Entitlement cho UI/Job
 ## Domain rules & invariants
 
 1. **Ảnh gốc bất biến:** không thao tác nào ghi vào file nguồn hay thư mục nguồn, trừ `.pa.json` khi người dùng bật.
-2. **Quyết định của người dùng luôn thắng AI:** cờ `flag_source = user` không bao giờ bị phân tích lại ghi đè.
+2. **Quyết định của người dùng luôn thắng AI:** cờ `flag_source = user` không bao giờ bị phân tích lại ghi đè. `user` gồm cả quyết định **bỏ cờ**; ảnh người dùng chưa đụng tới mang `ai`. Nhóm đã có Pick của người dùng thì AI không Pick thêm ảnh khác.
 3. Mỗi BurstGroup có **tối đa một** Pick do AI đề xuất. Người dùng có thể Pick nhiều tấm.
 4. Một Photo thuộc **tối đa một** BurstGroup và **tối đa một** SceneCluster.
 5. **Tính tất định:** cùng file gốc (`file_hash`) + `EditRecipe` + `engine_version` + cùng model version thì luôn ra cùng một ảnh xuất.

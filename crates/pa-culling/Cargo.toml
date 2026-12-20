@@ -1,0 +1,16 @@
+# AI Culling: gom burst, chấm điểm, đề xuất Pick/Reject (05 §4.2–4.3). Tính toán thuần, không I/O.
+[package]
+name = "pa-culling"
+version = "0.1.0"
+description = "Burst grouping, quality scoring and pick/reject suggestions for photo-auto"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+pa-ai = { path = "../pa-ai" }
+serde = { version = "1.0.230", features = ["derive"] }
+
+[lints]
+workspace = true

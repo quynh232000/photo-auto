@@ -11,6 +11,7 @@ Cargo workspace của core Rust. Mỗi crate là một thư mục `pa-<tên>/` c
 | [pa-render](pa-render/) | render xuất file full-size (demosaic MHC/X-Trans + `pa-color` CPU + JPEG/TIFF 16-bit nguyên tử). **Đã có** | ADR-03, ADR-12 |
 | `pa-ai`        | giao thức RPC, kế hoạch EP, supervisor, registry model, phân tích ảnh (không link `ort`) | ADR-02         |
 | `pa-ai-worker` | binary tiến trình AI: `ort` (DirectML/CoreML/CPU), liệt kê GPU DXGI                      | ADR-02         |
+| [pa-culling](pa-culling/) | gom burst, chấm điểm, đề xuất Pick/Reject từ số đo AI (tính toán thuần). **Đã có** (chưa có mắt nhắm) | |
 | `pa-license`   | xác thực token license, HWID                                                             |                |
 | `pa-brand`     | hằng số thương hiệu sinh từ `config/brand.json`                                          | ADR-11         |
 

@@ -50,15 +50,15 @@ pub enum Flag {
     Reject,
 }
 
-/// Ai đặt cờ: người dùng hay AI culling (để AI không đè lựa chọn của người dùng).
+/// Ai quyết định cờ của ảnh (để AI không đè lựa chọn của người dùng). Ảnh mới nhập mang `Ai`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, sqlx::Type)]
 #[sqlx(type_name = "TEXT", rename_all = "snake_case")]
 #[serde(rename_all = "snake_case")]
 pub enum FlagSource {
-    /// Người dùng.
+    /// Người dùng đã quyết định, kể cả quyết định bỏ cờ.
     #[default]
     User,
-    /// AI culling (Phase 3).
+    /// Chưa có quyết định của người dùng: cờ (nếu có) do AI culling đặt và được thay tự do.
     Ai,
 }
 
@@ -195,6 +195,11 @@ pub struct PhotoFilter {
     pub color_label: Option<ColorLabel>,
     /// Chỉ ảnh thuộc thư mục nguồn này.
     pub source_id: Option<SourceId>,
+    /// Chỉ ảnh đã chấm có điểm tổng ≥ giá trị này (0..1).
+    pub min_score: Option<f64>,
+    /// Thu gọn nhóm chụp liên tiếp: ẩn ảnh không phải tốt nhất nhóm, trừ ảnh đã Pick. Bỏ qua khi
+    /// có lọc cờ (người dùng đang tìm đích danh ảnh mang cờ đó).
+    pub collapse_bursts: bool,
 }
 
 /// Phân trang theo vị trí. `limit` bị kẹp trong 1..=5000.

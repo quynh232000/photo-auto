@@ -22,15 +22,17 @@
 //! | `recipes` | recipe hiện tại, lịch sử chỉnh, ảnh chưa có recipe |
 //! | `settings` | thiết lập theo dự án: khoá → giá trị JSON (`setting`, `set_setting`) |
 //! | `analysis` | kết quả phân tích AI thô theo `(ảnh, loại, model)`: [`NewAnalysis`], [`StoredAnalysis`], ảnh còn thiếu, tiến độ |
+//! | `culling` | nhóm burst + điểm chất lượng, áp đề xuất AI vào cờ: [`NewBurst`], [`NewScore`], [`StoredScore`] |
 //! | `jobs` | lưu trữ bền của hàng đợi job nền ([`Job`], [`NewJob`]); phần chạy ở `pa-jobs` |
 //! | `model` | kiểu domain: [`Photo`], [`NewPhoto`], [`Flag`], [`StoredRecipe`]… |
 //! | `error` | [`CatalogError`] |
 //!
 //! Schema nằm ở `migrations/` (nhúng vào binary). Đổi schema = thêm file migration mới,
-//! không sửa file cũ. Bảng cho burst, cụm cảnh, điểm chất lượng sẽ thêm ở các bước sau.
+//! không sửa file cũ. Bảng cho cụm cảnh sẽ thêm ở Phase 4.
 
 mod analysis;
 mod catalog;
+mod culling;
 mod error;
 mod jobs;
 mod model;
@@ -40,6 +42,7 @@ mod settings;
 
 pub use analysis::{AnalysisKey, NewAnalysis, StoredAnalysis};
 pub use catalog::{Catalog, CatalogPaths, DB_FILE};
+pub use culling::{AppliedFlags, NewBurst, NewScore, StoredScore};
 pub use error::{CatalogError, Result};
 pub use jobs::{
     EnqueueOutcome, Enqueued, Job, JobCounts, JobGroup, JobGroupCounts, JobGroupId, JobId, JobStatus, NewJob,

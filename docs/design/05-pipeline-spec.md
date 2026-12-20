@@ -111,9 +111,10 @@ Spike D3 đã dùng **giá trị tạm v0** cho các mục trên (trừ bước 
 
 ### 4.2 Gom burst
 1. Sắp ảnh theo `capture_time` (sub-second nếu có), tách theo thân máy (serial) khi có nhiều máy.
-2. Ứng viên cùng burst: Δt ≤ `T` (mặc định 2 s) **và** cosine(embedding) ≥ `S` (mặc định 0,92, hiệu chỉnh sau).
-3. Union-find trên chuỗi liền kề; phân cụm thêm nếu chuỗi dài > 30 ảnh.
-4. Ảnh không có thời gian chụp: so embedding trong cửa sổ 20 ảnh theo tên file.
+2. Ứng viên cùng burst: Δt ≤ `T` (3 s) **và** cosine(embedding) ≥ `S` (0,90). Giá trị ban đầu 2 s / 0,92 bỏ sót các cặp cùng khoảnh khắc có cosine ~0,91 trên bộ ảnh cưới thử nghiệm.
+3. Nối chuỗi liền kề; chuỗi dài > 30 ảnh bị cắt dần ở mối nối có cosine thấp nhất.
+4. Ảnh không có thời gian chụp: union-find theo embedding trong cửa sổ 20 ảnh theo tên file, cosine ≥ 0,95 (chặt hơn vì thiếu bằng chứng thời gian).
+5. Hiện tách theo hãng + dòng máy (catalog chưa lưu serial): hai thân máy cùng dòng chưa tách được.
 
 ### 4.3 Điểm tổng & chọn best
 ```text
@@ -124,9 +125,13 @@ overall = w1·norm(face_sharpness hoặc global_sharpness)
         + w5·face_frontalness
 (mặc định w = 0.35, 0.30, 0.15, 0.10, 0.10; hiệu chỉnh bằng logistic regression trên nhãn Pick của photographer)
 ```
+- **Cài đặt (`pa-culling@1`):** độ nét đưa về 0..1 theo thang log (mặt 5–500, toàn ảnh 15–1000). Thành phần chưa đo được (mắt, hoặc góc mặt khi không có mặt) bị bỏ khỏi trung bình và trọng số chia lại. Chưa chuẩn hoá theo ISO.
+- **Mặt chủ thể:** không phải mặt lớn nhất (trong ảnh sự kiện đó thường là đầu khách mờ ở tiền cảnh) mà là mặt nét nhất trong các mặt tin cậy ≥ 0,6 và có diện tích ≥ 15% mặt lớn nhất.
 - **Pick đề xuất:** best của mỗi burst nếu `overall ≥ τ_pick`; ảnh lẻ (không thuộc burst) nếu `overall ≥ τ_single`.
 - **Reject đề xuất:** chỉ khi chắc chắn: đen/cháy > 60% diện tích, hoặc nét toàn cục < τ_blur_hard, hoặc mọi mặt đều nhắm (mặt lớn nhất có EAR < τ_ear).
-- Thanh "độ nghiêm" trên UI là phép ánh xạ tuyến tính lên các τ.
+  Chân dung xoá phông (toàn ảnh mờ nhưng có mặt nét) không bị coi là mờ.
+- Thanh "độ nghiêm" `s` (0..1, mặc định 0,5) ánh xạ tuyến tính: `τ_pick = 0,15 + 0,6s`, `τ_single = 0,20 + 0,6s`, `τ_blur_hard = 4 + 20s`, ngưỡng cháy/đen `0,8 − 0,4s`.
+- **Áp vào cờ:** đề xuất ghi thẳng vào `photo.flag` với `flag_source = ai`. Ảnh người dùng đã quyết định (kể cả bỏ cờ) giữ nguyên; nhóm đã có Pick của người dùng thì AI không Pick thêm.
 
 ## 5. Smart Normalize
 

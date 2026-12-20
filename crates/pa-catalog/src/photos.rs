@@ -15,6 +15,8 @@ macro_rules! photo_columns {
     };
 }
 
+pub(crate) use photo_columns;
+
 /// Thứ tự mặc định của lưới: theo thời điểm chụp, ảnh thiếu thời điểm xếp cuối, rồi theo id.
 const ORDER: &str = " ORDER BY capture_time IS NULL, capture_time, id";
 
@@ -31,6 +33,17 @@ fn push_filter(q: &mut QueryBuilder<Sqlite>, f: &PhotoFilter) {
     }
     if let Some(s) = f.source_id {
         q.push(" AND source_id = ").push_bind(s);
+    }
+    if let Some(s) = f.min_score {
+        q.push(" AND id IN (SELECT photo_id FROM quality_score WHERE overall >= ")
+            .push_bind(s)
+            .push(")");
+    }
+    if f.collapse_bursts && f.flag.is_none() {
+        q.push(
+            " AND (flag = 'pick' OR id NOT IN (SELECT q.photo_id FROM quality_score q
+               JOIN burst_group b ON b.id = q.burst_id WHERE b.best_photo_id <> q.photo_id))",
+        );
     }
 }
 
@@ -53,8 +66,8 @@ impl Catalog {
             let id: i64 = sqlx::query_scalar(
                 "INSERT INTO photo (source_id, source_path, sidecar_jpeg_path, file_hash, file_size,
                     camera_make, camera_model, lens, capture_time, iso, shutter_s, aperture, focal_mm,
-                    width, height, orientation, decode_support, imported_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    width, height, orientation, decode_support, imported_at, flag_source)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ai')
                  ON CONFLICT (source_path) DO UPDATE SET
                     sidecar_jpeg_path = excluded.sidecar_jpeg_path, file_hash = excluded.file_hash,
                     file_size = excluded.file_size, camera_make = excluded.camera_make,
@@ -122,8 +135,8 @@ impl Catalog {
 
     /// Đặt cờ cho nhiều ảnh. Trả số ảnh đã đổi.
     ///
-    /// Với `FlagSource::Ai`, **không** đè cờ do người dùng đặt: chỉ đổi ảnh chưa có cờ hoặc
-    /// có cờ do AI đặt trước đó.
+    /// Với `FlagSource::Ai`, **không** đè quyết định của người dùng, kể cả quyết định bỏ cờ: chỉ
+    /// đổi ảnh người dùng chưa đụng tới.
     pub async fn set_flag(&self, ids: &[PhotoId], flag: Flag, source: FlagSource) -> Result<u64> {
         let sql = match source {
             FlagSource::User => {
@@ -131,7 +144,7 @@ impl Catalog {
             }
             FlagSource::Ai => {
                 "UPDATE photo SET flag = ?, flag_source = ? WHERE id IN (SELECT value FROM json_each(?))
-                 AND (flag = 'none' OR flag_source = 'ai')"
+                 AND flag_source = 'ai'"
             }
         };
         let r = sqlx::query(sql)

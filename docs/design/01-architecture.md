@@ -50,6 +50,7 @@ Moc Studio là một **ứng dụng desktop local-first**. Mọi việc nặng (
 
 ### Rust core — `apps/desktop/src-tauri` + `crates/*` (thư viện trong tiến trình chính)
 - **Trách nhiệm:**
+  - `pa-culling`: gom burst, chấm điểm, đề xuất Pick/Reject từ kết quả phân tích (tính toán thuần).
   - `pa-catalog`: SQLite catalog (dự án, ảnh, recipe, nhóm, điểm, job), migration.
   - `pa-raw`: FFI tới LibRaw: đọc EXIF, embedded JPEG, giải mã half-size/full-size.
   - `pa-color`: đặc tả toán màu + bản cài đặt CPU (SIMD) dùng cho xuất file và golden test.
