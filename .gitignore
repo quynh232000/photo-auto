@@ -44,6 +44,8 @@ cache/
 
 # Models (distributed via model packs, not git)
 *.onnx
+*.tflite
+*.task
 
 # Secrets & local config
 .env

@@ -1,0 +1,30 @@
+# tools/model-export
+
+Chuyển model sang ONNX cho registry của `pa-ai` ([05 §8](../../docs/design/05-pipeline-spec.md)). Chạy **offline** trên máy dev, không đóng gói vào app; Python chỉ được dùng ở đây (ADR-02).
+
+## File
+
+| File | Vai trò |
+| --- | --- |
+| `pyproject.toml`, `uv.lock` | môi trường uv: TensorFlow CPU 2.18 (đọc TFLite), tf2onnx, onnx < 1.18 (bản mới va `ml_dtypes` của TF 2.18), onnxruntime |
+| `tflite_to_onnx.py` | `.tflite` → `.onnx`: chuyển, chuẩn hoá đồ thị để file ra trùng từng byte (SHA-256 ổn định cho registry), so TFLite với ONNX Runtime trên 8 đầu vào ngẫu nhiên (lệch phải < 1e-3) |
+
+## Chạy
+
+```powershell
+$env:UV_PROJECT_ENVIRONMENT = 'D:\dev\cache\model-export-venv'   # venv ngoài repo, trên D:
+cd tools/model-export
+uv sync
+# face_landmarker.task là file zip: giải nén lấy face_landmarks_detector.tflite, face_blendshapes.tflite
+uv run tflite_to_onnx.py D:\dev\model-src\flm\face_landmarks_detector.tflite D:\dev\models\face_landmarker_v2.onnx
+uv run tflite_to_onnx.py D:\dev\model-src\flm\face_blendshapes.tflite D:\dev\models\face_blendshapes_v2.onnx
+```
+
+Chép SHA-256 và kích thước in ra vào `crates/pa-ai/src/models.rs`. File `.onnx` và `.tflite` không bao giờ commit.
+
+## Model đã chuyển
+
+| Model | Nguồn | License | Lệch TFLite |
+| --- | --- | --- | --- |
+| `face_landmarker_v2.onnx` | MediaPipe `face_landmarker.task` (float16/latest, SHA-256 `64184e22…`), `face_landmarks_detector.tflite` | Apache-2.0 | 9,8e-4 px (khung 256) |
+| `face_blendshapes_v2.onnx` | cùng gói, `face_blendshapes.tflite` | Apache-2.0 | 1,4e-6 |
