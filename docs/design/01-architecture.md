@@ -67,6 +67,7 @@ Moc Studio là một **ứng dụng desktop local-first**. Mọi việc nặng (
 - **Talks to:** Rust core qua stdin/stdout (khung độ dài + MessagePack). Dữ liệu ảnh truyền qua file tạm hoặc shared memory, không đi qua pipe.
 - **Exposes:** giao thức RPC nội bộ: `load_model`, `infer_batch`, `unload`, `health`.
 - **Vì sao tách tiến trình:** lỗi driver GPU hoặc tràn VRAM chỉ làm sập worker, không sập app. Core tự khởi động lại worker và thử lại job với EP=CPU. VRAM cũng được giải phóng sạch khi worker thoát.
+- **Chia crate (2026-12-20):** `crates/pa-ai` (thư viện cho tiến trình chính, không link `ort`) chứa giao thức (khung `u32 LE` + MessagePack, tối đa 64 MiB), `auto_plan` và `Supervisor`. `crates/pa-ai-worker` (binary) chứa `ort` và liệt kê DXGI. Supervisor chạy `pa-ai-worker --probe` để lấy danh sách GPU, lập kế hoạch EP rồi sinh `pa-ai-worker --ep dml:N`. Mỗi yêu cầu có hạn giờ (mở model 120 s, suy luận 30 s); quá hạn coi như sập cứng.
 
 ### Cloud API — `apps/cloud-api` (service)
 - **Trách nhiệm:** kích hoạt/huỷ kích hoạt license theo thiết bị, cấp token license đã ký (Ed25519), phát manifest cập nhật và model pack, phân phối preset của studio (sau MVP), webhook thanh toán.
@@ -192,6 +193,7 @@ Moc Studio là một **ứng dụng desktop local-first**. Mọi việc nặng (
   - **Số đo:** DirectML GTX 1650 Ti khớp CPU (max |Δ| 2e-5). Pipeline YuNet + CLIP ViT-B/32: 25,5 ảnh/s (GPU rời), 14,4 ảnh/s (chỉ CPU), đạt ngân sách ≥ 10 ảnh/s ngay trên máy dev. Tiền xử lý (resize) là nút cổ chai, phải chạy song song và pipeline với suy luận. Với DirectML, CLIP batch 1 nhanh hơn batch 8. Session mở một lần và giữ lại (DirectML mất 0,3–1,3 s để mở).
   - **CUDA hoãn lại.** CUDA EP cần CUDA 13 runtime + cuDNN 9 (~1–1,5 GB DLL), không có sẵn trong driver. MVP chỉ đóng gói DirectML (18 MB) + CPU. CUDA được đánh giá lại khi có model nặng (matting, inpainting), dưới dạng gói tải thêm cho máy NVIDIA, giống cách phân phối model retouch.
   - Chi tiết: [spikes/ort-ep](../../spikes/ort-ep/README.md).
+- **Bổ sung khi cài đặt (2026-12-20, `pa-ai` + `pa-ai-worker`):** khi worker sập (thoát bất thường, pipe đứt, quá hạn), supervisor ghi lại EP, mã thoát và dòng cuối stderr; chặn adapter theo khoá `vendor:device:tên`; sinh worker với EP kế tiếp; nạp lại các model đã mở rồi chạy lại yêu cầu dở. Sập ngay trên CPU thì trả lỗi cho job; yêu cầu sau sinh worker CPU mới. Danh sách chặn do app lưu giữa các lần chạy (chưa thêm khoá driver version; probe so golden lúc chạy lần đầu vẫn còn làm).
 
 ### ADR-03 · Một đặc tả màu, hai bản cài đặt, kiểm thử tương đương
 - **Decision:** `pa-color` định nghĩa thứ tự và công thức từng phép (xem [05 §2](./05-pipeline-spec.md#2-pipeline-màu-color-pipeline)). Preview dùng GLSL (WebGL2, float texture). Xuất file dùng Rust CPU (SIMD + rayon), giai đoạn sau có thể chuyển sang wgpu compute. CI chạy bộ golden image: ΔE2000 trung bình ≤ 0,5 và P99 ≤ 1,5 giữa preview (đọc lại bằng headless WebGL) và bản xuất.

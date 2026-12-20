@@ -1,0 +1,26 @@
+# Tiến trình con chạy inference ONNX (ADR-02): `ort` + EP DirectML (Windows) / CoreML (macOS) / CPU.
+# Nói chuyện với supervisor trong `pa-ai` qua stdin/stdout (khung độ dài + MessagePack). Lỗi driver
+# GPU chỉ làm sập tiến trình này.
+[package]
+name = "pa-ai-worker"
+version = "0.1.0"
+description = "Out-of-process ONNX Runtime inference worker for photo-auto"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Ghim đúng bản đã kiểm ở spike D4 (ONNX Runtime 1.31); lần build đầu tự tải binary ORT.
+ort = { version = "=2.0.0-rc.15" }
+pa-ai = { path = "../pa-ai" }
+
+[target.'cfg(windows)'.dependencies]
+ort = { version = "=2.0.0-rc.15", features = ["directml"] }
+windows = { version = "0.62", features = ["Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+ort = { version = "=2.0.0-rc.15", features = ["coreml"] }
+
+[lints]
+workspace = true

@@ -102,6 +102,9 @@ P7 Body reshape                                                       ███�
 - **Sản phẩm bàn giao:** alpha 3, bộ dữ liệu đánh giá nội bộ (≥ 5 job thật đã được photographer gắn nhãn Pick).
 - **Tiêu chí xong:** trên bộ đánh giá: recall của tấm "photographer chọn" trong tập AI-Pick ≥ 90%; tỉ lệ Reject sai ≤ 2%; phân tích ≥ 10 ảnh/giây trên máy tham chiếu.
 - **Phụ thuộc:** Phase 1 (catalog, jobs). Spike `ort` ở Phase 0.
+- **Tiến độ:**
+  - **2026-12-20, bước 1, worker + RPC:** `crates/pa-ai` (giao thức, kế hoạch EP, supervisor) và `crates/pa-ai-worker` (`ort` 2.0.0-rc.15). Trên máy dev, kế hoạch tự động là DirectML #1 (GTX 1650 Ti) → CPU, bỏ Intel UHD và Basic Render. YuNet mở trên DirectML trong 2,1 s (bản debug). Giả lập sập worker → hạ về CPU, nạp lại model, chạy lại yêu cầu; kết quả lệch tối đa 4,3e-6 so với DirectML.
+  - Còn lại: nối supervisor vào `pa-desktop`/`pa-jobs` (lớp tài nguyên `gpu`), registry model pack, tiền/hậu xử lý YuNet + embedding, lưu danh sách chặn adapter, probe so golden lúc chạy lần đầu.
 
 ### Phase 4 — Smart Normalize (4–5 tuần)
 - **Mục tiêu:** áp một preset lên cả job mà sáng và màu đồng đều theo cảnh.

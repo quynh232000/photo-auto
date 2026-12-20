@@ -1,0 +1,19 @@
+# Phía tiến trình chính của AI (ADR-02): giao thức RPC với `pa-ai-worker`, kế hoạch EP và
+# supervisor (sinh worker, khởi động lại khi sập, hạ EP). Không link `ort`: code ONNX Runtime và
+# driver GPU chỉ chạy trong tiến trình worker.
+[package]
+name = "pa-ai"
+version = "0.1.0"
+description = "AI worker protocol, execution-provider plan and supervisor for photo-auto"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+rmp-serde = "1.3"
+serde = { version = "1.0.230", features = ["derive"] }
+thiserror = "2.0.21"
+
+[lints]
+workspace = true
