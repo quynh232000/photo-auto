@@ -1,7 +1,8 @@
 /**
  * @module modules/library/components/library-workspace
  * Không gian làm việc chính của màn hình Thư viện (W1): điều phối màn chào dự án, thanh
- * công cụ, lưới ảnh ảo hoá, chế độ xem lớn, sự kiện job nền và phím tắt.
+ * công cụ, lời nhắc khôi phục sidecar, lưới ảnh ảo hoá, chế độ xem lớn, sự kiện job nền và
+ * phím tắt.
  */
 import { useMemo, useState } from "react";
 import { EmptyState } from "@/core/ui";
@@ -18,6 +19,7 @@ import { LibraryToolbar } from "./library-toolbar";
 import { PhotoGrid } from "./photo-grid";
 import { PhotoLoupe } from "./photo-loupe";
 import { ProjectWelcome } from "./project-welcome";
+import { SidecarRestoreBanner } from "./sidecar-restore-banner";
 
 /** Thành phần chính của route `/library`. */
 export function LibraryWorkspace() {
@@ -68,6 +70,7 @@ export function LibraryWorkspace() {
         sources={sourcesQuery.data ?? []}
         jobCounts={jobCountsQuery.data}
       />
+      <SidecarRestoreBanner enabled={hasProject} />
 
       {photos.length === 0 ? (
         <div className="flex flex-1 items-center justify-center p-6">

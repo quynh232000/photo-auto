@@ -7,4 +7,6 @@ export const settingsKeys = {
   all: ["settings"] as const,
   /** Khoá cho thông tin app. */
   appInfo: () => [...settingsKeys.all, "app-info"] as const,
+  /** Khoá cho thiết lập dự án đang mở. */
+  projectSettings: () => [...settingsKeys.all, "project"] as const,
 };

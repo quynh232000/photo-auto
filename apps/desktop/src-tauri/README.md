@@ -13,10 +13,12 @@ Rust shell của app desktop (crate `pa-desktop`, thuộc Cargo workspace gốc)
 | `src/export.rs`             | lô xuất = nhóm job `export`, mỗi ảnh một job `export.photo` (tối đa 3 ảnh cùng lúc) bằng `pa-render` (kèm LUT sáng tạo); tên file lập trước cho cả lô; tạm dừng/tiếp tục/huỷ/thử lại ảnh lỗi theo lô; báo cáo đọc từ DB |
 | `src/develop.rs`            | tạo & cache đĩa `WorkingImage` (RGBA16F Rec.2020) từ `pa-raw` + `pa-color`                  |
 | `src/frame_server.rs`       | máy chủ HTTP loopback có token phiên phục vụ khung ảnh `RGBA16F` (ADR-09)                   |
-| `src/presets.rs`            | lưu/xoá preset JSON, áp preset hàng loạt theo 05 §3, xuất sidecar `.pa.json`                |
+| `src/presets.rs`            | lưu/xoá preset JSON, áp preset hàng loạt theo 05 §3, nhập preset Lightroom `.xmp`           |
+| `src/sidecar.rs`            | sidecar `.pa.json` (ADR-04): ghi tay, tự ghi khi bật thiết lập dự án, tìm ảnh chưa chỉnh có sidecar và khôi phục (catalog thắng) |
+| `src/project_settings.rs`   | `ProjectSettings` gửi UI (tự ghi sidecar…), đọc/ghi bảng `project_setting` của catalog       |
 | `src/luts.rs`               | kho LUT `.cube` theo nội dung (`<project>/luts/<sha256>.cube`), tra theo `lut_ref.hash` cho preview và xuất |
 | `src/protocol.rs`           | handler giao thức `pa://` phục vụ ảnh cache nhỏ (`thumbs/`, `previews/`) theo ADR-09        |
-| `src/commands.rs`           | lệnh cho UI: `app_info`, `pick_folder`, `project_*`, `library_*`, `develop_*`, `presets_*`  |
+| `src/commands.rs`           | lệnh cho UI: `app_info`, `pick_folder`, `project_*` (gồm `project_settings_*`), `library_*` (gồm `library_sidecar_candidates`, `library_restore_sidecars`), `develop_*`, `presets_*`, `export_*` |
 | `tauri.conf.json`           | cấu hình Tauri: cửa sổ, CSP, dev URL, icon. **Không** có `productName` (ADR-11)             |
 | `tauri.brand.conf.json`     | sinh tự động từ `config/brand.json` (`pnpm brand-config`), gitignore                        |
 | `capabilities/default.json` | quyền của cửa sổ chính                                                                      |

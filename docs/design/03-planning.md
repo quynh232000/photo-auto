@@ -69,6 +69,7 @@ P7 Body reshape                                                       ███�
     - **Cắt & xoay (2026-12-19):** công cụ Cắt (`R`) phủ lên ảnh: 8 tay nắm, tỉ lệ khoá (Gốc, 1:1, 5:4, 4:3, 3:2, 7:5, 16:9, tự do), đảo hướng, căn thẳng ±45° bằng kéo ngoài khung hoặc thanh trượt, xoay 90°, lưới 1/3 / tỉ lệ vàng / lưới / chéo, khung luôn nằm trong ảnh xoay. Preview cắt trên GPU (ma trận UV), xuất cắt trên CPU (`pa-render/src/crop.rs`) cùng quy ước. Zoom thêm `Ctrl` + lăn chuột quanh con trỏ, 12,5–800%.
   - Preset: tạo từ ảnh hiện tại, nhập `.cube`, áp hàng loạt.
   - `.pa.json` sidecar (tuỳ chọn), golden-image test trong CI.
+    - **Sidecar xong (2026-12-20):** công tắc "Tự ghi .pa.json" theo dự án ở Cài đặt (bảng `project_setting`, migration 0004); khi bật, lưu recipe và áp preset hàng loạt đều ghi lại sidecar. Nhập xong, Thư viện hỏi khôi phục cho ảnh chưa có recipe mà có sidecar; catalog luôn thắng (ADR-04).
     - **Golden-image test xong (2026-12-14):** `pnpm test:golden` (`crates/pa-color/examples/golden.rs` + `packages/gl-pipeline/golden/run-gpu.mjs`), job `golden` trong CI (Chrome headless + SwiftShader). Ảnh test 384×256 sinh bằng thuật toán, 11 recipe (WB, EV, contrast, curve, HSL, vibrance/sat, LUT sáng tạo, tổ hợp cực đoan). Máy dev (i5-10300H, Intel UHD qua ANGLE D3D11, và SwiftShader): mọi ca đạt, ΔE2000 mean ≤ 0,003, P99 = 0, max ≤ 1,14 (ngưỡng ADR-03: mean ≤ 0,5, P99 ≤ 1,5).
 - **Ngoài phạm vi:** AI, xuất file, license.
 - **Sản phẩm bàn giao:** bản build nội bộ (alpha) cho 2–3 photographer quen dùng thử phần duyệt/chỉnh.

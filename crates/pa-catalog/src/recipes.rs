@@ -76,6 +76,20 @@ impl Catalog {
         Ok(seq)
     }
 
+    /// Ảnh chưa có recipe trong catalog: `(id, source_path)`, theo id tăng dần.
+    ///
+    /// Dùng để tìm ảnh có thể khôi phục từ sidecar `.pa.json` sau khi nhập (ADR-04: ảnh đã có
+    /// recipe thì catalog thắng, không đề xuất khôi phục).
+    pub async fn unedited_photos(&self) -> Result<Vec<(PhotoId, String)>> {
+        Ok(sqlx::query_as(
+            "SELECT p.id, p.source_path FROM photo p
+             WHERE NOT EXISTS (SELECT 1 FROM edit_recipe r WHERE r.photo_id = p.id)
+             ORDER BY p.id",
+        )
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
     /// Lịch sử chỉnh của ảnh, cũ → mới (không kèm nội dung recipe).
     pub async fn history(&self, photo: PhotoId) -> Result<Vec<HistoryEntry>> {
         Ok(

@@ -1,6 +1,6 @@
-//! Quản lý Preset (lưu JSON trong `<project>/presets/`), áp preset hàng loạt theo đúng
-//! quy tắc 05-pipeline-spec §3 (`EditRecipe::apply_preset`), và xuất sidecar `.pa.json`
-//! (ghi nguyên tử `.tmp` → rename, không bao giờ đụng file RAW gốc).
+//! Quản lý Preset (lưu JSON trong `<project>/presets/`, ghi nguyên tử `.tmp` → rename), áp
+//! preset hàng loạt theo đúng quy tắc 05-pipeline-spec §3 (`EditRecipe::apply_preset`), nhập
+//! preset Lightroom `.xmp`. Sidecar `.pa.json` nằm ở `crate::sidecar`.
 
 use pa_catalog::{Catalog, PhotoId};
 use pa_color::{ENGINE_VERSION, EditRecipe, SCHEMA_VERSION, parse_xmp_file};
@@ -23,16 +23,6 @@ pub struct PresetItem {
     pub recipe: EditRecipe,
     /// Thời điểm tạo (Unix ms).
     pub created_at: i64,
-}
-
-/// Nội dung file sidecar `<ảnh>.pa.json` (ADR-04: bản sao di động, SQLite vẫn là nguồn sự thật).
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct SidecarFile<'a> {
-    schema_version: u32,
-    engine_version: &'static str,
-    exported_at: i64,
-    recipe: &'a EditRecipe,
 }
 
 /// Thư mục chứa preset của dự án.
@@ -164,27 +154,6 @@ pub async fn apply_recipe_batch(
         updated += 1;
     }
     Ok(updated)
-}
-
-/// Ghi file sidecar `<source_path>.pa.json` bên cạnh ảnh gốc (không bao giờ sửa file RAW).
-/// Trả về đường dẫn file sidecar vừa ghi.
-pub async fn write_sidecar(catalog: &Catalog, photo_id: PhotoId) -> Result<String, String> {
-    let photo = catalog.photo(photo_id).await.map_err(|e| e.to_string())?;
-    let recipe = match catalog.recipe(photo_id).await.map_err(|e| e.to_string())? {
-        Some(stored) => serde_json::from_value::<EditRecipe>(stored.recipe).unwrap_or_default(),
-        None => EditRecipe::default(),
-    };
-
-    let sidecar_path = PathBuf::from(format!("{}.pa.json", photo.source_path));
-    let payload = SidecarFile {
-        schema_version: SCHEMA_VERSION,
-        engine_version: ENGINE_VERSION,
-        exported_at: now_ms(),
-        recipe: &recipe,
-    };
-    let bytes = serde_json::to_vec_pretty(&payload).map_err(|e| e.to_string())?;
-    write_atomic_json(&sidecar_path, &bytes)?;
-    Ok(sidecar_path.to_string_lossy().into_owned())
 }
 
 /// Nhập danh sách file `.xmp` (hoặc quét đệ quy nếu đường dẫn là thư mục) và lưu thành

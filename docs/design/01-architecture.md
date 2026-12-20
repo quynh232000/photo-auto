@@ -115,7 +115,7 @@ Moc Studio là một **ứng dụng desktop local-first**. Mọi việc nặng (
   | `<catalog>/cache/develop` | ảnh làm việc half-size, linear, f16 nén zstd | LRU, có ngân sách dung lượng (mặc định 20 GB) |
   | `<catalog>/masks` | mask AI và mask cọ (PNG 8-bit / RLE) | tham chiếu từ EditRecipe theo hash |
   | `<catalog>/luts` | LUT sáng tạo `.cube`, tên file `<sha256>.cube` | chép vào lúc chọn LUT; `lut_ref.hash` = `sha256:<hex>`. Preview và xuất đều đọc từ đây, không phụ thuộc file gốc |
-  | `<ảnh>.pa.json` cạnh ảnh gốc | bản sao EditRecipe | bật/tắt được. Ghi nguyên tử. Dùng khi khôi phục catalog |
+  | `<ảnh>.pa.json` cạnh ảnh gốc | bản sao EditRecipe | bật/tắt theo dự án (ADR-04). Ghi nguyên tử. Dùng khi khôi phục catalog |
   | `%APPDATA%/…/models` | model pack ONNX | dùng chung cho các catalog |
   | PostgreSQL (cloud) | tài khoản, license, thiết bị, kích hoạt, preset studio, bản phát hành | |
   | R2 | bộ cài, model pack, preset, manifest | URL có chữ ký |
@@ -209,6 +209,8 @@ Moc Studio là một **ứng dụng desktop local-first**. Mọi việc nặng (
 
 ### ADR-04 · SQLite là nguồn sự thật, JSON sidecar chỉ là bản sao
 - **Decision:** EditRecipe nằm trong catalog. Nếu bật, ghi kèm `<file>.pa.json` (ghi nguyên tử, có `schema_version`, `engine_version`). Lúc nhập, nếu thấy `.pa.json` thì hỏi có khôi phục không.
+  - **Cài đặt (2026-12-20):** bật/tắt theo **dự án** (bảng `project_setting` trong `catalog.db`, khoá `sidecar.autoWrite`, mặc định tắt), vì sidecar ghi vào thư mục nguồn của chính dự án đó. Khi bật, mỗi lần lưu recipe (chỉnh tay, áp preset hàng loạt) ghi lại sidecar; lỗi ghi (thẻ nhớ chỉ đọc) chỉ log, không làm hỏng việc lưu. Nút ghi tay trên toolbar Develop vẫn có.
+  - **Khôi phục:** sau mỗi lần nhập xong, Thư viện hỏi khôi phục cho các ảnh **chưa có recipe** trong catalog mà có sidecar đọc được. Ảnh đã có recipe không bao giờ bị sidecar ghi đè (catalog thắng), nên không có xung đột hai chiều. Recipe khôi phục giữ `schema_version`/`engine_version` của sidecar; sidecar của bản app mới hơn bị bỏ qua. Code: `apps/desktop/src-tauri/src/sidecar.rs`.
 - **Why:** bản gốc lưu cả hai nơi mà không nói bên nào thắng khi lệch nhau. Một nguồn duy nhất tránh xung đột. Sidecar vẫn giữ lợi ích di động/sao lưu. Mask lưu thành file riêng vì nhét vào JSON thì quá nặng.
 
 ### ADR-05 · Không gian màu làm việc

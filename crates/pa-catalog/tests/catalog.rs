@@ -176,3 +176,35 @@ async fn recipes_and_history() {
         Err(CatalogError::Missing("photo"))
     ));
 }
+
+#[tokio::test]
+async fn unedited_photos_and_settings() {
+    let (_tmp, dir) = project_dir();
+    let cat = Catalog::create(&dir, "p").await.unwrap();
+    let src = cat.add_source(std::path::Path::new("E:/Ảnh")).await.unwrap();
+    let ids = cat
+        .upsert_photos(src, &[photo("a", Some(1)), photo("b", Some(2))])
+        .await
+        .unwrap();
+    cat.save_recipe(ids[0], 1, "0.1.0", &json!({}), "x").await.unwrap();
+    assert_eq!(
+        cat.unedited_photos().await.unwrap(),
+        [(ids[1], "E:/Ảnh/b.ARW".to_string())]
+    );
+
+    assert_eq!(cat.setting::<bool>("sidecar.autoWrite").await.unwrap(), None);
+    cat.set_setting("sidecar.autoWrite", &true).await.unwrap();
+    cat.set_setting("ghi chú", "Cưới A&B").await.unwrap();
+    cat.close().await;
+    // Thiết lập bền qua lần mở lại; đọc sai kiểu báo lỗi JSON thay vì trả giá trị rác.
+    let cat = Catalog::open(&dir).await.unwrap();
+    assert_eq!(cat.setting::<bool>("sidecar.autoWrite").await.unwrap(), Some(true));
+    assert_eq!(
+        cat.setting::<String>("ghi chú").await.unwrap().as_deref(),
+        Some("Cưới A&B")
+    );
+    assert!(matches!(
+        cat.setting::<bool>("ghi chú").await,
+        Err(CatalogError::Json(_))
+    ));
+}

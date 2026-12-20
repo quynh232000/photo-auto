@@ -16,6 +16,8 @@ export const libraryKeys = {
   photosRoot: () => [...libraryKeys.all, "photos"] as const,
   /** Danh sách ảnh theo bộ lọc cụ thể. */
   photos: (filter: PhotoFilter) => [...libraryKeys.photosRoot(), filter] as const,
+  /** Ảnh có thể khôi phục recipe từ sidecar `.pa.json`. */
+  sidecarCandidates: () => [...libraryKeys.all, "sidecar-candidates"] as const,
   /** Thống kê hàng đợi job nền. */
   jobCounts: () => [...libraryKeys.all, "job-counts"] as const,
 };

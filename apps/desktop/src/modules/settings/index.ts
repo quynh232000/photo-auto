@@ -4,5 +4,6 @@
  */
 export { appInfoQuery } from "./api/get-app-info";
 export { AppInfoPanel } from "./components/app-info-panel";
+export { ProjectSettingsPanel } from "./components/project-settings-panel";
 export { useAppInfo } from "./hooks/use-app-info";
-export type { AppInfo } from "./types";
+export type { AppInfo, ProjectSettings } from "./types";

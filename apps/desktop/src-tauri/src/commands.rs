@@ -8,6 +8,8 @@ use crate::export::{self, ExportBatchReport};
 use crate::import;
 use crate::luts;
 use crate::presets::{self, PresetItem};
+use crate::project_settings::{self, ProjectSettings, ProjectSettingsPatch};
+use crate::sidecar::{self, RestoreReport, SidecarCandidate};
 use crate::state::{AppState, OpenProjectInfo};
 use pa_catalog::{
     ColorLabel, Flag, FlagSource, HistoryEntry, JobCounts, JobGroupId, Page, Photo, PhotoFilter, PhotoId, Source,
@@ -145,6 +147,40 @@ pub async fn project_sources(state: State<'_, AppState>) -> Result<Vec<Source>, 
     catalog.sources().await.map_err(|e| e.to_string())
 }
 
+/// Thiết lập của dự án đang mở (tự ghi sidecar…).
+#[tauri::command]
+pub async fn project_settings_get(state: State<'_, AppState>) -> Result<ProjectSettings, String> {
+    let catalog = state.catalog().await?;
+    project_settings::load(&catalog).await
+}
+
+/// Sửa một phần thiết lập dự án; trả thiết lập sau khi ghi.
+#[tauri::command]
+pub async fn project_settings_set(
+    state: State<'_, AppState>,
+    patch: ProjectSettingsPatch,
+) -> Result<ProjectSettings, String> {
+    let catalog = state.catalog().await?;
+    project_settings::apply(&catalog, patch).await
+}
+
+/// Ảnh chưa có recipe trong catalog mà có sidecar `.pa.json` đọc được (hỏi khôi phục sau khi nhập).
+#[tauri::command]
+pub async fn library_sidecar_candidates(state: State<'_, AppState>) -> Result<Vec<SidecarCandidate>, String> {
+    let catalog = state.catalog().await?;
+    sidecar::find_candidates(&catalog).await
+}
+
+/// Khôi phục recipe từ sidecar cho các ảnh đã chọn (ảnh đã có recipe được bỏ qua).
+#[tauri::command]
+pub async fn library_restore_sidecars(
+    state: State<'_, AppState>,
+    photo_ids: Vec<PhotoId>,
+) -> Result<RestoreReport, String> {
+    let catalog = state.catalog().await?;
+    sidecar::restore(&catalog, &photo_ids).await
+}
+
 /// Đăng ký thư mục nguồn `path` và xếp job nhập ảnh + sinh thumbnail vào `pa-jobs`.
 #[tauri::command]
 pub async fn library_import_source(state: State<'_, AppState>, path: String) -> Result<ImportQueued, String> {
@@ -280,7 +316,8 @@ pub async fn develop_get_recipe(state: State<'_, AppState>, photo_id: PhotoId) -
     catalog.recipe(photo_id).await.map_err(|e| e.to_string())
 }
 
-/// Lưu recipe chỉnh sửa và ghi thêm một mục lịch sử vào `pa-catalog`.
+/// Lưu recipe chỉnh sửa và ghi thêm một mục lịch sử vào `pa-catalog`; ghi lại sidecar nếu dự án
+/// bật tự ghi (lỗi sidecar chỉ log, không làm hỏng việc lưu).
 #[tauri::command]
 pub async fn develop_save_recipe(
     state: State<'_, AppState>,
@@ -289,10 +326,12 @@ pub async fn develop_save_recipe(
     label: String,
 ) -> Result<i64, String> {
     let catalog = state.catalog().await?;
-    catalog
+    let seq = catalog
         .save_recipe(photo_id, i64::from(SCHEMA_VERSION), ENGINE_VERSION, &recipe, &label)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    sidecar::auto_write(&catalog, &[photo_id]).await;
+    Ok(seq)
 }
 
 /// Danh sách mục lịch sử chỉnh của một ảnh (cũ → mới).
@@ -423,14 +462,16 @@ pub async fn presets_apply_batch(
     label: String,
 ) -> Result<usize, String> {
     let catalog = state.catalog().await?;
-    presets::apply_recipe_batch(&catalog, &photo_ids, &recipe, include_wb_exposure, &label).await
+    let updated = presets::apply_recipe_batch(&catalog, &photo_ids, &recipe, include_wb_exposure, &label).await?;
+    sidecar::auto_write(&catalog, &photo_ids).await;
+    Ok(updated)
 }
 
 /// Xuất file sidecar `<ảnh>.pa.json` bên cạnh file RAW gốc (không đụng file gốc).
 #[tauri::command]
 pub async fn develop_write_sidecar(state: State<'_, AppState>, photo_id: PhotoId) -> Result<String, String> {
     let catalog = state.catalog().await?;
-    presets::write_sidecar(&catalog, photo_id).await
+    sidecar::write_sidecar(&catalog, photo_id).await
 }
 
 /// Mở hộp thoại chọn 1 hoặc nhiều file preset Lightroom (`.xmp`) hoặc cả thư mục `.xmp`

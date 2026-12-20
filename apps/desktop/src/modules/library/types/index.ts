@@ -128,6 +128,28 @@ export interface JobCounts {
   cancelled: number;
 }
 
+/** Ảnh chưa có recipe trong catalog mà có sidecar `.pa.json` (khớp `SidecarCandidate` ở Rust). */
+export interface SidecarCandidate {
+  /** Ảnh trong catalog. */
+  photoId: number;
+  /** Đường dẫn file sidecar. */
+  sidecarPath: string;
+  /** Thời điểm sidecar được ghi (Unix ms). */
+  exportedAt: number;
+  /** Engine màu đã tạo recipe trong sidecar. */
+  engineVersion: string;
+}
+
+/** Kết quả khôi phục recipe từ sidecar (khớp `RestoreReport` ở Rust). */
+export interface SidecarRestoreReport {
+  /** Số ảnh đã khôi phục. */
+  restored: number;
+  /** Số ảnh bỏ qua vì đã có recipe trong catalog. */
+  skipped: number;
+  /** Lỗi từng ảnh (đã gồm đường dẫn sidecar). */
+  errors: string[];
+}
+
 /** Sự kiện từ `pa-jobs` phát qua Tauri event `"jobs:event"`. */
 export type JobEvent =
   | { type: "enqueued"; id: number; kind: string }

@@ -10,10 +10,12 @@ import {
   createProject,
   getCurrentProject,
   getJobCounts,
+  getSidecarCandidates,
   importSource,
   listPhotos,
   listSources,
   openProject,
+  restoreSidecars,
   setColorLabel,
   setFlag,
   setRating,
@@ -144,13 +146,43 @@ export function useSetColorLabel() {
 }
 
 /**
+ * Ảnh có thể khôi phục recipe từ sidecar `.pa.json`. Chỉ truy vấn sau khi có lần nhập xong
+ * trong phiên (`importsFinished > 0`); mỗi lần nhập xong thì truy vấn lại.
+ */
+export function useSidecarCandidates(enabled: boolean) {
+  const importsFinished = useLibraryStore((s) => s.importsFinished);
+  return useQuery({
+    queryKey: [...libraryKeys.sidecarCandidates(), importsFinished],
+    queryFn: getSidecarCandidates,
+    enabled: enabled && importsFinished > 0,
+  });
+}
+
+/** Khôi phục recipe từ sidecar cho các ảnh; xong thì làm mới danh sách ứng viên. */
+export function useRestoreSidecars() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (photoIds: number[]) => restoreSidecars(photoIds),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: libraryKeys.sidecarCandidates() });
+    },
+  });
+}
+
+/** Loại job nhập thư mục nguồn (khớp `JOB_IMPORT_SOURCE` ở Rust). */
+const JOB_IMPORT_SOURCE = "import_source";
+
+/**
  * Lắng nghe Tauri event `"jobs:event"` để cập nhật thanh tiến độ và tự động làm mới lưới
- * ảnh trong khi job nhập đang chạy (giới hạn tần suất làm mới mỗi 600 ms).
+ * ảnh trong khi job nhập đang chạy (giới hạn tần suất làm mới mỗi 600 ms). Job nhập kết thúc
+ * `done` thì báo store để kiểm tra sidecar (`ended` không mang `kind`, nên nhớ id từ `started`).
  */
 export function useJobEvents(enabled: boolean) {
   const qc = useQueryClient();
   const setImportProgress = useLibraryStore((s) => s.setImportProgress);
+  const markImportFinished = useLibraryStore((s) => s.markImportFinished);
   const lastRefreshRef = useRef(0);
+  const importJobsRef = useRef(new Set<number>());
 
   useEffect(() => {
     if (!enabled) return;
@@ -160,6 +192,7 @@ export function useJobEvents(enabled: boolean) {
     void subscribe<JobEvent>("jobs:event", (ev) => {
       if (!active) return;
       if (ev.type === "started") {
+        if (ev.kind === JOB_IMPORT_SOURCE) importJobsRef.current.add(ev.id);
         setImportProgress(0);
         void qc.invalidateQueries({ queryKey: libraryKeys.jobCounts() });
       } else if (ev.type === "progress") {
@@ -173,6 +206,7 @@ export function useJobEvents(enabled: boolean) {
         setImportProgress(null);
         void qc.invalidateQueries({ queryKey: libraryKeys.photosRoot() });
         void qc.invalidateQueries({ queryKey: libraryKeys.jobCounts() });
+        if (importJobsRef.current.delete(ev.id) && ev.status === "done") markImportFinished();
       }
     }).then((fn) => {
       if (!active) {
@@ -186,5 +220,5 @@ export function useJobEvents(enabled: boolean) {
       active = false;
       unlisten?.();
     };
-  }, [enabled, qc, setImportProgress]);
+  }, [enabled, qc, setImportProgress, markImportFinished]);
 }

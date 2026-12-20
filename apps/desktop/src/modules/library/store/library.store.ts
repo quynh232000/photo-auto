@@ -1,7 +1,7 @@
 /**
  * @module modules/library/store/library.store
  * State UI cục bộ của module Thư viện (Zustand): bộ lọc, vùng chọn ảnh, ảnh đang xem lớn,
- * kích thước ô lưới và tiến độ nhập nền.
+ * kích thước ô lưới, tiến độ nhập nền và lời nhắc khôi phục sidecar `.pa.json`.
  */
 import { create } from "zustand";
 import type { ColorLabel, Flag, PhotoFilter } from "../types";
@@ -20,6 +20,13 @@ export interface LibraryState {
   tileSize: number;
   /** Tiến độ job nhập gần nhất (0..1), `null` khi không có job đang chạy. */
   importProgress: number | null;
+  /**
+   * Số lần nhập đã xong trong phiên (tăng sau mỗi job nhập `done`). Lớn hơn 0 thì mới kiểm tra
+   * sidecar, để mở dự án không hỏi lại những ảnh người dùng đã bỏ qua.
+   */
+  importsFinished: number;
+  /** Người dùng đã bấm "Bỏ qua" lời nhắc khôi phục của lần nhập gần nhất. */
+  sidecarPromptDismissed: boolean;
 
   /** Đặt bộ lọc cờ (`undefined` để bỏ lọc). */
   setFlagFilter: (flag: Flag | undefined) => void;
@@ -47,6 +54,10 @@ export interface LibraryState {
   setTileSize: (size: number) => void;
   /** Cập nhật tiến độ nhập nền. */
   setImportProgress: (progress: number | null) => void;
+  /** Ghi nhận một job nhập vừa xong: bật lại lời nhắc khôi phục sidecar. */
+  markImportFinished: () => void;
+  /** Ẩn lời nhắc khôi phục sidecar tới lần nhập sau. */
+  dismissSidecarPrompt: () => void;
   /** Đặt lại toàn bộ state (khi đóng hoặc đổi dự án). */
   reset: () => void;
 }
@@ -58,6 +69,8 @@ const initialState = {
   loupePhotoId: null as number | null,
   tileSize: 200,
   importProgress: null as number | null,
+  importsFinished: 0,
+  sidecarPromptDismissed: false,
 };
 
 /** Store Zustand cho màn hình Thư viện. */
@@ -97,5 +110,8 @@ export const useLibraryStore = create<LibraryState>((set) => ({
   setLoupePhotoId: (loupePhotoId) => set({ loupePhotoId }),
   setTileSize: (size) => set({ tileSize: Math.max(140, Math.min(320, Math.round(size))) }),
   setImportProgress: (importProgress) => set({ importProgress }),
+  markImportFinished: () =>
+    set((s) => ({ importsFinished: s.importsFinished + 1, sidecarPromptDismissed: false })),
+  dismissSidecarPrompt: () => set({ sidecarPromptDismissed: true }),
   reset: () => set(initialState),
 }));

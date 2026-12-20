@@ -19,7 +19,8 @@
 //! |---|---|
 //! | `catalog` | [`Catalog`] (create/open, pool, migration), [`CatalogPaths`], dự án, thư mục nguồn |
 //! | `photos` | nhập theo lô, liệt kê/lọc/đếm, cờ/sao/nhãn |
-//! | `recipes` | recipe hiện tại, lịch sử chỉnh |
+//! | `recipes` | recipe hiện tại, lịch sử chỉnh, ảnh chưa có recipe |
+//! | `settings` | thiết lập theo dự án: khoá → giá trị JSON (`setting`, `set_setting`) |
 //! | `jobs` | lưu trữ bền của hàng đợi job nền ([`Job`], [`NewJob`]); phần chạy ở `pa-jobs` |
 //! | `model` | kiểu domain: [`Photo`], [`NewPhoto`], [`Flag`], [`StoredRecipe`]… |
 //! | `error` | [`CatalogError`] |
@@ -33,6 +34,7 @@ mod jobs;
 mod model;
 mod photos;
 mod recipes;
+mod settings;
 
 pub use catalog::{Catalog, CatalogPaths, DB_FILE};
 pub use error::{CatalogError, Result};

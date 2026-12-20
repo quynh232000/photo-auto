@@ -28,8 +28,8 @@ pub enum CatalogError {
     /// Đường dẫn không biểu diễn được bằng UTF-8 (không lưu được vào catalog).
     #[error("path is not valid UTF-8: {0}")]
     NonUtf8Path(PathBuf),
-    /// Recipe không phải JSON hợp lệ hoặc không tuần tự hoá được.
-    #[error("recipe json: {0}")]
+    /// Recipe hoặc giá trị thiết lập không phải JSON hợp lệ, hoặc không tuần tự hoá được.
+    #[error("json: {0}")]
     Json(#[from] serde_json::Error),
     /// Bản ghi không tồn tại (vd. id ảnh sai).
     #[error("{0} not found")]

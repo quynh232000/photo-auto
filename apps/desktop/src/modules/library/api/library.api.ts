@@ -12,6 +12,8 @@ import type {
   OpenProjectInfo,
   PhotoFilter,
   PhotoPage,
+  SidecarCandidate,
+  SidecarRestoreReport,
   Source,
 } from "../types";
 
@@ -84,6 +86,16 @@ export const setRating = (ids: number[], rating: number) =>
  */
 export const setColorLabel = (ids: number[], label: ColorLabel) =>
   command<number>("library_set_color_label", { ids, label });
+
+/** Ảnh chưa có recipe mà có sidecar `.pa.json` đọc được cạnh file gốc (ADR-04). */
+export const getSidecarCandidates = () => command<SidecarCandidate[]>("library_sidecar_candidates");
+
+/**
+ * Khôi phục recipe từ sidecar vào catalog; ảnh đã có recipe được bỏ qua (catalog thắng).
+ * @param photoIds danh sách id ảnh cần khôi phục
+ */
+export const restoreSidecars = (photoIds: number[]) =>
+  command<SidecarRestoreReport>("library_restore_sidecars", { photoIds });
 
 /** Thống kê số job theo trạng thái trong dự án đang mở. */
 export const getJobCounts = () => command<JobCounts>("jobs_counts");

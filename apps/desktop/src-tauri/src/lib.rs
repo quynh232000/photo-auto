@@ -11,7 +11,9 @@ mod frame_server;
 mod import;
 mod luts;
 mod presets;
+mod project_settings;
 mod protocol;
+mod sidecar;
 mod state;
 
 use state::AppState;
@@ -36,11 +38,15 @@ pub fn run() {
             commands::project_open,
             commands::project_close,
             commands::project_sources,
+            commands::project_settings_get,
+            commands::project_settings_set,
             commands::library_import_source,
             commands::library_list_photos,
             commands::library_set_flag,
             commands::library_set_rating,
             commands::library_set_color_label,
+            commands::library_sidecar_candidates,
+            commands::library_restore_sidecars,
             commands::jobs_counts,
             commands::develop_prepare_frame,
             commands::develop_get_recipe,
