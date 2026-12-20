@@ -5,6 +5,7 @@
 //! | `demosaic` | [`demosaic_cfa`]: Malvar–He–Cutler 5×5 (Bayer) và X-Trans, nhân WB trước demosaic |
 //! | `profile` | [`ExportProfile`], [`ExportFormat`], [`ConflictPolicy`], [`plan_output_paths`] (lập tên file cho cả lô) |
 //! | `render` | [`render_raw_to_file`], [`render_raw_to_file_timed`] + [`RenderTimings`], [`render_jpeg_to_file`], [`RenderedOutput`] |
+//! | `sharpen` | [`OutputSharpen`]: làm nét đầu ra (unsharp mask trên luma) sau resize, theo nơi xem và mức |
 //! | `crop` | cắt/xoay theo `EditRecipe.crop` (nội bộ, khớp `gl-pipeline/src/crop.ts`) |
 //! | `jpeg` | encode JPEG song song theo dải, ghép bằng restart marker (nội bộ) |
 //! | `metadata` | [`MetadataOptions`]; dựng EXIF (máy, thông số, giờ chụp, tác giả, bản quyền) và XMP |
@@ -22,6 +23,7 @@ mod jpeg;
 mod metadata;
 mod profile;
 mod render;
+mod sharpen;
 mod tiff;
 
 pub use demosaic::demosaic_cfa;
@@ -29,3 +31,4 @@ pub use error::{RenderError, Result};
 pub use metadata::MetadataOptions;
 pub use profile::{ConflictPolicy, ExportFormat, ExportProfile, PlannedOutput, plan_output_paths};
 pub use render::{RenderTimings, RenderedOutput, render_jpeg_to_file, render_raw_to_file, render_raw_to_file_timed};
+pub use sharpen::{OutputSharpen, SharpenAmount, SharpenMedium};

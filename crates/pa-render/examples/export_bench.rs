@@ -9,7 +9,7 @@
 //! ```text
 //! cargo run -p pa-render --release --example export_bench -- <thư-mục-RAW>
 //!     [--max N] [--jobs 1,2,3] [--resize PX] [--tiff] [--out <thư-mục-ghi-ảnh>] [--csv <file>]
-//!     [--no-seq]
+//!     [--no-seq] [--sharpen screen|glossy|matte]
 //! ```
 //!
 //! Lượt thông lượng in thêm **mức dùng CPU** = thời gian CPU của tiến trình (user + kernel) /
@@ -25,7 +25,7 @@
 //! và bị xoá sau mỗi lượt.
 
 use pa_color::{EditRecipe, HslBand};
-use pa_render::{ExportFormat, ExportProfile, RenderTimings, render_raw_to_file_timed};
+use pa_render::{ExportFormat, ExportProfile, OutputSharpen, RenderTimings, SharpenMedium, render_raw_to_file_timed};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -133,8 +133,8 @@ fn main() {
 fn sequential_pass(args: &Args, files: &[PathBuf], recipe: &EditRecipe) {
     // ── Lượt 1: tuần tự, từng khâu ──
     println!(
-        "\n{:<28} {:>6} {:>8} {:>8} {:>8} {:>8} {:>8} {:>8}",
-        "file", "MP", "unpack", "demosaic", "color", "resize", "encode", "tổng"
+        "\n{:<28} {:>6} {:>8} {:>8} {:>8} {:>8} {:>8} {:>8} {:>8}",
+        "file", "MP", "unpack", "demosaic", "color", "resize", "sharpen", "encode", "tổng"
     );
     let mut rows = Vec::new();
     let mut sum = RenderTimings::default();
@@ -148,13 +148,14 @@ fn sequential_pass(args: &Args, files: &[PathBuf], recipe: &EditRecipe) {
                     .file_name()
                     .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
                 println!(
-                    "{:<28} {:>6.1} {:>8} {:>8} {:>8} {:>8} {:>8} {:>8}",
+                    "{:<28} {:>6.1} {:>8} {:>8} {:>8} {:>8} {:>8} {:>8} {:>8}",
                     truncate(&name, 28),
                     mp,
                     ms(t.unpack),
                     ms(t.demosaic),
                     ms(t.color),
                     ms(t.resize),
+                    ms(t.sharpen),
                     ms(t.encode),
                     ms(t.total())
                 );
@@ -163,6 +164,7 @@ fn sequential_pass(args: &Args, files: &[PathBuf], recipe: &EditRecipe) {
                 sum.color += t.color;
                 sum.color_build += t.color_build;
                 sum.resize += t.resize;
+                sum.sharpen += t.sharpen;
                 sum.encode += t.encode;
                 sum_mp += mp;
                 rows.push((name, mp, t));
@@ -178,25 +180,27 @@ fn sequential_pass(args: &Args, files: &[PathBuf], recipe: &EditRecipe) {
     let n = rows.len() as u32;
     let total = sum.total();
     println!(
-        "{:<28} {:>6.1} {:>8} {:>8} {:>8} {:>8} {:>8} {:>8}",
+        "{:<28} {:>6.1} {:>8} {:>8} {:>8} {:>8} {:>8} {:>8} {:>8}",
         "TRUNG BÌNH",
         sum_mp / f64::from(n),
         ms(sum.unpack / n),
         ms(sum.demosaic / n),
         ms(sum.color / n),
         ms(sum.resize / n),
+        ms(sum.sharpen / n),
         ms(sum.encode / n),
         ms(total / n)
     );
     let share = |d: Duration| 100.0 * d.as_secs_f64() / total.as_secs_f64();
     println!(
-        "{:<28} {:>6} {:>7.0}% {:>7.0}% {:>7.0}% {:>7.0}% {:>7.0}%",
+        "{:<28} {:>6} {:>7.0}% {:>7.0}% {:>7.0}% {:>7.0}% {:>7.0}% {:>7.0}%",
         "tỉ trọng",
         "",
         share(sum.unpack),
         share(sum.demosaic),
         share(sum.color),
         share(sum.resize),
+        share(sum.sharpen),
         share(sum.encode)
     );
     println!(
@@ -209,14 +213,15 @@ fn sequential_pass(args: &Args, files: &[PathBuf], recipe: &EditRecipe) {
     );
 
     if let Some(csv) = &args.csv {
-        let mut text = String::from("file,mp,unpack_ms,demosaic_ms,color_ms,resize_ms,encode_ms,total_ms\n");
+        let mut text = String::from("file,mp,unpack_ms,demosaic_ms,color_ms,resize_ms,sharpen_ms,encode_ms,total_ms\n");
         for (name, mp, t) in &rows {
             text.push_str(&format!(
-                "{name},{mp:.2},{},{},{},{},{},{}\n",
+                "{name},{mp:.2},{},{},{},{},{},{},{}\n",
                 t.unpack.as_millis(),
                 t.demosaic.as_millis(),
                 t.color.as_millis(),
                 t.resize.as_millis(),
+                t.sharpen.as_millis(),
                 t.encode.as_millis(),
                 t.total().as_millis()
             ));
@@ -295,6 +300,18 @@ fn parse_args() -> Result<Args, String> {
             "--out" => args.out = PathBuf::from(val()?),
             "--csv" => args.csv = Some(PathBuf::from(val()?)),
             "--no-seq" => args.no_seq = true,
+            "--sharpen" => {
+                let medium = match val()?.as_str() {
+                    "screen" => SharpenMedium::Screen,
+                    "glossy" => SharpenMedium::Glossy,
+                    "matte" => SharpenMedium::Matte,
+                    other => return Err(format!("--sharpen: không hiểu '{other}'")),
+                };
+                args.profile.sharpen_output = Some(OutputSharpen {
+                    medium,
+                    ..OutputSharpen::default()
+                });
+            }
             other => return Err(format!("tham số lạ: {other}")),
         }
     }

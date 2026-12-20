@@ -1,5 +1,6 @@
 # Render full-size cho xuất file (Phase 2, ADR-03, ADR-12): demosaic tự viết (WB trước
-# demosaic) → pa-color CPU → resize → encode JPEG / TIFF 16-bit nguyên tử (.tmp → rename).
+# demosaic) → pa-color CPU → resize → làm nét đầu ra → encode JPEG / TIFF 16-bit nguyên tử
+# (.tmp → rename).
 [package]
 name = "pa-render"
 version = "0.1.0"
@@ -21,6 +22,7 @@ thiserror = "2.0.21"
 
 [dev-dependencies]
 moxcms = "0.8"
+serde_json = "1.0.157"
 tempfile = "3.27.0"
 
 [lints]

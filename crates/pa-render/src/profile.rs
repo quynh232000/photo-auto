@@ -2,6 +2,7 @@
 
 use crate::error::{RenderError, Result};
 use crate::metadata::MetadataOptions;
+use crate::sharpen::OutputSharpen;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -56,6 +57,8 @@ pub struct ExportProfile {
     pub format: ExportFormat,
     /// Giới hạn cạnh dài tối đa (px); `None` = giữ nguyên độ phân giải gốc.
     pub max_long_edge: Option<u32>,
+    /// Làm nét đầu ra sau resize; `None` = tắt. Thiếu trong JSON cũ (job đã xếp) cũng là tắt.
+    pub sharpen_output: Option<OutputSharpen>,
     /// Mẫu tên file (hỗ trợ `{name}` = tên gốc không đuôi, `{seq}` = số thứ tự 4 chữ số).
     pub name_template: String,
     /// Cách xử lý trùng tên file.
@@ -69,6 +72,7 @@ impl Default for ExportProfile {
         Self {
             format: ExportFormat::default(),
             max_long_edge: None,
+            sharpen_output: None,
             name_template: "{name}".to_string(),
             conflict: ConflictPolicy::Rename,
             metadata: MetadataOptions::default(),

@@ -7,7 +7,7 @@
  * Preset dựng sẵn nằm ở {@link BUILTIN_EXPORT_PRESETS}.
  */
 import { create } from "zustand";
-import type { ConflictPolicy, ExportProfile } from "../types";
+import type { ConflictPolicy, ExportProfile, SharpenAmount, SharpenMedium } from "../types";
 
 /** Nhóm ảnh cần xuất. */
 export type ExportScope = "current" | "pick" | "rated" | "all";
@@ -26,6 +26,10 @@ export interface ExportSettings {
   resize: boolean;
   /** Cạnh dài tối đa (px) khi `resize = true`. */
   longEdge: number;
+  /** Làm nét đầu ra: tắt, hoặc theo nơi xem ảnh. */
+  sharpen: "off" | SharpenMedium;
+  /** Mức làm nét khi `sharpen` khác `"off"`. */
+  sharpenAmount: SharpenAmount;
   /** Mẫu tên file (`{name}`, `{seq}`). */
   nameTemplate: string;
   /** Xử lý trùng tên. */
@@ -88,6 +92,8 @@ export const BUILTIN_EXPORT_PRESETS: readonly ExportPreset[] = [
       quality: 95,
       resize: false,
       longEdge: 4096,
+      sharpen: "off",
+      sharpenAmount: "standard",
       nameTemplate: "{name}",
       conflict: "rename",
     },
@@ -95,12 +101,14 @@ export const BUILTIN_EXPORT_PRESETS: readonly ExportPreset[] = [
   {
     id: "web-3000",
     name: "Giao khách: xem online",
-    hint: "JPEG 90%, cạnh dài 3000 px",
+    hint: "JPEG 90%, cạnh dài 3000 px, làm nét màn hình",
     settings: {
       format: "jpeg",
       quality: 90,
       resize: true,
       longEdge: 3000,
+      sharpen: "screen",
+      sharpenAmount: "standard",
       nameTemplate: "{name}",
       conflict: "rename",
     },
@@ -108,12 +116,14 @@ export const BUILTIN_EXPORT_PRESETS: readonly ExportPreset[] = [
   {
     id: "social-2048",
     name: "Mạng xã hội",
-    hint: "JPEG 85%, cạnh dài 2048 px",
+    hint: "JPEG 85%, cạnh dài 2048 px, làm nét màn hình",
     settings: {
       format: "jpeg",
       quality: 85,
       resize: true,
       longEdge: 2048,
+      sharpen: "screen",
+      sharpenAmount: "standard",
       nameTemplate: "{name}",
       conflict: "rename",
     },
@@ -127,11 +137,20 @@ export const BUILTIN_EXPORT_PRESETS: readonly ExportPreset[] = [
       quality: 100,
       resize: false,
       longEdge: 4096,
+      sharpen: "off",
+      sharpenAmount: "standard",
       nameTemplate: "{name}",
       conflict: "rename",
     },
   },
 ];
+
+/** Tên hiển thị của nơi xem ảnh khi làm nét đầu ra. */
+export const SHARPEN_MEDIUM_LABELS: Readonly<Record<SharpenMedium, string>> = {
+  screen: "màn hình",
+  glossy: "giấy bóng",
+  matte: "giấy mờ",
+};
 
 const SETTINGS_KEY = "pa.export.settings.v1";
 const PRESETS_KEY = "pa.export.presets.v1";
@@ -147,6 +166,8 @@ const DEFAULT_SETTINGS: ExportSettings = {
     quality: 95,
     resize: false,
     longEdge: 4096,
+    sharpen: "off",
+    sharpenAmount: "standard",
     nameTemplate: "{name}",
     conflict: "rename",
   }),
@@ -187,6 +208,7 @@ export function toExportProfile(s: ExportSettings): ExportProfile {
   return {
     format: s.format === "jpeg" ? { kind: "jpeg", quality: s.quality } : { kind: "tiff16" },
     maxLongEdge: s.resize ? s.longEdge : null,
+    sharpenOutput: s.sharpen === "off" ? null : { medium: s.sharpen, amount: s.sharpenAmount },
     nameTemplate: s.nameTemplate.trim() || "{name}",
     conflict: s.conflict,
     metadata: {
@@ -256,7 +278,13 @@ export const useExportStore = create<ExportState>((set, get) => ({
   },
 
   applyPreset: (preset) => {
-    const settings = { ...get().settings, ...preset.settings };
+    // Preset người dùng lưu trước khi có làm nét đầu ra không có trường này: coi là tắt.
+    const settings = {
+      ...get().settings,
+      sharpen: "off" as const,
+      sharpenAmount: "standard" as const,
+      ...(preset.settings as Partial<ExportPresetSettings>),
+    };
     save(SETTINGS_KEY, settings);
     set({ settings, activePresetId: preset.id });
   },
@@ -270,10 +298,9 @@ export const useExportStore = create<ExportState>((set, get) => ({
       copyright: _r,
       ...s
     } = get().settings;
-    const hint =
-      s.format === "jpeg"
-        ? `JPEG ${s.quality}%, ${s.resize ? `cạnh dài ${s.longEdge} px` : "giữ nguyên kích thước"}`
-        : `TIFF 16-bit, ${s.resize ? `cạnh dài ${s.longEdge} px` : "giữ nguyên kích thước"}`;
+    const size = s.resize ? `cạnh dài ${s.longEdge} px` : "giữ nguyên kích thước";
+    const sharpen = s.sharpen === "off" ? "" : `, làm nét ${SHARPEN_MEDIUM_LABELS[s.sharpen]}`;
+    const hint = `${s.format === "jpeg" ? `JPEG ${s.quality}%` : "TIFF 16-bit"}, ${size}${sharpen}`;
     const preset: ExportPreset = {
       id: `user-${Date.now()}`,
       name,

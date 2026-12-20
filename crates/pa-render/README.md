@@ -9,14 +9,15 @@ Render full-size và xuất ảnh hàng loạt cho `photo-auto` (Phase 2, ADR-03
 | `src/lib.rs` | Export công khai |
 | `src/demosaic.rs` | Demosaic full-size tự viết bằng Rust (Malvar–He–Cutler 5×5 cho Bayer, nội suy X-Trans), nhân WB as-shot trước demosaic; nhánh nhanh cho vùng trong, nhánh biên phản chiếu (Bayer) / kẹp có dự phòng 5×5 (X-Trans) |
 | `src/profile.rs` | `ExportProfile`, `ExportFormat` (JPEG / TIFF 16-bit), `ConflictPolicy`; `plan_output_paths` lập tên file cho cả lô một lần (mẫu `{name}` / `{seq}`, trùng tên trong lô luôn thêm `_1`, chính sách trùng chỉ áp với file đã có trên đĩa) |
-| `src/render.rs` | Chạy `pa-color` CPU full-size theo dải 16 hàng (ảnh xoay 90° đi theo cột trong dải để đọc nguồn liền bộ nhớ), lô 64 điểm ảnh qua đường AVX2, lượng tử 8/16-bit ngay trong vòng lặp (không có bộ đệm f32 toàn ảnh); resize Lanczos3 tuỳ chọn, ghi file nguyên tử (`.tmp` → rename); `render_raw_to_file_timed` trả thêm thời gian từng khâu (`RenderTimings`) |
+| `src/render.rs` | Chạy `pa-color` CPU full-size theo dải 16 hàng (ảnh xoay 90° đi theo cột trong dải để đọc nguồn liền bộ nhớ), lô 64 điểm ảnh qua đường AVX2, lượng tử 8/16-bit ngay trong vòng lặp (không có bộ đệm f32 toàn ảnh); resize Lanczos3 tuỳ chọn, làm nét đầu ra tuỳ chọn, ghi file nguyên tử (`.tmp` → rename); `render_raw_to_file_timed` trả thêm thời gian từng khâu (`RenderTimings`) |
 | `src/metadata.rs` | `MetadataOptions` (trong `ExportProfile`: ghi thông tin máy hay không, tác giả, bản quyền, phần mềm); dựng EXIF từ `RawMetadata` (máy, ống kính, ISO, tốc độ, khẩu, tiêu cự, giờ chụp theo giờ đồng hồ máy ảnh + múi giờ, ColorSpace sRGB, Orientation = 1), gói XMP (`dc:creator`, `dc:rights`, Unicode); nguồn JPEG giữ nguyên EXIF gốc |
 | `src/icc.rs` | Profile ICC sRGB v2.1 (~2,5 KB) sinh trong code: primaries D50 Bradford, TRC `curv` 1024 điểm; test đọc lại bằng `moxcms` và chuyển sang sRGB chuẩn là phép đồng nhất |
 | `src/ifd.rs` | Bộ dựng IFD TIFF little-endian (sắp tag, giá trị dài ra vùng dữ liệu, offset chẵn), dùng chung cho EXIF và TIFF |
 | `src/tiff.rs` | Ghi TIFF 16-bit không nén, strip 64 hàng, kèm EXIF, ICC (tag 34675), XMP (tag 700); thay `TiffEncoder` của `image` vốn không ghi được EXIF |
 | `src/jpeg.rs` | Encode JPEG song song: cắt dải 256 hàng (bội số MCU: 8 px với 4:4:4 từ q90, 16 px với 4:2:0 dưới q90), encode từng dải với restart interval bằng số MCU của dải, ghép header + dữ liệu entropy + `RSTn`; trùng từng byte với encode một luồng cùng interval |
 | `examples/color_bench.rs` | Benchmark riêng khâu màu (bản vô hướng làm chuẩn): hướng gốc / xoay 90° theo cột / theo dải, nội suy LUT 65³/33³/17³, LUT không rẽ nhánh (kiểm trùng bit) |
-| `examples/export_bench.rs` | Benchmark xuất trên bộ RAW mẫu: thời gian từng khâu (tuần tự, bỏ bằng `--no-seq`) và thông lượng + mức dùng CPU (Windows) khi chạy K ảnh đồng thời |
+| `examples/export_bench.rs` | Benchmark xuất trên bộ RAW mẫu: thời gian từng khâu (tuần tự, bỏ bằng `--no-seq`) và thông lượng + mức dùng CPU (Windows) khi chạy K ảnh đồng thời; `--sharpen screen\|glossy\|matte` bật làm nét đầu ra |
+| `src/sharpen.rs` | Làm nét đầu ra (`OutputSharpen`: nơi xem Màn hình / Giấy bóng / Giấy mờ × mức Nhẹ / Chuẩn / Cao) sau resize, trước encode: unsharp mask trên luma Rec.709 (cùng delta cho R, G, B nên không viền màu), ngưỡng mềm 1/255, bán kính theo pixel đầu ra; song song theo dải 64 hàng, vòng đệm 2r+1 hàng mờ ngang vừa L2, nhánh AVX2 chọn lúc chạy (trùng bit bản SSE2) |
 | `src/crop.rs` | `CropMap`: ánh xạ điểm ảnh xuất → nguồn theo `recipe.crop` trên ảnh đã xoay EXIF (cắt thẳng: sao chép đúng pixel; có xoay: nội suy song tuyến), khớp `@photo-auto/gl-pipeline` `crop.ts`; kích thước file xuất = kích thước vùng cắt |
 | `src/error.rs` | Kiểu lỗi `RenderError` |
 
@@ -26,7 +27,7 @@ Render full-size và xuất ảnh hàng loạt cho `photo-auto` (Phase 2, ADR-03
 - `jpeg-encoder` (MIT/Apache-2.0, feature `simd`: AVX2 tự phát hiện lúc chạy) để encode JPEG, nhanh hơn encoder của `image`.
 - `image` (resize Lanczos3, đọc JPEG đầu vào và EXIF của nó), `rayon`.
 - `chrono` (MIT/Apache-2.0, chỉ feature `clock`): đổi giờ chụp về giờ địa phương cho EXIF.
-- Chỉ cho test: `moxcms` (BSD-3/Apache-2.0, vốn đã là phụ thuộc của `image`) để đọc lại profile ICC.
+- Chỉ cho test: `moxcms` (BSD-3/Apache-2.0, vốn đã là phụ thuộc của `image`) để đọc lại profile ICC; `serde_json` để kiểm dạng JSON của `OutputSharpen`.
 
 ## Kiểm tra
 

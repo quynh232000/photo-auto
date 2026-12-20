@@ -2,7 +2,8 @@
  * @module modules/export/components/export-form
  * Nội dung chính của màn Xuất, bố cục kiểu hộp thoại Export của các app chỉnh ảnh:
  * cột trái là preset xuất (dựng sẵn + của người dùng), cột phải là các mục cấu hình
- * (Ảnh xuất · Vị trí · Đặt tên · Định dạng · Kích thước · Thông tin ảnh), chân có tóm tắt và
+ * (Ảnh xuất · Vị trí · Đặt tên · Định dạng · Kích thước · Làm nét · Thông tin ảnh), chân có tóm
+ * tắt và
  * nút Xuất.
  * Dùng chung cho hộp thoại ({@link ExportDialog}) và trang `/export`.
  */
@@ -21,10 +22,11 @@ import {
   type ExportPreset,
   type ExportScope,
   resolveDestDir,
+  SHARPEN_MEDIUM_LABELS,
   toExportProfile,
   useExportStore,
 } from "../store/export.store";
-import type { ConflictPolicy } from "../types";
+import type { ConflictPolicy, SharpenAmount, SharpenMedium } from "../types";
 
 /** Thuộc tính của {@link ExportForm}. */
 export interface ExportFormProps {
@@ -154,6 +156,8 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
 
   const formatLabel = settings.format === "jpeg" ? `JPEG ${settings.quality}%` : "TIFF 16-bit";
   const sizeLabel = settings.resize ? `cạnh dài ${settings.longEdge} px` : "kích thước gốc";
+  const sharpenLabel =
+    settings.sharpen === "off" ? "" : ` · làm nét ${SHARPEN_MEDIUM_LABELS[settings.sharpen]}`;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -440,6 +444,37 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
             </p>
           </Section>
 
+          <Section title="Làm nét đầu ra">
+            <Segmented<"off" | SharpenMedium>
+              value={settings.sharpen}
+              onChange={(sharpen) => patch({ sharpen })}
+              options={[
+                { value: "off", label: "Tắt" },
+                { value: "screen", label: "Màn hình" },
+                { value: "glossy", label: "Giấy bóng" },
+                { value: "matte", label: "Giấy mờ" },
+              ]}
+            />
+            {settings.sharpen !== "off" && (
+              <div className="mt-2.5 flex items-center gap-3">
+                <span className="w-[72px] text-[11.5px] text-neutral-400">Mức</span>
+                <Segmented<SharpenAmount>
+                  value={settings.sharpenAmount}
+                  onChange={(sharpenAmount) => patch({ sharpenAmount })}
+                  options={[
+                    { value: "low", label: "Nhẹ" },
+                    { value: "standard", label: "Chuẩn" },
+                    { value: "high", label: "Mạnh" },
+                  ]}
+                />
+              </div>
+            )}
+            <p className="mt-2 text-[10.5px] text-neutral-500">
+              Bù độ mềm sau khi thu nhỏ và khi in. Áp lúc xuất theo kích thước file đích, không hiện
+              trong khung xem ở Develop.
+            </p>
+          </Section>
+
           <Section title="Thông tin ảnh">
             <label className="flex items-center gap-2 text-[11.5px] text-neutral-300">
               <input
@@ -484,7 +519,8 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
           ) : (
             <span className="text-neutral-400">
               <span className="text-neutral-100">{targetIds.length} ảnh</span> · {formatLabel} ·{" "}
-              {sizeLabel} → <span className="text-neutral-300">{destDir}</span>
+              {sizeLabel}
+              {sharpenLabel} → <span className="text-neutral-300">{destDir}</span>
             </span>
           )}
         </div>

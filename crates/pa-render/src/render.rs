@@ -8,6 +8,7 @@ use crate::icc::srgb_profile;
 use crate::jpeg::{JpegSegments, encode_rgb_parallel};
 use crate::metadata::{SourceMetadata, build_ifds, jpeg_exif, normalize_source_exif, xmp_packet};
 use crate::profile::{ExportFormat, ExportProfile};
+use crate::sharpen::sharpen_rgb;
 use crate::tiff::{TiffTags, write_tiff16};
 use image::imageops::FilterType;
 use image::{DynamicImage, ImageBuffer, ImageDecoder, ImageReader, Rgb};
@@ -33,6 +34,8 @@ pub struct RenderTimings {
     pub color_build: Duration,
     /// Resize Lanczos3 (nếu có). Lượng tử hoá 8/16-bit nay nằm trong [`Self::color`].
     pub resize: Duration,
+    /// Làm nét đầu ra (nếu `ExportProfile::sharpen_output` bật), song song theo dải.
+    pub sharpen: Duration,
     /// Mã hoá JPEG (song song theo dải) / TIFF và ghi file nguyên tử.
     pub encode: Duration,
     /// Số điểm ảnh của ảnh sau demosaic (để tính MP/s).
@@ -42,7 +45,7 @@ pub struct RenderTimings {
 impl RenderTimings {
     /// Tổng thời gian các khâu.
     pub fn total(&self) -> Duration {
-        self.unpack + self.demosaic + self.color + self.resize + self.encode
+        self.unpack + self.demosaic + self.color + self.resize + self.sharpen + self.encode
     }
 }
 
@@ -326,9 +329,9 @@ where
     }
 }
 
-/// Resize (nếu có `max_long_edge`) và mã hoá bộ đệm đã lượng tử ra JPEG hoặc TIFF 16-bit bằng
-/// ghi nguyên tử (`*.tmp` → rename), kèm profile ICC sRGB, EXIF và XMP theo
-/// `profile.metadata`; ghi thời gian khâu resize và encode vào `t`.
+/// Resize (nếu có `max_long_edge`), làm nét đầu ra (nếu có `sharpen_output`) và mã hoá bộ đệm đã
+/// lượng tử ra JPEG hoặc TIFF 16-bit bằng ghi nguyên tử (`*.tmp` → rename), kèm profile ICC sRGB,
+/// EXIF và XMP theo `profile.metadata`; ghi thời gian khâu resize, sharpen và encode vào `t`.
 fn encode_quantized(
     quantized: Quantized,
     width: u32,
@@ -350,9 +353,10 @@ fn encode_quantized(
         (Quantized::U8(buf), ExportFormat::Jpeg { quality }) => {
             let img: ImageBuffer<Rgb<u8>, Vec<u8>> =
                 ImageBuffer::from_raw(width, height, buf).expect("buffer size matches");
-            let final_img = maybe_resize_u8(img, profile.max_long_edge);
+            let mut final_img = maybe_resize_u8(img, profile.max_long_edge);
             let dims = final_img.dimensions();
             t.resize = t0.elapsed();
+            t.sharpen = maybe_sharpen(&mut final_img, dims, profile);
 
             // `jpeg-encoder` (AVX2 khi CPU hỗ trợ; 4:4:4 từ q90, 4:2:0 dưới q90), chạy song song theo dải 256 hàng rồi
             // ghép bằng restart marker (xem `crate::jpeg`).
@@ -379,9 +383,10 @@ fn encode_quantized(
         (Quantized::U16(buf), ExportFormat::Tiff16) => {
             let img: ImageBuffer<Rgb<u16>, Vec<u16>> =
                 ImageBuffer::from_raw(width, height, buf).expect("buffer size matches");
-            let final_img = maybe_resize_u16(img, profile.max_long_edge);
+            let mut final_img = maybe_resize_u16(img, profile.max_long_edge);
             let dims = final_img.dimensions();
             t.resize = t0.elapsed();
+            t.sharpen = maybe_sharpen(&mut final_img, dims, profile);
 
             // Nguồn JPEG không có thông tin máy ở dạng dựng được: TIFF chỉ ghi phần chung.
             let camera = match source {
@@ -409,13 +414,25 @@ fn encode_quantized(
     }
     std::fs::rename(&tmp_path, dest_path)?;
     let bytes = std::fs::metadata(dest_path)?.len();
-    t.encode = t0.elapsed().saturating_sub(t.resize);
+    t.encode = t0.elapsed().saturating_sub(t.resize + t.sharpen);
 
     Ok(RenderedOutput {
         width: out_w,
         height: out_h,
         bytes,
     })
+}
+
+/// Làm nét đầu ra tại chỗ theo `profile.sharpen_output` (không làm gì nếu tắt); trả thời gian.
+///
+/// `buf` là bộ đệm RGB `w × h` sau resize.
+fn maybe_sharpen<T: crate::sharpen::Sample>(buf: &mut [T], (w, h): (u32, u32), profile: &ExportProfile) -> Duration {
+    let Some(sharpen) = profile.sharpen_output else {
+        return Duration::ZERO;
+    };
+    let t0 = Instant::now();
+    sharpen_rgb(buf, w as usize, h as usize, sharpen);
+    t0.elapsed()
 }
 
 /// Kích thước JPEG tối đa 65 535 px mỗi cạnh (giới hạn của định dạng).
@@ -645,6 +662,39 @@ mod tests {
         with_ref.lut_ref.as_mut().expect("lut_ref").strength = 0.5;
         let (r3, b3) = render(&with_ref, Some(&swap), "half.jpg");
         assert!(r3 < r0 && r3 > r2 && b3 > b0 && b3 < b2, "trộn 50%: r={r3} b={b3}");
+    }
+
+    /// Bật làm nét đầu ra thì cạnh trong ảnh (sau resize) tương phản hơn; tắt thì như cũ.
+    #[test]
+    fn output_sharpen_raises_edge_contrast() {
+        let dir = tempdir().expect("tempdir");
+        let src = dir.path().join("cạnh.jpg");
+        image::RgbImage::from_fn(96, 64, |x, _| image::Rgb(if x < 48 { [70; 3] } else { [170; 3] }))
+            .save(&src)
+            .expect("save src");
+        let render = |sharpen, name: &str| {
+            let out = dir.path().join(name);
+            let profile = ExportProfile {
+                format: ExportFormat::Tiff16,
+                max_long_edge: Some(48),
+                sharpen_output: sharpen,
+                ..ExportProfile::default()
+            };
+            let r = render_jpeg_to_file(&src, &EditRecipe::default(), None, &out, &profile).expect("render");
+            assert_eq!((r.width, r.height), (48, 32));
+            let img = image::open(&out).expect("open").to_rgb16();
+            // Độ chênh hai bên cạnh ở hàng giữa (cạnh nằm giữa cột 23 và 24).
+            i32::from(img.get_pixel(24, 16)[1]) - i32::from(img.get_pixel(23, 16)[1])
+        };
+        let plain = render(None, "plain.tif");
+        let sharp = render(
+            Some(crate::OutputSharpen {
+                medium: crate::SharpenMedium::Matte,
+                amount: crate::SharpenAmount::Standard,
+            }),
+            "sharp.tif",
+        );
+        assert!(sharp > plain + 2000, "plain={plain} sharp={sharp}");
     }
 
     /// Vùng cắt quyết định kích thước file xuất và nội dung lấy từ đúng phần ảnh gốc.

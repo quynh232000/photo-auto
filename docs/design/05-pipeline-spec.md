@@ -43,6 +43,8 @@ Thứ tự **cố định**. Preview (GLSL) và export (Rust) đều phải theo
 | 11 | Retouch cục bộ (da) | display | `retouch_ops[SkinSmooth]` | Phase 6 |
 | 12 | Chuyển gam màu đầu ra + OETF | sRGB / AdobeRGB / P3 | `export_profile` | export: hiện chỉ sRGB; `pa-render` nhúng profile ICC sRGB v2 tự sinh (`src/icc.rs`) vào JPEG/TIFF. AdobeRGB/P3: TBD. Preview: sRGB hoặc màn hình (TBD) |
 
+**Làm nét đầu ra (sau bước 12, chỉ khi xuất):** thuộc `ExportProfile.sharpen_output`, không thuộc EditRecipe, nên preview không hiển thị và không nằm trong ràng buộc tương đương của ADR-03. Thứ tự khi xuất: cắt → resize → làm nét → encode. Unsharp mask trên luma Rec.709 của giá trị sRGB đã mã hoá (cùng delta cho R, G, B), ngưỡng mềm 1/255. Bán kính tính theo **pixel đầu ra**, không theo cạnh dài (khác quy tắc của tham số recipe), vì độ mềm cần bù phụ thuộc mật độ điểm ảnh của file đích. Giá trị v1 (σ px; hệ số Nhẹ/Chuẩn/Cao): Màn hình 0,6; 0,30/0,55/0,85 · Giấy bóng 0,8; 0,45/0,80/1,15 · Giấy mờ 1,0; 0,60/1,00/1,40. In ấn chưa tính theo ppi. Code: `crates/pa-render/src/sharpen.rs`.
+
 **Các phép hình học (thực hiện trước bước 4, trên dữ liệu tuyến tính):** Inpaint (cache) → BodyReshape (warp + composite) → Crop/Rotate. Lý do: thao tác cục bộ theo mask cần chạy trước thay đổi tông để blend đúng vật lý.
 
 **Quy ước `crop`:** `x, y, w, h` chuẩn hoá 0..1 theo `W × H` của ảnh đã xoay EXIF; tâm khung `pc = ((x + w/2)·W, (y + h/2)·H)`, khung xuất `w·W × h·H` px theo trục riêng của khung; `angle` (độ) dương = ảnh quay theo chiều kim đồng hồ trong ảnh xuất; điểm xuất lệch `d` khỏi tâm lấy mẫu tại `pc + R(−angle)·d`. Preview: `packages/gl-pipeline/src/crop.ts`; export: `crates/pa-render/src/crop.rs` (cắt thẳng sao chép đúng pixel, có xoay nội suy song tuyến).

@@ -6,6 +6,20 @@
 /** Định dạng file xuất đầu ra. */
 export type ExportFormat = { kind: "jpeg"; quality: number } | { kind: "tiff16" };
 
+/** Nơi ảnh xuất sẽ được xem, quyết định bán kính làm nét (khớp `SharpenMedium` ở `pa-render`). */
+export type SharpenMedium = "screen" | "glossy" | "matte";
+
+/** Mức làm nét đầu ra (khớp `SharpenAmount` ở `pa-render`). */
+export type SharpenAmount = "low" | "standard" | "high";
+
+/** Làm nét đầu ra sau resize (khớp `OutputSharpen` ở `pa-render`). */
+export interface OutputSharpen {
+  /** Nơi xem ảnh. */
+  medium: SharpenMedium;
+  /** Mức làm nét. */
+  amount: SharpenAmount;
+}
+
 /** Chính sách xử lý khi file đích đã tồn tại. */
 export type ConflictPolicy = "rename" | "skip" | "overwrite";
 
@@ -15,6 +29,8 @@ export interface ExportProfile {
   format: ExportFormat;
   /** Giới hạn cạnh dài tối đa (px), `null` = giữ nguyên gốc. */
   maxLongEdge: number | null;
+  /** Làm nét đầu ra sau resize, `null` = tắt. */
+  sharpenOutput: OutputSharpen | null;
   /** Mẫu tên file (`{name}`, `{seq}`). */
   nameTemplate: string;
   /** Xử lý trùng tên. */
