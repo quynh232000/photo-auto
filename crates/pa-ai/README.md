@@ -9,8 +9,9 @@ Phía tiến trình chính của AI ([ADR-02](../../docs/design/01-architecture.
 | `src/lib.rs` | Export công khai, tài liệu tổng quan |
 | `src/protocol.rs` | Giao thức RPC: khung `u32 LE` độ dài + MessagePack (`write_frame`/`read_frame`, tối đa 64 MiB), `Request` (`Health`, `LoadModel`, `InferBatch`, `Unload`, `Shutdown`, `TestAbort`), `Response`, `Hello`, `ExecutionProvider` (`cpu`/`dml:N`/`coreml`), `AdapterInfo`, tensor `f32`/`u8`/`i64` (khối byte little-endian) inline hoặc qua file tạm, `PROTOCOL_VERSION` (hiện là 2) |
 | `src/plan.rs` | `auto_plan`: GPU rời qua DirectML (VRAM lớn trước) → CPU trên Windows, CoreML → CPU trên macOS. Bỏ GPU tích hợp (Intel < 2 GB, hãng khác < 1 GB VRAM riêng), adapter phần mềm và adapter trong danh sách chặn |
-| `src/models.rs` | Registry model (05 §8): `YUNET`, `CLIP_VIT_B32`; tìm file, kiểm kích thước + SHA-256; `model_ref` = `tên@version` |
+| `src/models.rs` | Registry model (05 §8): `YUNET`, `FACE_LANDMARKER`, `FACE_BLENDSHAPES`, `CLIP_VIT_B32`; tìm file, kiểm kích thước + SHA-256; `model_ref` = `tên@version` |
 | `src/face.rs` | YuNet: dựng đầu vào 640×640, giải mã khung mặt + 5 điểm mốc, lọc trùng; toạ độ chuẩn hoá 0..1 |
+| `src/landmark.rs` | Face Landmarker v2 (MediaPipe): cắt mặt xoay thẳng 256 px theo lô, 478 điểm, 146 điểm → 52 blendshape → `Eyes` (`blink`, `lookDown`, `squint`, cười, `presence`) |
 | `src/embedding.rs` | CLIP: dựng đầu vào 224×224, chuẩn hoá L2, lưu f16, cosine |
 | `src/quality.rs` | Số đo thô không cần model: độ nét (lưới 4×4, P90), mờ chuyển động, cháy/đen, độ nét từng mặt |
 | `src/resize.rs` | Thu ảnh bằng SIMD (`fast_image_resize`), dùng nội bộ |

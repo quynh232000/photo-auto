@@ -14,7 +14,7 @@
 
 use pa_ai::{
     AiError, AnalyzeError, Analyzer, CLIP_VIT_B32, ExecutionProvider, Face, GlobalQuality, Supervisor,
-    SupervisorConfig, YUNET, default_worker_path, prepare, to_f16_bytes,
+    SupervisorConfig, default_worker_path, prepare, to_f16_bytes,
 };
 use pa_catalog::{AnalysisKey, Catalog, JobStatus, NewAnalysis, NewJob, PhotoId, ResourceClass};
 use pa_jobs::{JobContext, JobError, JobRunner};
@@ -49,7 +49,7 @@ const MAX_PROGRESS_GROUPS: i64 = 50;
 /// Các cặp `(kind, model_ref)` một ảnh cần có để coi là đã phân tích xong.
 pub fn required_keys() -> Vec<(String, String)> {
     vec![
-        (KIND_FACES.to_string(), YUNET.model_ref()),
+        (KIND_FACES.to_string(), Analyzer::faces_model_ref()),
         (KIND_EMBEDDING.to_string(), CLIP_VIT_B32.model_ref()),
         (KIND_QUALITY.to_string(), QUALITY_REF.to_string()),
     ]
@@ -529,7 +529,7 @@ pub async fn photo_analysis(catalog: &Catalog, photo_id: PhotoId) -> Result<Phot
     let rows = catalog.analyses(photo_id).await.map_err(|e| e.to_string())?;
     let mut view = PhotoAnalysisView::default();
     for r in rows.into_iter().filter(|r| r.input_hash == photo.file_hash) {
-        if r.kind == KIND_FACES && r.model_ref == YUNET.model_ref() {
+        if r.kind == KIND_FACES && r.model_ref == Analyzer::faces_model_ref() {
             view.faces = r
                 .payload
                 .get("faces")
@@ -592,7 +592,7 @@ pub fn run_analyze_photo(catalog: &Catalog, ai: &AiService, ctx: &JobContext) ->
     let items = [
         item(
             KIND_FACES,
-            YUNET.model_ref(),
+            Analyzer::faces_model_ref(),
             json!({ "count": a.faces.len(), "faces": a.faces }),
             None,
         ),

@@ -9,9 +9,11 @@
 //! | `policy` | [`CullingPolicy`]: độ nghiêm và các ngưỡng suy ra từ nó |
 //! | `burst` | [`group_bursts`]: gom ảnh chụp liên tiếp gần giống nhau |
 //! | `score` | [`score`]: điểm tổng 0..1 và các điểm thành phần |
+//! | `eyes` | điểm mở mắt trong burst: so mức khép mắt với chính người đó ở các tấm khác |
 //! | `suggest` | [`cull`]: chọn ảnh tốt nhất mỗi nhóm, đề xuất giữ/loại kèm lý do |
 
 mod burst;
+mod eyes;
 mod policy;
 mod score;
 mod suggest;
@@ -24,7 +26,7 @@ pub use suggest::{Burst, CullingResult, Reason, Suggestion, Verdict, cull};
 use pa_ai::{Face, GlobalQuality};
 
 /// Phiên bản thuật toán chấm điểm, lưu cùng kết quả. Tăng khi đổi công thức hoặc ngưỡng.
-pub const SCORER_REF: &str = "pa-culling@1";
+pub const SCORER_REF: &str = "pa-culling@2";
 
 /// Mọi tín hiệu của một ảnh mà bước culling cần.
 #[derive(Debug, Clone)]
@@ -78,6 +80,7 @@ pub(crate) mod testutil {
             bbox: [0.4, 0.4, size, size],
             landmarks: [0.42, 0.45, 0.48, 0.45, 0.45, 0.5, 0.43, 0.55, 0.47, 0.55],
             sharpness: Some(sharpness),
+            eyes: None,
         }
     }
 }

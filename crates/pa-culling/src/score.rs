@@ -1,8 +1,11 @@
 //! Điểm chất lượng của một ảnh (05 §4.3).
 //!
 //! Mọi thành phần đưa về 0..1 (1 = tốt) rồi lấy trung bình có trọng số. Thành phần không đo được
-//! (mắt khi chưa có Face Mesh, góc mặt khi ảnh không có mặt) bị **bỏ khỏi trung bình** thay vì
-//! tính là 0 hay 1, nên ảnh có mặt và không mặt vẫn cùng thang điểm.
+//! (mắt ở ảnh lẻ hoặc không khớp được mặt trong burst, góc mặt khi ảnh không có mặt) bị **bỏ khỏi
+//! trung bình** thay vì tính là 0 hay 1, nên ảnh có mặt và không mặt vẫn cùng thang điểm.
+//!
+//! Điểm mắt cần ngữ cảnh burst (xem `eyes`), nên [`score`] chấm không có mắt; `cull` chấm lại
+//! bằng `score_with_eyes` cho ảnh trong burst.
 
 use crate::PhotoSignals;
 use pa_ai::Face;
@@ -38,7 +41,8 @@ pub struct QualityScore {
     pub sharpness: f32,
     /// Độ nét lấy từ khuôn mặt (`true`) hay toàn ảnh.
     pub sharpness_from_face: bool,
-    /// Mở mắt; `None` khi chưa đo (cần Face Mesh).
+    /// Mở mắt so với chính người đó ở các tấm khác cùng burst; `None` với ảnh lẻ hoặc khi không
+    /// khớp được mặt.
     pub eyes_open: Option<f32>,
     /// Không mờ chuyển động.
     pub steadiness: f32,
@@ -48,8 +52,13 @@ pub struct QualityScore {
     pub frontalness: Option<f32>,
 }
 
-/// Chấm điểm một ảnh. Hàm thuần, vài chục ns.
+/// Chấm điểm một ảnh, không xét mắt (cần ngữ cảnh burst). Hàm thuần, vài chục ns.
 pub fn score(p: &PhotoSignals) -> QualityScore {
+    score_with_eyes(p, None)
+}
+
+/// Chấm điểm một ảnh với điểm mở mắt `eyes_open` (0..1) đã tính trong burst.
+pub(crate) fn score_with_eyes(p: &PhotoSignals, eyes_open: Option<f32>) -> QualityScore {
     let subjects = subject_faces(&p.faces);
     let best_face = subjects.first().and_then(|f| f.sharpness);
     let sharpness = match best_face {
@@ -68,7 +77,6 @@ pub fn score(p: &PhotoSignals) -> QualityScore {
     };
     let steadiness = 1.0 - p.quality.motion_blur.clamp(0.0, 1.0);
     let exposure = 1.0 - ((p.quality.highlight_clip + p.quality.shadow_clip) / EXPOSURE_ZERO).clamp(0.0, 1.0);
-    let eyes_open = None;
     let parts = [
         (W_SHARP, Some(sharpness)),
         (W_EYES, eyes_open),
@@ -96,7 +104,7 @@ pub fn score(p: &PhotoSignals) -> QualityScore {
 ///
 /// Không dùng thẳng mặt lớn nhất: trong ảnh sự kiện, mặt lớn nhất thường là đầu khách bị mờ ở
 /// tiền cảnh, còn chủ thể nét ở phía sau.
-fn subject_faces(faces: &[Face]) -> Vec<&Face> {
+pub(crate) fn subject_faces(faces: &[Face]) -> Vec<&Face> {
     let reliable = || {
         faces
             .iter()

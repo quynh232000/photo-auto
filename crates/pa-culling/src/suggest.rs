@@ -1,5 +1,7 @@
 //! Đề xuất Pick/Reject (05 §4.3; 02-domain W2 bước 3–4).
 
+use crate::eyes::burst_eyes_open;
+use crate::score::score_with_eyes;
 use crate::{CullingPolicy, PhotoSignals, QualityScore, group_bursts, score};
 use serde::{Deserialize, Serialize};
 
@@ -23,6 +25,8 @@ pub enum Reason {
     BestInBurst,
     /// Trong nhóm có ảnh khác tốt hơn.
     BetterInBurst,
+    /// Có người nhắm/chớp mắt so với chính họ ở các tấm khác cùng nhóm.
+    EyesClosed,
     /// Ảnh lẻ đạt ngưỡng chất lượng.
     GoodSingle,
     /// Điểm dưới ngưỡng Pick.
@@ -73,6 +77,8 @@ pub struct CullingResult {
 /// - Ảnh hỏng rõ (mờ nặng mà không có mặt nào nét, hoặc cháy/đen phần lớn diện tích) → `Reject`.
 /// - Mỗi burst có **tối đa một** `Pick`: ảnh điểm cao nhất không hỏng, nếu đạt ngưỡng.
 /// - Ảnh lẻ đạt ngưỡng → `Pick`. Còn lại không đề xuất.
+/// - Mắt chỉ chấm trong burst (so với chính người đó ở tấm khác) và chỉ ảnh hưởng việc chọn ảnh
+///   tốt nhất; **không bao giờ** tự loại ảnh vì mắt (xem module `eyes`).
 pub fn cull(photos: &[PhotoSignals], policy: &CullingPolicy) -> CullingResult {
     let groups = group_bursts(photos, policy);
     let mut out: Vec<Verdict> = photos
@@ -104,6 +110,12 @@ pub fn cull(photos: &[PhotoSignals], policy: &CullingPolicy) -> CullingResult {
 
     let mut bursts = Vec::with_capacity(groups.len());
     for (b, group) in groups.iter().enumerate() {
+        let members: Vec<&PhotoSignals> = group.iter().map(|&i| &photos[i]).collect();
+        for (&i, open) in group.iter().zip(burst_eyes_open(&members)) {
+            if open.is_some() {
+                out[i].score = score_with_eyes(&photos[i], open);
+            }
+        }
         // Ưu tiên ảnh không hỏng, rồi điểm cao, rồi chụp trước.
         let rank = |i: usize| (out[i].suggestion != Suggestion::Reject, out[i].score.overall);
         let best = group
@@ -125,7 +137,11 @@ pub fn cull(photos: &[PhotoSignals], policy: &CullingPolicy) -> CullingResult {
                 continue;
             }
             (v.suggestion, v.reasons) = if i != best {
-                (Suggestion::None, vec![Reason::BetterInBurst])
+                let mut r = vec![Reason::BetterInBurst];
+                if v.score.eyes_open.is_some_and(|e| e < EYES_CLOSED_REASON) {
+                    r.push(Reason::EyesClosed);
+                }
+                (Suggestion::None, r)
             } else if v.score.overall >= policy.pick_burst() {
                 (Suggestion::Pick, vec![Reason::BestInBurst])
             } else {
@@ -139,6 +155,9 @@ pub fn cull(photos: &[PhotoSignals], policy: &CullingPolicy) -> CullingResult {
     }
     CullingResult { photos: out, bursts }
 }
+
+/// Điểm mở mắt dưới mức này thì nêu [`Reason::EyesClosed`] cho ảnh không được chọn.
+const EYES_CLOSED_REASON: f32 = 0.5;
 
 /// Các lỗi chắc chắn khiến ảnh bị đề xuất loại (rỗng = không lỗi).
 fn defects(p: &PhotoSignals, s: &QualityScore, policy: &CullingPolicy) -> Vec<Reason> {
@@ -245,6 +264,33 @@ mod tests {
         assert!(count(1.0, Suggestion::Pick) < count(0.0, Suggestion::Pick));
         assert_eq!(CullingPolicy::new(f32::NAN), CullingPolicy::default());
         assert_eq!(CullingPolicy::new(7.0).strictness(), 1.0);
+    }
+
+    #[test]
+    fn blinking_frame_loses_the_burst() {
+        use pa_ai::Eyes;
+        let eyes = |blink: f32| Eyes {
+            presence: 1.0,
+            blink: [blink; 2],
+            look_down: [0.0; 2],
+            squint: [0.0; 2],
+            smile: 0.0,
+            cheek_squint: 0.0,
+            roll: 0.0,
+        };
+        let mut p: Vec<_> = (0..3).map(|i| photo(i, Some(100), 0.0)).collect();
+        for (q, (blink, sharp)) in p.iter_mut().zip([(0.1, 200.0), (0.9, 400.0), (0.15, 150.0)]) {
+            let mut f = face(0.2, sharp);
+            f.eyes = Some(eyes(blink));
+            q.faces = vec![f];
+        }
+        let r = cull(&p, &CullingPolicy::default());
+        assert_eq!(r.bursts[0].best, 0, "tấm nét nhất nhưng chớp mắt không được chọn");
+        assert_eq!(r.photos[1].reasons, [Reason::BetterInBurst, Reason::EyesClosed]);
+        assert_ne!(r.photos[1].suggestion, Suggestion::Reject);
+        assert_eq!(r.photos[1].score.eyes_open, Some(0.0));
+        // Ảnh lẻ không có điểm mắt.
+        assert_eq!(score(&p[1]).eyes_open, None);
     }
 
     #[test]

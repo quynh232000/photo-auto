@@ -7,6 +7,7 @@ import type { CullingReason, PhotoScore } from "../types";
 const REASON_LABELS: Record<CullingReason, string> = {
   best_in_burst: "tốt nhất nhóm",
   better_in_burst: "nhóm có ảnh tốt hơn",
+  eyes_closed: "nhắm mắt so với tấm khác",
   good_single: "ảnh lẻ đạt chất lượng",
   low_score: "điểm thấp",
   blurry: "mờ nặng",
@@ -34,7 +35,7 @@ export function explainParts(score: PhotoScore): string {
     `không rung ${pct(p.steadiness)}`,
     `phơi sáng ${pct(p.exposure)}`,
     p.frontalness === null ? null : `mặt nhìn thẳng ${pct(p.frontalness)}`,
-    p.eyesOpen === null ? null : `mở mắt ${pct(p.eyesOpen)}`,
+    p.eyesOpen === null ? null : `mở mắt (so với tấm khác cùng nhóm) ${pct(p.eyesOpen)}`,
   ]
     .filter(Boolean)
     .join(" · ");

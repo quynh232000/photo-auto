@@ -11,6 +11,7 @@ export type CullingFlag = "none" | "pick" | "reject";
 export type CullingReason =
   | "best_in_burst"
   | "better_in_burst"
+  | "eyes_closed"
   | "good_single"
   | "low_score"
   | "blurry"
@@ -25,7 +26,7 @@ export interface ScoreParts {
   sharpness: number;
   /** Độ nét đo trên khuôn mặt (`true`) hay toàn ảnh. */
   sharpnessFromFace: boolean;
-  /** Mở mắt; `null` khi chưa đo. */
+  /** Mở mắt so với chính người đó ở tấm khác cùng nhóm; `null` với ảnh lẻ hoặc khi không khớp được mặt. */
   eyesOpen: number | null;
   /** Không mờ chuyển động. */
   steadiness: number;

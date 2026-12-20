@@ -101,7 +101,8 @@ Spike D3 đã dùng **giá trị tạm v0** cho các mục trên (trừ bước 
 
 ### 4.1 Phân tích cho mỗi ảnh (trên preview 2048 px)
 1. **Phát hiện mặt** (YuNet / BlazeFace, đầu vào ~640 px): bbox, 5 điểm, điểm tin cậy.
-2. **Landmark mặt** (Face Mesh ONNX) cho mặt có cạnh ≥ 64 px trên preview: EAR mỗi mắt, yaw/pitch/roll.
+2. **Landmark mặt + biểu cảm** (MediaPipe Face Landmarker v2: landmarker 478 điểm + model blendshape 52 hệ số, ONNX) cho mặt có cạnh ≥ 64 px trên preview và diện tích ≥ 15% mặt lớn nhất, tối đa 8 mặt: cắt hình vuông 1,5 × khung YuNet, xoay cho hai mắt nằm ngang, 256 px, lô cố định 4 mặt. Lưu `presence`, `eyeBlink`, `eyeLookDown`, `eyeSquint` từng mắt, cười, roll.
+   - *Đã thử và bỏ (2026-12-20):* Face Mesh v1 + EAR. Mesh v1 luôn vẽ mi hé mở: mắt nhắm rõ cho EAR 0,17–0,25, ngang mắt mở (trung vị 0,25) và cao hơn cười híp (0,12–0,15).
 3. **Embedding ảnh** (MobileNetV3 / CLIP-ViT nhỏ, 224 px): vector 512–768 chiều, lưu f16, chuẩn hoá L2.
 4. **Độ nét:**
    - Toàn cục: phương sai Laplacian trên ảnh xám 1024 px, chia theo lưới 4×4, lấy P90 các ô (chủ thể thường chỉ chiếm vài ô).
@@ -119,16 +120,17 @@ Spike D3 đã dùng **giá trị tạm v0** cho các mục trên (trừ bước 
 ### 4.3 Điểm tổng & chọn best
 ```text
 overall = w1·norm(face_sharpness hoặc global_sharpness)
-        + w2·(1 − eyes_closed_ratio_trọng_số_theo_kích_thước_mặt)
+        + w2·eyes_open_trong_burst
         + w3·(1 − motion_blur)
         + w4·exposure_ok
         + w5·face_frontalness
 (mặc định w = 0.35, 0.30, 0.15, 0.10, 0.10; hiệu chỉnh bằng logistic regression trên nhãn Pick của photographer)
 ```
-- **Cài đặt (`pa-culling@1`):** độ nét đưa về 0..1 theo thang log (mặt 5–500, toàn ảnh 15–1000). Thành phần chưa đo được (mắt, hoặc góc mặt khi không có mặt) bị bỏ khỏi trung bình và trọng số chia lại. Chưa chuẩn hoá theo ISO.
+- **Cài đặt (`pa-culling@2`):** độ nét đưa về 0..1 theo thang log (mặt 5–500, toàn ảnh 15–1000). Thành phần chưa đo được (mắt ở ảnh lẻ, hoặc góc mặt khi không có mặt) bị bỏ khỏi trung bình và trọng số chia lại. Chưa chuẩn hoá theo ISO.
+- **Mắt chỉ chấm trong burst:** đo trên 349 ảnh cưới đã chọn và 13 ảnh nhắm mắt công khai, `eyeBlink` 0,5–0,8 xuất hiện ở cả mắt nhắm lẫn cô dâu nhìn xuống và người cười híp; mắt nhắm cũng có `eyeLookDown` cao như nhìn xuống. Vì vậy: với mỗi mặt chủ thể (`presence` ≥ 0,5), ghép cùng người ở các tấm khác của burst (tâm khung lệch ≤ 0,6 cạnh khung, diện tích trong khoảng ×2), mốc = mức khép thấp nhất (`min(blink trái, blink phải)`), `vượt = khép − mốc`; `eyes_open = 1 − clamp((vượt − 0,15) / 0,35)`, ảnh nhiều mặt lấy mặt tệ nhất. Ảnh lẻ không có điểm mắt. Ngưỡng chưa hiệu chỉnh trên burst có chớp mắt thật.
 - **Mặt chủ thể:** không phải mặt lớn nhất (trong ảnh sự kiện đó thường là đầu khách mờ ở tiền cảnh) mà là mặt nét nhất trong các mặt tin cậy ≥ 0,6 và có diện tích ≥ 15% mặt lớn nhất.
 - **Pick đề xuất:** best của mỗi burst nếu `overall ≥ τ_pick`; ảnh lẻ (không thuộc burst) nếu `overall ≥ τ_single`.
-- **Reject đề xuất:** chỉ khi chắc chắn: đen/cháy > 60% diện tích, hoặc nét toàn cục < τ_blur_hard, hoặc mọi mặt đều nhắm (mặt lớn nhất có EAR < τ_ear).
+- **Reject đề xuất:** chỉ khi chắc chắn: đen/cháy > 60% diện tích, hoặc nét toàn cục < τ_blur_hard. **Không** loại vì mắt (xem trên); tấm chớp mắt không được chọn làm best và mang lý do `eyes_closed`.
   Chân dung xoá phông (toàn ảnh mờ nhưng có mặt nét) không bị coi là mờ.
 - Thanh "độ nghiêm" `s` (0..1, mặc định 0,5) ánh xạ tuyến tính: `τ_pick = 0,15 + 0,6s`, `τ_single = 0,20 + 0,6s`, `τ_blur_hard = 4 + 20s`, ngưỡng cháy/đen `0,8 − 0,4s`.
 - **Áp vào cờ:** đề xuất ghi thẳng vào `photo.flag` với `flag_source = ai`. Ảnh người dùng đã quyết định (kể cả bỏ cờ) giữ nguyên; nhóm đã có Pick của người dùng thì AI không Pick thêm.
@@ -194,7 +196,7 @@ full-res    ─► vùng ảnh hưởng = dilate(alpha, d) quanh eo/đùi/chân
 | Tác vụ | Ứng viên | Đầu vào | License (cần xác minh) | Gói | Fallback |
 |---|---|---|---|---|---|
 | Phát hiện mặt | YuNet | 640 | MIT | core (trong bộ cài) | BlazeFace |
-| Landmark mặt | Face Mesh (ONNX convert) | 192 | Apache-2.0 | core | 5 điểm từ YuNet (không có EAR) |
+| Landmark mặt + biểu cảm | MediaPipe Face Landmarker v2 (landmarker + blendshape, `tools/model-export/tflite_to_onnx.py`) | 256 / 146 điểm | Apache-2.0 (đã xác minh) | core | không chấm mắt |
 | Embedding ảnh | MobileNetV3-Large / CLIP ViT-B/32 | 224 | Apache-2.0 / MIT | core | pHash + histogram màu |
 | Embedding mặt (chọn người) | TBD (cần model license thương mại) | 112 | ⚠️ tránh ArcFace/InsightFace trọng số phi thương mại | retouch | chọn thủ công |
 | Segmentation da/người | TBD (MediaPipe multiclass segmenter hoặc tự train) | 256–512 | Apache-2.0 (nếu MediaPipe) | retouch | mask màu da + landmark |

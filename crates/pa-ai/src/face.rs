@@ -8,6 +8,7 @@
 //! Toạ độ trả ra được **chuẩn hoá 0..1** theo kích thước ảnh đầu vào, để dùng được trên mọi cỡ
 //! ảnh (thumbnail, preview, ảnh gốc).
 
+use crate::landmark::Eyes;
 use crate::protocol::{Tensor, TensorData};
 use crate::resize::{Filter, resize_rgb};
 use image::RgbImage;
@@ -37,6 +38,10 @@ pub struct Face {
     /// chuẩn hoá ISO). `None` nếu chưa tính.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sharpness: Option<f32>,
+    /// Trạng thái mắt từ Face Landmarker v2. `None` khi mặt quá nhỏ ([`crate::MIN_FACE_PX`]), là
+    /// khách ở nền (bị lọc trước khi chạy landmarker), hoặc là kết quả cũ trước khi có landmarker.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eyes: Option<Eyes>,
 }
 
 impl Face {
@@ -156,6 +161,7 @@ pub fn decode_yunet<'a>(
                 bbox: [(cx - w / 2.0) * k / sw, (cy - h / 2.0) * k / sh, w * k / sw, h * k / sh],
                 landmarks: lm,
                 sharpness: None,
+                eyes: None,
             });
         }
     }

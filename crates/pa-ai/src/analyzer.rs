@@ -1,17 +1,23 @@
-//! Phân tích một ảnh cho culling (05 §4.1): mặt (YuNet), embedding (CLIP), độ nét, phơi sáng.
+//! Phân tích một ảnh cho culling (05 §4.1): mặt (YuNet), mắt (Face Landmarker v2 + blendshape), embedding (CLIP), độ
+//! nét, phơi sáng.
 //!
 //! Chia hai pha để gọi từ nhiều luồng mà vẫn tận dụng GPU:
 //!
 //! 1. [`prepare`] (CPU, chạy song song được): ảnh xám, chỉ số toàn ảnh, tensor YuNet + CLIP.
 //! 2. [`Analyzer::analyze`] (gửi worker; [`Supervisor`] tuần tự hoá các yêu cầu): suy luận rồi
-//!    giải mã mặt, đo độ nét trên từng mặt, chuẩn hoá embedding.
+//!    giải mã mặt, đo độ nét trên từng mặt, chạy landmarker + blendshape cho các mặt đủ lớn, chuẩn hoá
+//!    embedding.
 //!
 //! Nhiều luồng gọi `prepare` cho ảnh kế tiếp trong khi ảnh hiện tại đang suy luận, nên phần tiền
 //! xử lý (nút cổ chai ở spike D4) chồng lên phần GPU.
 
 use crate::embedding::{clip_input, l2_normalize};
 use crate::face::{DEFAULT_SCORE_THRESHOLD, DecodeError, Face, YunetInput, decode_yunet, yunet_input};
-use crate::models::{CLIP_VIT_B32, ModelError, ModelSpec, YUNET, resolve_model};
+use crate::landmark::{
+    BLENDSHAPES_OUTPUT, LANDMARKS_OUTPUT, PRESENCE_OUTPUT, blendshape_input, decode_blendshapes, decode_mesh,
+    mesh_batch, mesh_eligible,
+};
+use crate::models::{CLIP_VIT_B32, FACE_BLENDSHAPES, FACE_LANDMARKER, ModelError, ModelSpec, YUNET, resolve_model};
 use crate::protocol::{InferBatch, LoadModel, ModelInfo, Tensor, TensorData, TensorSource};
 use crate::quality::{GlobalQuality, face_sharpness, global_quality, luma};
 use crate::supervisor::{AiError, Supervisor};
@@ -22,6 +28,13 @@ use std::time::Instant;
 
 /// Tên đầu ra embedding của bản ONNX CLIP (Xenova).
 const CLIP_OUTPUT: &str = "image_embeds";
+/// Số mặt tối đa chạy landmarker mỗi ảnh (lớn trước). Ảnh đám đông không cần mắt của mọi người:
+/// chấm điểm chỉ dùng mặt chủ thể.
+pub const MAX_MESH_FACES: usize = 8;
+/// Cỡ lô cố định của landmarker (đệm 0 khi ít mặt hơn, xem [`mesh_batch`]).
+pub const MESH_BATCH: usize = 4;
+/// Mặt có diện tích dưới tỉ lệ này so với mặt lớn nhất thì không chạy landmarker.
+const MESH_MIN_REL_AREA: f32 = 0.15;
 
 /// Lỗi khi khởi động hoặc chạy phân tích.
 #[derive(Debug, thiserror::Error)]
@@ -43,6 +56,7 @@ pub enum AnalyzeError {
 /// Dữ liệu đã tiền xử lý của một ảnh, sẵn sàng gửi worker.
 #[derive(Debug, Clone)]
 pub struct Prepared {
+    rgb: RgbImage,
     yunet: YunetInput,
     clip: Tensor,
     gray: GrayImage,
@@ -59,7 +73,8 @@ impl Prepared {
 
 /// Tiền xử lý một ảnh RGB 8-bit (thường là preview 2048 px đã xoay đúng chiều).
 ///
-/// Chi phí trên máy dev: ~30–50 ms với preview 2048 px. Không cần worker.
+/// Giữ một bản sao ảnh (~8 MB với preview 2048 px) để cắt mặt cho landmarker sau khi đã có khung
+/// mặt. Chi phí trên máy dev: ~30–50 ms với preview 2048 px. Không cần worker.
 pub fn prepare(img: &RgbImage) -> Prepared {
     let t0 = Instant::now();
     let gray = luma(img);
@@ -67,6 +82,7 @@ pub fn prepare(img: &RgbImage) -> Prepared {
     let yunet = yunet_input(img);
     let clip = clip_input(img);
     Prepared {
+        rgb: img.clone(),
         yunet,
         clip,
         gray,
@@ -83,6 +99,8 @@ pub struct AnalysisTimings {
     pub prepare_ms: f64,
     /// Gửi + suy luận YuNet + giải mã + độ nét trên mặt.
     pub faces_ms: f64,
+    /// Cắt mặt + suy luận landmarker (một lô) + blendshape (từng mặt) cho các mặt đủ lớn.
+    pub eyes_ms: f64,
     /// Gửi + suy luận CLIP.
     pub embedding_ms: f64,
 }
@@ -91,7 +109,8 @@ pub struct AnalysisTimings {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PhotoAnalysis {
-    /// Mặt tìm được (toạ độ chuẩn hoá 0..1), xếp theo độ tin cậy giảm dần, có độ nét từng mặt.
+    /// Mặt tìm được (toạ độ chuẩn hoá 0..1), xếp theo độ tin cậy giảm dần, có độ nét từng mặt và
+    /// trạng thái mắt (mặt đủ lớn).
     pub faces: Vec<Face>,
     /// Embedding ảnh đã chuẩn hoá L2.
     pub embedding: Vec<f32>,
@@ -106,6 +125,8 @@ pub struct Analyzer {
     sup: Supervisor,
     models: Vec<ModelInfo>,
     yunet_input: String,
+    mesh_input: String,
+    blendshape_input: String,
     clip_input: String,
     face_threshold: f32,
 }
@@ -129,6 +150,8 @@ impl Analyzer {
             })?)
         };
         let yunet = load(&YUNET)?;
+        let mesh = load(&FACE_LANDMARKER)?;
+        let blend = load(&FACE_BLENDSHAPES)?;
         let clip = load(&CLIP_VIT_B32)?;
         let first_input = |m: &ModelInfo| {
             m.inputs
@@ -139,10 +162,21 @@ impl Analyzer {
         if !clip.outputs.iter().any(|o| o.name == CLIP_OUTPUT) {
             return Err(AnalyzeError::Output(format!("CLIP thiếu đầu ra {CLIP_OUTPUT}")));
         }
+        for (m, name) in [
+            (&mesh, LANDMARKS_OUTPUT),
+            (&mesh, PRESENCE_OUTPUT),
+            (&blend, BLENDSHAPES_OUTPUT),
+        ] {
+            if !m.outputs.iter().any(|o| o.name == name) {
+                return Err(AnalyzeError::Output(format!("{} thiếu đầu ra {name}", m.model)));
+            }
+        }
         Ok(Self {
             yunet_input: first_input(&yunet)?,
+            mesh_input: first_input(&mesh)?,
+            blendshape_input: first_input(&blend)?,
             clip_input: first_input(&clip)?,
-            models: vec![yunet, clip],
+            models: vec![yunet, mesh, blend, clip],
             sup,
             face_threshold: DEFAULT_SCORE_THRESHOLD,
         })
@@ -160,7 +194,19 @@ impl Analyzer {
 
     /// `model_ref` của từng loại kết quả: `(mặt, embedding)`.
     pub fn model_refs() -> (String, String) {
-        (YUNET.model_ref(), CLIP_VIT_B32.model_ref())
+        (Self::faces_model_ref(), CLIP_VIT_B32.model_ref())
+    }
+
+    /// `model_ref` của kết quả mặt: `yunet@2023mar+face-landmarker@v2+face-blendshapes@v2`. Kết
+    /// quả mặt gồm cả trạng thái mắt, nên đổi một trong ba model thì kết quả cũ thành "cũ" và
+    /// phân tích lại.
+    pub fn faces_model_ref() -> String {
+        format!(
+            "{}+{}+{}",
+            YUNET.model_ref(),
+            FACE_LANDMARKER.model_ref(),
+            FACE_BLENDSHAPES.model_ref()
+        )
     }
 
     /// Suy luận trên dữ liệu đã [`prepare`] và ghép kết quả.
@@ -172,6 +218,7 @@ impl Analyzer {
     /// [`AnalyzeError::Ai`] (kể cả sập trên CPU), [`AnalyzeError::Decode`], [`AnalyzeError::Output`].
     pub fn analyze(&self, prepared: Prepared) -> Result<PhotoAnalysis, AnalyzeError> {
         let Prepared {
+            rgb,
             mut yunet,
             clip,
             gray,
@@ -195,6 +242,48 @@ impl Analyzer {
             f.sharpness = face_sharpness(&gray, &f.bbox);
         }
         let faces_ms = t0.elapsed().as_secs_f64() * 1e3;
+
+        let t_eyes = Instant::now();
+        // Mặt cho landmarker: đủ lớn, không quá nhỏ so với mặt lớn nhất (khách ở nền không bao
+        // giờ là chủ thể, 05 §4.3), lớn trước, tối đa MAX_MESH_FACES.
+        let dims = rgb.dimensions();
+        let max_area = faces.iter().map(Face::area).fold(0.0, f32::max);
+        let mut picked: Vec<usize> = (0..faces.len())
+            .filter(|&i| mesh_eligible(&faces[i], dims) && faces[i].area() >= MESH_MIN_REL_AREA * max_area)
+            .collect();
+        picked.sort_by(|&a, &b| faces[b].area().total_cmp(&faces[a].area()));
+        picked.truncate(MAX_MESH_FACES);
+        for chunk in picked.chunks(MESH_BATCH) {
+            let refs: Vec<&Face> = chunk.iter().map(|&i| &faces[i]).collect();
+            let batch = mesh_batch(&rgb, &refs, MESH_BATCH);
+            let out = self.sup.infer(InferBatch {
+                model: FACE_LANDMARKER.name.to_string(),
+                inputs: vec![(self.mesh_input.clone(), TensorSource::Inline { tensor: batch.tensor })],
+            })?;
+            let meshes = decode_mesh(
+                |n| out.outputs.iter().find(|o| o.name == n).map(|o| &o.tensor),
+                MESH_BATCH,
+            )?;
+            for ((&i, mesh), roll) in chunk.iter().zip(&meshes).zip(batch.rolls) {
+                let out = self.sup.infer(InferBatch {
+                    model: FACE_BLENDSHAPES.name.to_string(),
+                    inputs: vec![(
+                        self.blendshape_input.clone(),
+                        TensorSource::Inline {
+                            tensor: blendshape_input(mesh),
+                        },
+                    )],
+                })?;
+                let eyes = decode_blendshapes(
+                    |n| out.outputs.iter().find(|o| o.name == n).map(|o| &o.tensor),
+                    mesh.presence,
+                    roll,
+                )?;
+                faces[i].eyes = Some(eyes);
+            }
+        }
+        drop(rgb);
+        let eyes_ms = t_eyes.elapsed().as_secs_f64() * 1e3;
 
         let t1 = Instant::now();
         let out = self.sup.infer(InferBatch {
@@ -222,6 +311,7 @@ impl Analyzer {
             timings: AnalysisTimings {
                 prepare_ms,
                 faces_ms,
+                eyes_ms,
                 embedding_ms,
             },
         })

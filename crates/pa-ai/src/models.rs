@@ -23,7 +23,7 @@ pub struct ModelSpec {
     pub sha256: &'static str,
     /// Kích thước file (byte), để báo lỗi nhanh trước khi băm.
     pub size: u64,
-    /// Cạnh đầu vào của model (px).
+    /// Cạnh đầu vào của model (px; với model nhận điểm thì là số điểm).
     pub input_edge: u32,
     /// Giấy phép code + trọng số (đã xác minh cho dùng thương mại, ADR-02).
     pub license: &'static str,
@@ -62,8 +62,35 @@ pub const CLIP_VIT_B32: ModelSpec = ModelSpec {
     source: "Xenova/clip-vit-base-patch32 (onnx/vision_model.onnx)",
 };
 
+/// MediaPipe Face Landmarker v2, phần điểm mốc (`face_landmarks_detector.tflite` trong
+/// `face_landmarker.task`, bản float16), chuyển sang ONNX bằng `tools/model-export/tflite_to_onnx.py`
+/// (lệch TFLite tối đa 9,8e-4 px trên khung 256): 478 điểm, đầu vào N×256×256×3 RGB 0..1 NHWC.
+pub const FACE_LANDMARKER: ModelSpec = ModelSpec {
+    name: "face-landmarker",
+    version: "v2",
+    file: "face_landmarker_v2.onnx",
+    sha256: "2f967f0040ae84b523d6b6ee0226be0a89dc862a96f555bbb460d74b4f3fea9a",
+    size: 4_823_330,
+    input_edge: 256,
+    license: "Apache-2.0",
+    source: "google-ai-edge/mediapipe face_landmarker.task (float16/latest), tools/model-export/tflite_to_onnx.py",
+};
+
+/// MediaPipe Face Landmarker v2, phần blendshape (`face_blendshapes.tflite`): 146 điểm (x, y) →
+/// 52 hệ số biểu cảm. Lệch TFLite tối đa 1,4e-6.
+pub const FACE_BLENDSHAPES: ModelSpec = ModelSpec {
+    name: "face-blendshapes",
+    version: "v2",
+    file: "face_blendshapes_v2.onnx",
+    sha256: "19a0b5ccf90cf2e92aa2dc4b39cc6055983aa13c971f99d910529c6ea21147a2",
+    size: 1_814_182,
+    input_edge: 146,
+    license: "Apache-2.0",
+    source: "google-ai-edge/mediapipe face_landmarker.task (float16/latest), tools/model-export/tflite_to_onnx.py",
+};
+
 /// Các model của gói culling (05 §8, gói `core`).
-pub const CULLING_MODELS: [ModelSpec; 2] = [YUNET, CLIP_VIT_B32];
+pub const CULLING_MODELS: [ModelSpec; 4] = [YUNET, FACE_LANDMARKER, FACE_BLENDSHAPES, CLIP_VIT_B32];
 
 /// Lỗi khi tìm hoặc kiểm file model.
 #[derive(Debug, thiserror::Error)]
@@ -171,6 +198,7 @@ mod tests {
     fn model_ref_is_name_at_version() {
         assert_eq!(YUNET.model_ref(), "yunet@2023mar");
         assert_eq!(CLIP_VIT_B32.model_ref(), "clip-vit-b32@xenova-1");
+        assert_eq!(FACE_LANDMARKER.model_ref(), "face-landmarker@v2");
     }
 
     #[test]

@@ -39,4 +39,6 @@ Thông lượng phân tích (release, máy dev, 349 preview 1616×1080, giải m
 | DirectML, GTX 1650 Ti | 9,3 ảnh/s | 16,2 ảnh/s | 16,4 ảnh/s |
 | CPU | – | – | 7,3 ảnh/s |
 
+Thêm Face Landmarker v2 + blendshape (2026-12-20, cùng bộ ảnh, 2 luồng, 934 mặt có kết quả mắt, ~2,7 mặt/ảnh): **DirectML 15,7 ảnh/s**, CPU 8,5 ảnh/s. Phần mắt ~48 ms/ảnh trên DirectML. Landmarker chạy lô cố định 4 mặt (đệm 0): để cỡ lô đổi theo số mặt thì DirectML chậm gấp ~2.
+
 Số đo khác trên máy dev (i5-10300H, Intel UHD + GTX 1650 Ti, 2026-12-20): kế hoạch tự động `[DirectML #1, CPU]` (bỏ Intel UHD và Basic Render Driver); mở YuNet trên DirectML ~2,1 s (bản debug, gồm biên dịch shader); sau khi giả lập sập, worker CPU nạp lại YuNet và kết quả lệch tối đa 4,3e-6 so với DirectML.

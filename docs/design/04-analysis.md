@@ -60,7 +60,7 @@ Kết luận: giữ Python cho **nghiên cứu và export model**, không đưa 
 | Libvips | render toàn bộ JSON vào RAW | ❌ không đọc RAW gốc, không có phép kiểu LR → chỉ dùng cho resize/ICC/encode/metadata |
 | OpenCV | tiện ích | ⚠️ dependency C++ lớn, build đa nền tảng khó → bỏ khỏi runtime, chỉ dùng trong tooling Python |
 | PixiJS | real-time canvas | ⚠️ không cần, vì WebGL2 thuần + shader riêng gọn hơn và kiểm soát được float pipeline |
-| MediaPipe | Face Mesh | ⚠️ thư viện runtime khó nhúng vào Rust; dùng model ONNX tương đương (landmark mặt) |
+| MediaPipe | Face Mesh | ⚠️ thư viện runtime khó nhúng vào Rust; dùng model ONNX tương đương (landmark mặt). **Đã làm (2026-12-20):** Face Landmarker v2 + blendshape chuyển sang ONNX, chạy trong `pa-ai-worker` |
 
 ### 2.4 Truyền dữ liệu UI ↔ core
 Một ảnh làm việc 2560×1707 RGBA f16 ≈ 35 MB. Gửi qua `invoke` (JSON) sẽ tốn hàng trăm ms đến hàng giây. Spike D2 cho thấy custom protocol `pa://` trên WebView2 cũng chỉ đạt ~80 MB/s (~450 ms/khung). Vì vậy ảnh lớn đi qua kênh khung ảnh riêng: SharedBuffer trên Windows (25 ms), HTTP loopback làm dự phòng; `pa://` chỉ dùng cho ảnh nhỏ ([ADR-09](./01-architecture.md#adr-09--truyền-ảnh-ui--core-pa-cho-ảnh-nhỏ-kênh-khung-ảnh-riêng-cho-ảnh-lớn)). Zoom 100% dùng tile (tile 512² f16 qua SharedBuffer: ~5 ms).

@@ -125,7 +125,7 @@ Jobs: dùng chung cho mọi context      Licensing: cấp Entitlement cho UI/Job
 1. Phân tích: embedding, phát hiện mặt + landmark, độ nét toàn cục và trên mặt.
 2. Gom burst theo khoảng thời gian chụp + độ tương đồng embedding.
 3. Chấm điểm. Trong mỗi cụm, chọn `best` theo điểm tổng.
-4. Đề xuất: `Pick` cho best (nếu vượt ngưỡng tối thiểu), `Reject` cho ảnh hỏng rõ ràng (mờ nặng, đen/cháy hoàn toàn, mắt nhắm ở mọi khuôn mặt). Phần còn lại giữ `Unflagged` và thu gọn dưới best.
+4. Đề xuất: `Pick` cho best (nếu vượt ngưỡng tối thiểu), `Reject` cho ảnh hỏng rõ ràng (mờ nặng, đen/cháy hoàn toàn). Mắt nhắm chỉ làm tấm đó thua tấm khác cùng burst, không tự loại (ảnh tĩnh không phân biệt được nhắm mắt với nhìn xuống hay cười híp). Phần còn lại giữ `Unflagged` và thu gọn dưới best.
 5. Người dùng duyệt ở màn so sánh, đổi cờ bằng phím tắt.
 - **Kích hoạt:** phân tích xong / người dùng bấm "Lọc tự động".
 - **Kết quả:** tập Pick để đưa vào Develop.

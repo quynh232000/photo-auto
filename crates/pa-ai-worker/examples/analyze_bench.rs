@@ -4,14 +4,17 @@
 //! ```powershell
 //! $env:CARGO_TARGET_DIR = 'D:\dev\target\photo-auto'
 //! cargo build --release -p pa-ai-worker --bins --examples
-//! & D:\dev\target\photo-auto\release\examples\analyze_bench.exe <thư mục jpg> [--max 200] [--threads 3] [--cpu]
+//! & D:\dev\target\photo-auto\release\examples\analyze_bench.exe <thư mục jpg> [--max 200] [--threads 3] [--cpu] [--eyes-csv <file>]
 //! ```
 //!
 //! - `--threads K`: K luồng, mỗi luồng giải mã JPEG + tiền xử lý rồi gửi worker. Supervisor xếp
 //!   các yêu cầu tuần tự, nên K > 1 cho tiền xử lý chồng lên suy luận.
 //! - `--cpu`: ép kế hoạch EP chỉ có CPU.
+//! - `--eyes-csv <file>`: ghi mỗi mặt có kết quả mắt một dòng (file, khung chuẩn hoá, độ tin cậy,
+//!   độ nét, presence, blink/nhìn xuống/nheo hai mắt, cười, roll) để hiệu chỉnh ngưỡng.
 //!
-//! Đọc model ở `PA_AI_MODELS` (mặc định `D:\dev\models`). Chỉ đọc ảnh, không ghi gì.
+//! Đọc model ở `PA_AI_MODELS` (mặc định `D:\dev\models`). Chỉ đọc ảnh; chỉ ghi file CSV khi được
+//! yêu cầu.
 
 use pa_ai::{Analyzer, ExecutionProvider, Supervisor, SupervisorConfig, prepare};
 use std::path::PathBuf;
@@ -23,11 +26,13 @@ fn main() {
     let mut args = std::env::args().skip(1);
     let mut dir: Option<PathBuf> = None;
     let (mut max, mut threads, mut cpu) = (200usize, 3usize, false);
+    let mut eyes_csv: Option<PathBuf> = None;
     while let Some(a) = args.next() {
         match a.as_str() {
             "--max" => max = args.next().and_then(|v| v.parse().ok()).unwrap_or(max),
             "--threads" => threads = args.next().and_then(|v| v.parse().ok()).unwrap_or(threads).max(1),
             "--cpu" => cpu = true,
+            "--eyes-csv" => eyes_csv = args.next().map(PathBuf::from),
             _ => dir = Some(PathBuf::from(a)),
         }
     }
@@ -75,7 +80,8 @@ fn main() {
     }
 
     let next = AtomicUsize::new(0);
-    let stats = Mutex::new((Vec::<[f64; 4]>::new(), 0usize, 0usize));
+    let stats = Mutex::new((Vec::<[f64; 5]>::new(), 0usize, 0usize));
+    let eye_rows = Mutex::new(Vec::<String>::new());
     let t0 = Instant::now();
     std::thread::scope(|s| {
         for _ in 0..threads {
@@ -98,8 +104,33 @@ fn main() {
                         decode_ms,
                         a.timings.prepare_ms,
                         a.timings.faces_ms,
+                        a.timings.eyes_ms,
                         a.timings.embedding_ms,
                     ]);
+                    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    let mut er = eye_rows.lock().unwrap();
+                    for f in &a.faces {
+                        if let Some(e) = f.eyes {
+                            er.push(format!(
+                                "{name},{:.4},{:.4},{:.4},{:.4},{:.3},{:.1},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.1}",
+                                f.bbox[0],
+                                f.bbox[1],
+                                f.bbox[2],
+                                f.bbox[3],
+                                f.score,
+                                f.sharpness.unwrap_or(0.0),
+                                e.presence,
+                                e.blink[0],
+                                e.blink[1],
+                                e.look_down[0],
+                                e.look_down[1],
+                                e.squint[0],
+                                e.squint[1],
+                                e.smile,
+                                e.roll
+                            ));
+                        }
+                    }
                     st.1 += a.faces.len();
                     st.2 += usize::from(!a.faces.is_empty());
                 }
@@ -118,12 +149,25 @@ fn main() {
         wall
     );
     println!(
-        "  trung bình ms/ảnh: giải mã {:.1} · tiền xử lý {:.1} · mặt {:.1} · embedding {:.1}",
+        "  trung bình ms/ảnh: giải mã {:.1} · tiền xử lý {:.1} · mặt {:.1} · mắt {:.1} · embedding {:.1}",
         mean(0),
         mean(1),
         mean(2),
-        mean(3)
+        mean(3),
+        mean(4)
     );
+    let eye_rows = eye_rows.into_inner().unwrap();
+    println!("  {} mặt có kết quả mắt", eye_rows.len());
+    if let Some(path) = eyes_csv {
+        let mut out = String::from(
+            "file,x,y,w,h,score,sharpness,presence,blink_l,blink_r,down_l,down_r,squint_l,squint_r,smile,roll\n",
+        );
+        for r in eye_rows {
+            out.push_str(&r);
+            out.push('\n');
+        }
+        std::fs::write(&path, out).expect("ghi CSV");
+    }
     println!(
         "  {faces} mặt trên {with_faces} ảnh; sập: {}",
         analyzer.supervisor().crashes().len()

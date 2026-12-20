@@ -184,6 +184,29 @@ export interface Face {
   landmarks: number[];
   /** Độ nét trên mặt (số đo thô); không có khi mặt quá nhỏ. */
   sharpness?: number;
+  /** Trạng thái mắt (Face Landmarker v2); không có khi mặt quá nhỏ hoặc là khách ở nền. */
+  eyes?: Eyes;
+}
+
+/**
+ * Trạng thái mắt của một mặt (khớp `Eyes` ở `pa-ai`). Các cặp `[trái, phải]` theo tên blendshape
+ * của MediaPipe, mọi hệ số 0..1.
+ */
+export interface Eyes {
+  /** Xác suất vùng cắt là mặt nhìn thấy được; thấp thì các hệ số khác vô nghĩa. */
+  presence: number;
+  /** Mi khép (nhắm, nhưng cũng cao khi nhìn xuống hoặc cười híp). */
+  blink: [number, number];
+  /** Nhìn xuống. */
+  lookDown: [number, number];
+  /** Nheo mắt. */
+  squint: [number, number];
+  /** Cười. */
+  smile: number;
+  /** Má nhô khi cười. */
+  cheekSquint: number;
+  /** Góc nghiêng đầu (độ). */
+  roll: number;
 }
 
 /** Chỉ số chất lượng thô của ảnh (khớp `GlobalQuality` ở `pa-ai`). */
