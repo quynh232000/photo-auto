@@ -38,6 +38,12 @@ export interface DevelopPhotoMeta {
   shutterS: number | null;
   /** Tiêu cự (mm). */
   focalMm: number | null;
+  /** Chiều rộng ảnh gốc (px, trước khi xoay theo EXIF). */
+  width: number;
+  /** Chiều cao ảnh gốc (px, trước khi xoay theo EXIF). */
+  height: number;
+  /** Mã hướng EXIF (1 = thường, 5–8 = xoay 90°). */
+  orientation: number;
 }
 
 /** Mô tả khung ảnh làm việc `RGBA16F` sẵn sàng tải từ `FrameServer` (ADR-09). */

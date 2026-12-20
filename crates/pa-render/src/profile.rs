@@ -1,6 +1,7 @@
 //! Cấu hình xuất file (`ExportProfile`), mẫu đặt tên và xử lý trùng tên an toàn.
 
 use crate::error::{RenderError, Result};
+use crate::metadata::MetadataOptions;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -59,6 +60,8 @@ pub struct ExportProfile {
     pub name_template: String,
     /// Cách xử lý trùng tên file.
     pub conflict: ConflictPolicy,
+    /// Metadata ghi vào file (EXIF/XMP). Profile ICC sRGB luôn được nhúng.
+    pub metadata: MetadataOptions,
 }
 
 impl Default for ExportProfile {
@@ -68,6 +71,7 @@ impl Default for ExportProfile {
             max_long_edge: None,
             name_template: "{name}".to_string(),
             conflict: ConflictPolicy::Rename,
+            metadata: MetadataOptions::default(),
         }
     }
 }

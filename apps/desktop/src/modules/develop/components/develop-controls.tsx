@@ -14,8 +14,10 @@ import {
 import { useState } from "react";
 import { pickCubeLut } from "../api/develop.api";
 import { toActiveLut, useSeedLutCache } from "../hooks/use-creative-lut-sync";
+import type { Size } from "../lib/crop-geometry";
 import { useDevelopStore } from "../store/develop.store";
 import { CollapsibleSection } from "./collapsible-section";
+import { CropPanel } from "./crop-panel";
 import { HistogramChart } from "./histogram-chart";
 import { SliderRow } from "./slider-row";
 import { ToneCurveEditor } from "./tone-curve-editor";
@@ -36,6 +38,10 @@ export interface ShotInfo {
 export interface DevelopControlsProps {
   /** Thông số chụp của ảnh đang mở (`null` khi khung ảnh chưa tải xong). */
   shot: ShotInfo | null;
+  /** Kích thước ảnh làm việc (px, đã xoay theo EXIF); `null` khi chưa tải. */
+  size: Size | null;
+  /** Kích thước ảnh gốc cùng hướng (px), để hiện kích thước file xuất khi cắt. */
+  sourceSize: Size | null;
 }
 
 type HslChannelKey = keyof HslAdjust;
@@ -95,7 +101,7 @@ function differs<T extends object>(a: T, b: T): boolean {
 const DEFAULTS = defaultRecipe();
 
 /** Panel phải chứa toàn bộ công cụ chỉnh màu của màn hình Develop. */
-export function DevelopControls({ shot }: DevelopControlsProps) {
+export function DevelopControls({ shot, size, sourceSize }: DevelopControlsProps) {
   const [hslField, setHslField] = useState<HslField>("h");
   const [curveMode, setCurveMode] = useState<CurveMode>("point");
   const [lutError, setLutError] = useState<string | null>(null);
@@ -190,6 +196,9 @@ export function DevelopControls({ shot }: DevelopControlsProps) {
       </div>
 
       <div className="flex-1 scrollbar-thin overflow-y-auto">
+        {/* ── Cắt & Xoay ── */}
+        <CropPanel size={size} sourceSize={sourceSize} />
+
         {/* ── Cơ bản ── */}
         <CollapsibleSection
           title="Cơ bản"

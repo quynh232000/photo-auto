@@ -2,7 +2,8 @@
  * @module modules/export/components/export-form
  * Nội dung chính của màn Xuất, bố cục kiểu hộp thoại Export của các app chỉnh ảnh:
  * cột trái là preset xuất (dựng sẵn + của người dùng), cột phải là các mục cấu hình
- * (Ảnh xuất · Vị trí · Đặt tên · Định dạng · Kích thước), chân có tóm tắt và nút Xuất.
+ * (Ảnh xuất · Vị trí · Đặt tên · Định dạng · Kích thước · Thông tin ảnh), chân có tóm tắt và
+ * nút Xuất.
  * Dùng chung cho hộp thoại ({@link ExportDialog}) và trang `/export`.
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -389,7 +390,9 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
                 điểm ảnh).
               </p>
             )}
-            <p className="mt-2 text-[10.5px] text-neutral-500">Không gian màu: sRGB</p>
+            <p className="mt-2 text-[10.5px] text-neutral-500">
+              Không gian màu: sRGB (nhúng profile ICC)
+            </p>
           </Section>
 
           <Section title="Kích thước">
@@ -434,6 +437,40 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
             </div>
             <p className="mt-2 text-[10.5px] text-neutral-500">
               Không bao giờ phóng to: ảnh nhỏ hơn giới hạn giữ nguyên kích thước.
+            </p>
+          </Section>
+
+          <Section title="Thông tin ảnh">
+            <label className="flex items-center gap-2 text-[11.5px] text-neutral-300">
+              <input
+                type="checkbox"
+                checked={settings.writeCameraInfo}
+                onChange={(e) => patch({ writeCameraInfo: e.target.checked })}
+                className="accent-sky-500"
+              />
+              Ghi máy ảnh, ống kính, thông số và giờ chụp
+            </label>
+            <div className="mt-2.5 grid grid-cols-[72px_1fr] items-center gap-x-3 gap-y-2">
+              <span className="text-[11.5px] text-neutral-400">Tác giả</span>
+              <input
+                type="text"
+                value={settings.artist}
+                onChange={(e) => patch({ artist: e.target.value })}
+                placeholder="vd: Nguyễn Văn A"
+                className="min-w-0 rounded border border-neutral-700/70 bg-[#121215] px-2 py-1 text-[11.5px] text-neutral-200 outline-none focus:border-neutral-500"
+              />
+              <span className="text-[11.5px] text-neutral-400">Bản quyền</span>
+              <input
+                type="text"
+                value={settings.copyright}
+                onChange={(e) => patch({ copyright: e.target.value })}
+                placeholder="vd: © 2026 Tên studio"
+                className="min-w-0 rounded border border-neutral-700/70 bg-[#121215] px-2 py-1 text-[11.5px] text-neutral-200 outline-none focus:border-neutral-500"
+              />
+            </div>
+            <p className="mt-2 text-[10.5px] text-neutral-500">
+              Tác giả và bản quyền dùng chung cho mọi preset. Ghi vào EXIF và XMP (giữ đúng dấu
+              tiếng Việt).
             </p>
           </Section>
         </div>

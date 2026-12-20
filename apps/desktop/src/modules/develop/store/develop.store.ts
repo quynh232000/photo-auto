@@ -1,18 +1,27 @@
 /**
  * @module modules/develop/store/develop.store
  * State UI cục bộ của màn hình Develop (Zustand): recipe đang kéo trực tiếp ở 60 fps,
- * chế độ so sánh Trước/Sau, LUT 3D đang nạp trên GPU và ngăn xếp Undo/Redo cục bộ.
+ * chế độ so sánh Trước/Sau, LUT 3D đang nạp trên GPU, ngăn xếp Undo/Redo cục bộ và trạng thái
+ * công cụ Cắt & Xoay (đang mở, tỉ lệ khoá, lưới hướng dẫn).
  *
  * `creativeLut` đi theo `recipe.lut_ref.hash` qua hook `useCreativeLutSync`; chỉ hook đó và
  * nút chọn `.cube` được đặt giá trị này.
  */
 import {
+  type CropRect,
   defaultRecipe,
   type EditRecipe,
   type HistogramData,
   type Lut3DData,
 } from "@photo-auto/gl-pipeline";
 import { create } from "zustand";
+import { type AspectId, normalizeCrop } from "../lib/crop-geometry";
+
+/** Lưới hướng dẫn bố cục trong công cụ Cắt (phím `O` để đổi). */
+export type CropGuide = "thirds" | "grid" | "golden" | "diagonal" | "none";
+
+/** Thứ tự xoay vòng của lưới hướng dẫn. */
+export const CROP_GUIDES: readonly CropGuide[] = ["thirds", "grid", "golden", "diagonal", "none"];
 
 /** Dữ liệu LUT sáng tạo đang nạp trên phiên Develop hiện tại. */
 export interface ActiveCreativeLut {
@@ -44,6 +53,14 @@ export interface DevelopState {
   past: EditRecipe[];
   /** Ngăn xếp Redo. */
   future: EditRecipe[];
+  /** Đang mở công cụ Cắt & Xoay. */
+  cropMode: boolean;
+  /** Vùng cắt lúc mở công cụ (để Huỷ). */
+  cropStart: CropRect | null;
+  /** Tỉ lệ khung cắt đang khoá. */
+  cropAspect: AspectId;
+  /** Lưới hướng dẫn bố cục. */
+  cropGuide: CropGuide;
 
   /** Khởi tạo recipe khi mở ảnh mới hoặc nạp từ lịch sử. */
   hydrate: (recipe: EditRecipe) => void;
@@ -69,6 +86,16 @@ export interface DevelopState {
   setCreativeLutError: (error: string | null) => void;
   /** Cập nhật dữ liệu histogram mới nhất. */
   setHistogram: (histogram: HistogramData | null) => void;
+  /** Mở công cụ Cắt (tắt chế độ xem Trước). */
+  enterCrop: () => void;
+  /** Đóng công cụ Cắt, giữ vùng cắt (vùng cắt toàn ảnh không xoay lưu thành `null`). */
+  finishCrop: () => void;
+  /** Đóng công cụ Cắt và trả vùng cắt về như lúc mở (ghi một mốc Undo nếu có đổi). */
+  cancelCrop: () => void;
+  /** Đổi tỉ lệ khoá. */
+  setCropAspect: (aspect: AspectId) => void;
+  /** Chuyển sang lưới hướng dẫn kế tiếp. */
+  cycleCropGuide: () => void;
 }
 
 const MAX_UNDO = 40;
@@ -84,6 +111,10 @@ export const useDevelopStore = create<DevelopState>((set) => ({
   histogram: null,
   past: [],
   future: [],
+  cropMode: false,
+  cropStart: null,
+  cropAspect: "original",
+  cropGuide: "thirds",
 
   hydrate: (recipe) =>
     set({
@@ -93,6 +124,8 @@ export const useDevelopStore = create<DevelopState>((set) => ({
       beforeMode: false,
       past: [],
       future: [],
+      cropMode: false,
+      cropStart: null,
     }),
 
   updateRecipe: (updater, label, commitUndo = false) =>
@@ -148,5 +181,40 @@ export const useDevelopStore = create<DevelopState>((set) => ({
   toggleBeforeMode: () => set((s) => ({ beforeMode: !s.beforeMode })),
   setCreativeLut: (creativeLut) => set({ creativeLut }),
   setCreativeLutError: (creativeLutError) => set({ creativeLutError }),
+
+  enterCrop: () => set((s) => ({ cropMode: true, cropStart: s.recipe.crop, beforeMode: false })),
+
+  finishCrop: () =>
+    set((s) => {
+      const crop = normalizeCrop(s.recipe.crop);
+      const changed = crop !== s.recipe.crop;
+      return {
+        cropMode: false,
+        cropStart: null,
+        ...(changed ? { recipe: { ...s.recipe, crop }, dirty: true } : {}),
+      };
+    }),
+
+  cancelCrop: () =>
+    set((s) => {
+      const same = JSON.stringify(s.recipe.crop) === JSON.stringify(s.cropStart);
+      if (same) return { cropMode: false, cropStart: null };
+      return {
+        cropMode: false,
+        cropStart: null,
+        recipe: { ...s.recipe, crop: s.cropStart },
+        dirty: true,
+        lastLabel: "Huỷ cắt",
+        past: [...s.past.slice(-(MAX_UNDO - 1)), s.recipe],
+        future: [],
+      };
+    }),
+
+  setCropAspect: (cropAspect) => set({ cropAspect }),
+  cycleCropGuide: () =>
+    set((s) => ({
+      cropGuide:
+        CROP_GUIDES[(CROP_GUIDES.indexOf(s.cropGuide) + 1) % CROP_GUIDES.length] ?? "thirds",
+    })),
   setHistogram: (histogram) => set({ histogram }),
 }));

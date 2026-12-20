@@ -227,6 +227,11 @@ uniform sampler2D uImageTex;
 uniform sampler2D uBakedLut;
 uniform mat3 uWbExpMat;
 uniform float uContrastK;
+// UV ảnh xuất (gốc trên-trái) → UV ảnh nguồn: vùng cắt/xoay (đơn vị nếu không cắt).
+uniform mat3 uUvXform;
+// Màu (sRGB đã mã hoá) cho vùng ngoài ảnh nguồn, lộ ra khi xem ảnh xoay trong công cụ cắt.
+// Alpha 0 đánh dấu vùng này để histogram bỏ qua.
+uniform vec3 uOutside;
 
 out vec4 fragColor;
 
@@ -238,8 +243,12 @@ float linearToSrgb(float v) {
 }
 
 void main() {
-  // Lật trục Y để khớp thứ tự hàng ảnh từ trên xuống dưới.
-  vec2 uv = vec2(vUv.x, 1.0 - vUv.y);
+  // Lật trục Y để khớp thứ tự hàng ảnh từ trên xuống dưới, rồi áp vùng cắt/xoay.
+  vec2 uv = (uUvXform * vec3(vUv.x, 1.0 - vUv.y, 1.0)).xy;
+  if (any(lessThan(uv, vec2(-1e-3))) || any(greaterThan(uv, vec2(1.001)))) {
+    fragColor = vec4(uOutside, 0.0);
+    return;
+  }
   vec3 c = texture(uImageTex, uv).rgb;
 
   // Bước 2 + 3: WB + Exposure trên Rec.2020 tuyến tính.

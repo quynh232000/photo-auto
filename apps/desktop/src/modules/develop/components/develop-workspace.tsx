@@ -18,7 +18,8 @@
  * Phím tắt: `←`/`→` ảnh trước/sau, `\` Trước/Sau toàn ảnh, `Y` thanh quét Trước/Sau,
  * `Z` Vừa khung ↔ 100%, `Ctrl+Z`/`Ctrl+Y`,
  * `Ctrl+Shift+C`/`V` sao chép/dán chỉnh sửa, `Ctrl+Shift+R` đặt lại, `Ctrl+Shift+E` xuất, `Tab` ẩn/hiện hai panel,
- * `F6` filmstrip, `F7` panel trái, `F8` panel phải, `Esc` về Thư viện.
+ * `F6` filmstrip, `F7` panel trái, `F8` panel phải, `Esc` về Thư viện, `R` công cụ Cắt & Xoay.
+ * Khi đang mở công cụ Cắt, `Esc`, mũi tên và `\` thuộc về công cụ Cắt (xem `develop-canvas`).
  */
 import { defaultRecipe } from "@photo-auto/gl-pipeline";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -258,6 +259,8 @@ export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
         store.resetRecipe();
       } else if (mod || e.altKey) {
         // Các tổ hợp khác để hệ thống xử lý.
+      } else if (store.cropMode) {
+        // Công cụ Cắt tự xử lý phím của nó (develop-canvas, pha capture).
       } else if (e.key === "\\") {
         e.preventDefault();
         store.toggleBeforeMode();
@@ -290,6 +293,17 @@ export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [navigate, copyEdits, pasteEdits, stepPhoto, togglePanel, openExport]);
+
+  const size = frame ? { width: frame.width, height: frame.height } : null;
+  const sourceSize = useMemo(() => {
+    if (!frame) return null;
+    const { width, height, orientation } = frame.photo;
+    if (!width || !height) return { width: frame.width, height: frame.height };
+    // EXIF orientation 5–8 xoay 90°: đổi chiều để khớp ảnh làm việc.
+    return orientation >= 5 && orientation <= 8
+      ? { width: height, height: width }
+      : { width, height };
+  }, [frame]);
 
   const handleRestoreHistory = async (seq: number) => {
     const restored = await loadHistoryRecipe(photoId, seq);
@@ -351,10 +365,13 @@ export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
         <DevelopCanvas
           frame={frame}
           frameError={frameQuery.isError ? frameQuery.error.message : null}
+          sourceSize={sourceSize}
         />
 
         {panels.right && (
           <DevelopControls
+            size={size}
+            sourceSize={sourceSize}
             shot={
               frame
                 ? {

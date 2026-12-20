@@ -3,6 +3,8 @@
  * Lớp `GlColorPipeline`: bao bọc WebGL2 để render ảnh làm việc `RGBA16F` (Rec.2020 tuyến tính)
  * lên canvas với LUT hiển thị 65³ nướng trên GPU (ADR-03).
  */
+
+import { cropUvMatrix } from "./crop";
 import {
   BAKED_LUT_SIZE,
   CURVE_SAMPLES,
@@ -10,7 +12,7 @@ import {
   sampleToneCurve1024,
 } from "./math";
 import { BAKE_LUT_FRAG, DISPLAY_FRAG, FULLSCREEN_VERT } from "./shaders";
-import type { EditRecipe, Lut3DData } from "./types";
+import type { CropRect, EditRecipe, Lut3DData } from "./types";
 
 function compileShader(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader {
   const shader = gl.createShader(type);
@@ -77,6 +79,11 @@ export class GlColorPipeline {
 
   private creativeLutSize = 0;
   private lastBakeKey = "";
+  private imageWidth = 0;
+  private imageHeight = 0;
+  private crop: CropRect | null = null;
+  private uvXform = cropUvMatrix(null, 1, 1);
+  private outside = new Float32Array([0, 0, 0]);
 
   /**
    * Khởi tạo ngữ cảnh WebGL2 trên `canvas` và biên dịch sẵn hai shader (bake + display).
@@ -181,6 +188,30 @@ export class GlColorPipeline {
     gl.bindTexture(gl.TEXTURE_2D, this.imageTex);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, width, height, 0, gl.RGBA, gl.HALF_FLOAT, rgbaHalf);
+    this.imageWidth = width;
+    this.imageHeight = height;
+    this.uvXform = cropUvMatrix(this.crop, width, height);
+  }
+
+  /**
+   * Màu vẽ cho phần khung nằm ngoài ảnh nguồn (khi vùng xem rộng hơn ảnh, vd. xem ảnh xoay
+   * trong công cụ cắt). Mặc định đen. Phần này không được tính vào histogram.
+   * @param r đỏ, sRGB đã mã hoá `[0, 1]`
+   * @param g xanh lá, sRGB đã mã hoá `[0, 1]`
+   * @param b xanh dương, sRGB đã mã hoá `[0, 1]`
+   */
+  setOutsideColor(r: number, g: number, b: number): void {
+    this.outside = new Float32Array([r, g, b]);
+  }
+
+  /**
+   * Đặt vùng cắt/xoay áp cho `render` và `computeHistogram` (xem `./crop`).
+   * Người gọi tự đặt kích thước canvas theo `cropOutputSize`.
+   * @param crop vùng cắt, `null` = toàn ảnh
+   */
+  setCrop(crop: CropRect | null): void {
+    this.crop = crop ? { ...crop } : null;
+    this.uvXform = cropUvMatrix(this.crop, this.imageWidth, this.imageHeight);
   }
 
   /**
@@ -309,6 +340,8 @@ export class GlColorPipeline {
 
     gl.uniformMatrix3fv(gl.getUniformLocation(this.displayProg, "uWbExpMat"), false, wbExp);
     gl.uniform1f(gl.getUniformLocation(this.displayProg, "uContrastK"), contrastK);
+    gl.uniformMatrix3fv(gl.getUniformLocation(this.displayProg, "uUvXform"), false, this.uvXform);
+    gl.uniform3fv(gl.getUniformLocation(this.displayProg, "uOutside"), this.outside);
 
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
@@ -341,6 +374,8 @@ export class GlColorPipeline {
 
     gl.uniformMatrix3fv(gl.getUniformLocation(this.displayProg, "uWbExpMat"), false, wbExp);
     gl.uniform1f(gl.getUniformLocation(this.displayProg, "uContrastK"), contrastK);
+    gl.uniformMatrix3fv(gl.getUniformLocation(this.displayProg, "uUvXform"), false, this.uvXform);
+    gl.uniform3fv(gl.getUniformLocation(this.displayProg, "uOutside"), this.outside);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     gl.readPixels(
@@ -361,6 +396,8 @@ export class GlColorPipeline {
     const scale = (bins - 1) / 255;
 
     for (let i = 0; i < this.histBuf.length; i += 4) {
+      // Bỏ phần khung nằm ngoài ảnh nguồn (alpha 0, xem `setOutsideColor`).
+      if ((this.histBuf[i + 3] ?? 255) < 128) continue;
       const rv = this.histBuf[i] ?? 0;
       const gv = this.histBuf[i + 1] ?? 0;
       const bv = this.histBuf[i + 2] ?? 0;

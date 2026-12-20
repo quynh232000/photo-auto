@@ -30,7 +30,28 @@ export interface ExportSettings {
   nameTemplate: string;
   /** Xử lý trùng tên. */
   conflict: ConflictPolicy;
+  /** Ghi máy ảnh, ống kính, thông số và giờ chụp vào EXIF. */
+  writeCameraInfo: boolean;
+  /** Tác giả ghi vào file (rỗng = không ghi). */
+  artist: string;
+  /** Bản quyền ghi vào file (rỗng = không ghi). */
+  copyright: string;
 }
+
+/**
+ * Trường thiết lập chung của người dùng, không thuộc preset xuất: thư mục đích và metadata
+ * (tác giả, bản quyền giữ nguyên khi đổi preset).
+ */
+const NON_PRESET_KEYS = [
+  "destDir",
+  "subfolder",
+  "writeCameraInfo",
+  "artist",
+  "copyright",
+] as const satisfies readonly (keyof ExportSettings)[];
+
+/** Phần cấu hình do preset quyết định. */
+export type ExportPresetSettings = Omit<ExportSettings, (typeof NON_PRESET_KEYS)[number]>;
 
 /** Một preset xuất (dựng sẵn hoặc của người dùng). */
 export interface ExportPreset {
@@ -40,8 +61,8 @@ export interface ExportPreset {
   name: string;
   /** Mô tả ngắn. */
   hint: string;
-  /** Các trường cấu hình preset ghi đè (không gồm thư mục đích). */
-  settings: Omit<ExportSettings, "destDir" | "subfolder">;
+  /** Các trường cấu hình preset ghi đè (không gồm thư mục đích và metadata). */
+  settings: ExportPresetSettings;
   /** `true` với preset người dùng tự lưu (xoá được). */
   custom?: boolean;
 }
@@ -118,6 +139,9 @@ const PRESETS_KEY = "pa.export.presets.v1";
 const DEFAULT_SETTINGS: ExportSettings = {
   destDir: "",
   subfolder: "",
+  writeCameraInfo: true,
+  artist: "",
+  copyright: "",
   ...(BUILTIN_EXPORT_PRESETS[0]?.settings ?? {
     format: "jpeg",
     quality: 95,
@@ -165,6 +189,12 @@ export function toExportProfile(s: ExportSettings): ExportProfile {
     maxLongEdge: s.resize ? s.longEdge : null,
     nameTemplate: s.nameTemplate.trim() || "{name}",
     conflict: s.conflict,
+    metadata: {
+      camera: s.writeCameraInfo,
+      artist: s.artist.trim(),
+      copyright: s.copyright.trim(),
+      software: "",
+    },
   };
 }
 
@@ -219,7 +249,9 @@ export const useExportStore = create<ExportState>((set, get) => ({
   patchSettings: (patch) => {
     const settings = { ...get().settings, ...patch };
     save(SETTINGS_KEY, settings);
-    const touchesPreset = Object.keys(patch).some((k) => k !== "destDir" && k !== "subfolder");
+    const touchesPreset = Object.keys(patch).some(
+      (k) => !(NON_PRESET_KEYS as readonly string[]).includes(k),
+    );
     set({ settings, activePresetId: touchesPreset ? null : get().activePresetId });
   },
 
@@ -230,8 +262,14 @@ export const useExportStore = create<ExportState>((set, get) => ({
   },
 
   saveUserPreset: (name) => {
-    const { destDir: _d, subfolder: _s, ...rest } = get().settings;
-    const s = rest;
+    const {
+      destDir: _d,
+      subfolder: _s,
+      writeCameraInfo: _c,
+      artist: _a,
+      copyright: _r,
+      ...s
+    } = get().settings;
     const hint =
       s.format === "jpeg"
         ? `JPEG ${s.quality}%, ${s.resize ? `cạnh dài ${s.longEdge} px` : "giữ nguyên kích thước"}`

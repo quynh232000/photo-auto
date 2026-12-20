@@ -10,6 +10,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "tiff"] }
 jpeg-encoder = { version = "0.7.1", features = ["simd"] }
 pa-color = { path = "../pa-color" }
@@ -19,6 +20,7 @@ serde = { version = "1.0.230", features = ["derive"] }
 thiserror = "2.0.21"
 
 [dev-dependencies]
+moxcms = "0.8"
 tempfile = "3.27.0"
 
 [lints]

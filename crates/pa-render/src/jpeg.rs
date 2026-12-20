@@ -58,19 +58,46 @@ fn plan(width: u16, quality: u8) -> Plan {
     }
 }
 
-/// Bộ mã ghi vào `buf` với chất lượng, lấy mẫu màu và restart interval (nếu có) cho trước.
-fn new_encoder(
-    buf: &mut Vec<u8>,
+/// Các đoạn metadata ghi vào header JPEG (sau APP0 JFIF), theo thứ tự EXIF → XMP → ICC.
+#[derive(Debug, Default, Clone, Copy)]
+pub(crate) struct JpegSegments<'a> {
+    /// Khối EXIF (cấu trúc TIFF; `jpeg-encoder` tự thêm `Exif\0\0`), đoạn APP1.
+    pub exif: Option<&'a [u8]>,
+    /// Gói XMP (không có tiền tố namespace), đoạn APP1.
+    pub xmp: Option<&'a [u8]>,
+    /// Profile ICC, đoạn APP2 (tự chia nhiều đoạn nếu > 64 KB).
+    pub icc: Option<&'a [u8]>,
+}
+
+/// Bộ mã ghi vào `buf` với chất lượng, lấy mẫu màu, restart interval (nếu có) và các đoạn
+/// metadata cho trước.
+///
+/// # Errors
+/// Đoạn metadata vượt giới hạn kích thước của JPEG.
+fn new_encoder<'b>(
+    buf: &'b mut Vec<u8>,
     quality: u8,
     sampling: SamplingFactor,
     interval: Option<u16>,
-) -> Encoder<&mut Vec<u8>> {
+    segments: &JpegSegments<'_>,
+) -> Result<Encoder<&'b mut Vec<u8>>> {
     let mut enc = Encoder::new(buf, quality);
     enc.set_sampling_factor(sampling);
     if let Some(i) = interval {
         enc.set_restart_interval(i);
     }
-    enc
+    if let Some(exif) = segments.exif {
+        enc.add_exif_metadata(exif)?;
+    }
+    if let Some(xmp) = segments.xmp {
+        let mut data = crate::metadata::XMP_JPEG_HEADER.to_vec();
+        data.extend_from_slice(xmp);
+        enc.add_app_segment(1, data)?;
+    }
+    if let Some(icc) = segments.icc {
+        enc.add_icc_profile(icc)?;
+    }
+    Ok(enc)
 }
 
 /// Encode ảnh RGB 8-bit liền hàng (`width × height × 3` byte) ra JPEG baseline vào `out`,
@@ -78,18 +105,20 @@ fn new_encoder(
 ///
 /// - `quality`: 1–100 như `jpeg_encoder::Encoder::new`; lấy mẫu màu theo [`sampling_for`].
 /// - Ảnh chỉ đủ một dải thì encode thẳng (không có DRI), giống hệt encode thường.
+/// - `segments`: metadata ghi vào header (chỉ bộ mã của dải đầu ghi, vì header lấy từ dải đó).
 ///
 /// Bộ nhớ thêm: dữ liệu nén của mọi dải (cỡ file đầu ra) giữ đến khi ghi xong.
 ///
 /// # Errors
 /// [`RenderError::InvalidConfig`] nếu `rgb` sai kích thước; lỗi encode của `jpeg-encoder`
-/// (kể cả ảnh 0 px); lỗi ghi `out`.
+/// (kể cả ảnh 0 px, đoạn metadata quá lớn); lỗi ghi `out`.
 pub(crate) fn encode_rgb_parallel<W: Write>(
     out: &mut W,
     rgb: &[u8],
     width: u16,
     height: u16,
     quality: u8,
+    segments: &JpegSegments<'_>,
 ) -> Result<()> {
     let (w, h) = (usize::from(width), usize::from(height));
     if rgb.len() != w * h * 3 {
@@ -101,17 +130,19 @@ pub(crate) fn encode_rgb_parallel<W: Write>(
     let plan = plan(width, quality);
     if h <= plan.strip_rows || w == 0 {
         let mut buf = Vec::new();
-        new_encoder(&mut buf, quality, plan.sampling, None).encode(rgb, width, height, ColorType::Rgb)?;
+        new_encoder(&mut buf, quality, plan.sampling, None, segments)?.encode(rgb, width, height, ColorType::Rgb)?;
         out.write_all(&buf)?;
         return Ok(());
     }
 
     let strips: Vec<Vec<u8>> = rgb
         .par_chunks(plan.strip_rows * w * 3)
-        .map(|chunk| {
+        .enumerate()
+        .map(|(i, chunk)| {
             let rows = (chunk.len() / (w * 3)) as u16;
             let mut buf = Vec::with_capacity(chunk.len() / 6);
-            new_encoder(&mut buf, quality, plan.sampling, Some(plan.interval)).encode(
+            let segs = if i == 0 { *segments } else { JpegSegments::default() };
+            new_encoder(&mut buf, quality, plan.sampling, Some(plan.interval), &segs)?.encode(
                 chunk,
                 width,
                 rows,
@@ -204,7 +235,8 @@ mod tests {
 
     fn single_thread(rgb: &[u8], w: u16, h: u16, q: u8, interval: Option<u16>) -> Vec<u8> {
         let mut buf = Vec::new();
-        new_encoder(&mut buf, q, sampling_for(q).0, interval)
+        new_encoder(&mut buf, q, sampling_for(q).0, interval, &JpegSegments::default())
+            .expect("bộ mã")
             .encode(rgb, w, h, ColorType::Rgb)
             .expect("encode");
         buf
@@ -223,7 +255,7 @@ mod tests {
         ] {
             let rgb = test_image(usize::from(w), usize::from(h));
             let mut par = Vec::new();
-            encode_rgb_parallel(&mut par, &rgb, w, h, q).expect("parallel");
+            encode_rgb_parallel(&mut par, &rgb, w, h, q, &JpegSegments::default()).expect("parallel");
             let single = single_thread(&rgb, w, h, q, Some(plan(w, q).interval));
             assert!(par == single, "{w}×{h} q{q}: khác byte với encode một luồng");
 
@@ -232,11 +264,34 @@ mod tests {
         }
     }
 
+    /// Metadata chỉ nằm một lần trong header dù ảnh có nhiều dải, và đọc lại được.
+    #[test]
+    fn segments_written_once_in_multi_strip_output() {
+        let rgb = test_image(640, 1000);
+        let icc = crate::icc::srgb_profile();
+        let segs = JpegSegments {
+            exif: Some(b"II*\0\x08\0\0\0\0\0\0\0\0\0"),
+            xmp: Some(b"<x/>"),
+            icc: Some(icc),
+        };
+        let mut par = Vec::new();
+        encode_rgb_parallel(&mut par, &rgb, 640, 1000, 92, &segs).expect("parallel");
+        let count = |needle: &[u8]| par.windows(needle.len()).filter(|w| *w == needle).count();
+        assert_eq!(count(b"ICC_PROFILE\0"), 1);
+        assert_eq!(count(b"Exif\0\0"), 1);
+        assert_eq!(count(crate::metadata::XMP_JPEG_HEADER), 1);
+
+        use image::ImageDecoder;
+        let mut dec = image::codecs::jpeg::JpegDecoder::new(std::io::Cursor::new(&par)).expect("header");
+        assert_eq!(dec.icc_profile().expect("icc").as_deref(), Some(icc));
+        assert_eq!(image::DynamicImage::from_decoder(dec).expect("decode").height(), 1000);
+    }
+
     #[test]
     fn small_image_is_plain_encode() {
         let rgb = test_image(300, 200);
         let mut par = Vec::new();
-        encode_rgb_parallel(&mut par, &rgb, 300, 200, 92).expect("parallel");
+        encode_rgb_parallel(&mut par, &rgb, 300, 200, 92, &JpegSegments::default()).expect("parallel");
         assert!(par == single_thread(&rgb, 300, 200, 92, None));
     }
 
@@ -250,7 +305,7 @@ mod tests {
         assert_eq!(plan(8192, 85).strip_rows, TARGET_STRIP_ROWS);
         let rgb = test_image(5000, 300);
         let mut par = Vec::new();
-        encode_rgb_parallel(&mut par, &rgb, 5000, 300, 90).expect("parallel");
+        encode_rgb_parallel(&mut par, &rgb, 5000, 300, 90, &JpegSegments::default()).expect("parallel");
         let decoded = image::load_from_memory(&par).expect("decode").to_rgb8();
         assert_eq!(decoded.dimensions(), (5000, 300));
     }
@@ -258,6 +313,6 @@ mod tests {
     #[test]
     fn rejects_mismatched_buffer() {
         let mut out = Vec::new();
-        assert!(encode_rgb_parallel(&mut out, &[0; 10], 4, 4, 90).is_err());
+        assert!(encode_rgb_parallel(&mut out, &[0; 10], 4, 4, 90, &JpegSegments::default()).is_err());
     }
 }

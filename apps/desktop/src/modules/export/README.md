@@ -1,6 +1,6 @@
 # modules/export
 
-Module Xuất ảnh hàng loạt (Phase 2). Bố cục theo hộp thoại Export của các app chỉnh ảnh: cột trái là preset xuất (dựng sẵn + của người dùng), cột phải là các mục cấu hình (Ảnh xuất · Vị trí lưu · Đặt tên file · Định dạng · Kích thước), chân có tóm tắt và nút Xuất. Lượt xuất chạy nền qua `pa-jobs` + `pa-render`; tiến độ hiện ở khung nổi góc dưới phải trên mọi màn.
+Module Xuất ảnh hàng loạt (Phase 2). Bố cục theo hộp thoại Export của các app chỉnh ảnh: cột trái là preset xuất (dựng sẵn + của người dùng), cột phải là các mục cấu hình (Ảnh xuất · Vị trí lưu · Đặt tên file · Định dạng · Kích thước · Thông tin ảnh), chân có tóm tắt và nút Xuất. Lượt xuất chạy nền qua `pa-jobs` + `pa-render`; tiến độ hiện ở khung nổi góc dưới phải trên mọi màn.
 
 Có ba cách mở:
 - **Hộp thoại** từ Develop (nút "Xuất…" hoặc `Ctrl+Shift+E`), chọn sẵn "Ảnh đang chỉnh". Lớp `app` nối nút này với `openExportDialog`, nên Develop không import module này.
@@ -11,16 +11,18 @@ Mỗi lần bấm Xuất tạo một **lô** trong hàng đợi (nhóm job `expo
 
 Cấu hình đang soạn và preset người dùng được nhớ trong `localStorage` (`pa.export.settings.v1`, `pa.export.presets.v1`).
 
+File xuất luôn nhúng profile ICC sRGB. Mục **Thông tin ảnh** chọn có ghi máy ảnh, ống kính, thông số và giờ chụp (EXIF) hay không, và nhập tác giả, bản quyền (EXIF + XMP, giữ dấu tiếng Việt). Ba trường này là thiết lập chung của người dùng, không thuộc preset (`NON_PRESET_KEYS`), nên đổi preset không làm mất. Tên phần mềm (EXIF `Software`) do Rust điền từ `package_info` khi xếp lô.
+
 ## Tệp
 
 | Đường dẫn | Vai trò |
 | --- | --- |
 | `index.ts` | Public API: `ExportWorkspace`, `ExportDialog`, `ExportProgressDock`, `openExportDialog`, các kiểu cấu hình |
-| `types/index.ts` | Kiểu `ExportFormat`, `ConflictPolicy`, `ExportProfile`, `ExportBatchReport` (khớp JSON `pa-render`/`pa-desktop`) |
+| `types/index.ts` | Kiểu `ExportFormat`, `ConflictPolicy`, `ExportProfile`, `ExportMetadataOptions`, `ExportBatchReport` (khớp JSON `pa-render`/`pa-desktop`) |
 | `api/export.api.ts` | Lệnh Tauri: `export_*`, `library_list_photos` (Pick / có sao / tất cả), `pick_folder`, `reveal_folder` |
 | `api/export.keys.ts` | Khoá React Query của module |
 | `api/use-export-batches.ts` | Hook theo dõi các lô xuất (đọc từ `catalog.db`), làm mới theo sự kiện `jobs:event` (gộp 250 ms) |
-| `store/export.store.ts` | Zustand: hộp thoại mở/đóng + ngữ cảnh, cấu hình đang soạn, preset dựng sẵn/người dùng, `toExportProfile`, `resolveDestDir` |
+| `store/export.store.ts` | Zustand: hộp thoại mở/đóng + ngữ cảnh, cấu hình đang soạn (gồm metadata), preset dựng sẵn/người dùng, `toExportProfile`, `resolveDestDir` |
 | `components/export-form.tsx` | Form chính (preset + các mục cấu hình + tên file ví dụ + chân tóm tắt), dùng chung cho hộp thoại và trang |
 | `components/export-dialog.tsx` | Modal bọc form; `Esc`/bấm nền để đóng, chặn phím tắt của màn bên dưới khi đang mở |
 | `components/export-progress-dock.tsx` | Khung tiến độ nổi, một thẻ cho mỗi lô: tạm dừng/tiếp tục, huỷ, thời gian còn lại, xem lỗi, thử lại ảnh lỗi, mở thư mục, thu nhỏ |

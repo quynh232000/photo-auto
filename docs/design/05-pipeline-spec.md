@@ -41,9 +41,11 @@ Thứ tự **cố định**. Preview (GLSL) và export (Rust) đều phải theo
 | 9 | Vibrance / Saturation | OkLCh | `basic.vibrance/saturation` | vibrance bảo vệ tông da |
 | 10 | **Creative 3D LUT** | display Rec.709 gamma 2.4 | `lut_ref` (gồm `lut_ref.strength`) | nội suy tứ diện, LUT 17³–65³, trộn theo `strength` |
 | 11 | Retouch cục bộ (da) | display | `retouch_ops[SkinSmooth]` | Phase 6 |
-| 12 | Chuyển gam màu đầu ra + OETF | sRGB / AdobeRGB / P3 | `export_profile` | export: libvips gắn ICC. Preview: sRGB hoặc màn hình (TBD) |
+| 12 | Chuyển gam màu đầu ra + OETF | sRGB / AdobeRGB / P3 | `export_profile` | export: hiện chỉ sRGB; `pa-render` nhúng profile ICC sRGB v2 tự sinh (`src/icc.rs`) vào JPEG/TIFF. AdobeRGB/P3: TBD. Preview: sRGB hoặc màn hình (TBD) |
 
 **Các phép hình học (thực hiện trước bước 4, trên dữ liệu tuyến tính):** Inpaint (cache) → BodyReshape (warp + composite) → Crop/Rotate. Lý do: thao tác cục bộ theo mask cần chạy trước thay đổi tông để blend đúng vật lý.
+
+**Quy ước `crop`:** `x, y, w, h` chuẩn hoá 0..1 theo `W × H` của ảnh đã xoay EXIF; tâm khung `pc = ((x + w/2)·W, (y + h/2)·H)`, khung xuất `w·W × h·H` px theo trục riêng của khung; `angle` (độ) dương = ảnh quay theo chiều kim đồng hồ trong ảnh xuất; điểm xuất lệch `d` khỏi tâm lấy mẫu tại `pc + R(−angle)·d`. Preview: `packages/gl-pipeline/src/crop.ts`; export: `crates/pa-render/src/crop.rs` (cắt thẳng sao chép đúng pixel, có xoay nội suy song tuyến).
 
 **Bước 7–10 nướng thành LUT 3D (ADR-03, chốt sau D3):** tone curve, HSL, vibrance/saturation và creative LUT là một hàm thuần của giá trị display. `pa-color` lấy mẫu hàm này trên lưới **65³** rồi tra bằng nội suy tứ diện. Preview (GLSL) và export (Rust) dùng cùng cách, nên hai bên khớp tới ΔE max 0,07. Sai số của lưới 65³ so với tính trực tiếp (ΔE P99 0,31) được chấp nhận như một phần của đặc tả. Thứ tự và công thức của từng bước 7–10 vẫn giữ nguyên như bảng trên; chúng chỉ chạy lúc **nướng**, không chạy cho từng điểm ảnh.
 

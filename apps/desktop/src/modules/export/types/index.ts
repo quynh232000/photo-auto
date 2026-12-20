@@ -19,6 +19,20 @@ export interface ExportProfile {
   nameTemplate: string;
   /** Xử lý trùng tên. */
   conflict: ConflictPolicy;
+  /** Metadata ghi vào file (EXIF/XMP); profile ICC sRGB luôn được nhúng. */
+  metadata: ExportMetadataOptions;
+}
+
+/** Tuỳ chọn metadata của file xuất (khớp `MetadataOptions` ở `pa-render`). */
+export interface ExportMetadataOptions {
+  /** Ghi máy ảnh, ống kính, thông số và giờ chụp. */
+  camera: boolean;
+  /** Tác giả (EXIF Artist, XMP dc:creator); rỗng = không ghi. */
+  artist: string;
+  /** Bản quyền (EXIF Copyright, XMP dc:rights); rỗng = không ghi. */
+  copyright: string;
+  /** Tên phần mềm: app (Rust) tự điền khi xếp lô, UI gửi chuỗi rỗng. */
+  software: string;
 }
 
 /** Lỗi của một ảnh trong lô xuất. */

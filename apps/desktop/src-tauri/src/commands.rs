@@ -476,13 +476,18 @@ pub async fn presets_import_xmp(
 }
 
 /// Xếp một lô xuất ảnh hàng loạt (mỗi ảnh một job `pa-render` trên `pa-jobs`). Trả id lô.
+/// Điền `profile.metadata.software` = tên + phiên bản app (từ `package_info`, ADR-11).
 #[tauri::command]
 pub async fn export_start_batch(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     photo_ids: Vec<PhotoId>,
     dest_dir: String,
-    profile: ExportProfile,
+    mut profile: ExportProfile,
 ) -> Result<i64, String> {
+    // Thẻ EXIF `Software`: tên sản phẩm lấy từ cấu hình thương hiệu (ADR-11), không viết cứng.
+    let info = app.package_info();
+    profile.metadata.software = format!("{} {}", info.name, info.version);
     if photo_ids.is_empty() {
         return Err("Chưa có ảnh nào để xuất".to_string());
     }

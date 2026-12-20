@@ -1,13 +1,16 @@
 //! Render full-size một ảnh (RAW hoặc JPEG) qua `pa-color` CPU và ghi file xuất nguyên tử
 //! (`*.tmp` → rename).
 
+use crate::crop::CropMap;
 use crate::demosaic::demosaic_cfa;
 use crate::error::Result;
-use crate::jpeg::encode_rgb_parallel;
+use crate::icc::srgb_profile;
+use crate::jpeg::{JpegSegments, encode_rgb_parallel};
+use crate::metadata::{SourceMetadata, build_ifds, jpeg_exif, normalize_source_exif, xmp_packet};
 use crate::profile::{ExportFormat, ExportProfile};
-use image::codecs::tiff::TiffEncoder;
+use crate::tiff::{TiffTags, write_tiff16};
 use image::imageops::FilterType;
-use image::{ExtendedColorType, ImageBuffer, ImageEncoder, ImageReader, Rgb};
+use image::{DynamicImage, ImageBuffer, ImageDecoder, ImageReader, Rgb};
 use pa_color::{ColorPipeline, EditRecipe, Lut3D, SRGB_TO_REC2020, camera_to_rec2020, srgb_to_linear};
 use pa_raw::{Orientation, RawFile};
 use rayon::prelude::*;
@@ -111,10 +114,18 @@ pub fn render_raw_to_file_timed(
     let fused = pipeline.fused_input_matrix(&to_rec2020);
     let orientation = meta.orientation;
 
-    let (dst_w, dst_h) = if orientation.swaps_axes() {
+    let (oriented_w, oriented_h) = if orientation.swaps_axes() {
         (cam_rgb.height, cam_rgb.width)
     } else {
         (cam_rgb.width, cam_rgb.height)
+    };
+    // Vùng cắt tính trên ảnh đã xoay theo EXIF (cùng quy ước với preview).
+    let crop = CropMap::new(recipe.crop.as_ref(), oriented_w, oriented_h);
+    let (dst_w, dst_h) = crop.map_or((oriented_w, oriented_h), |m| (m.width, m.height));
+    let fetch = |x: usize, y: usize| {
+        let (sx, sy) = map_oriented_coords(x, y, cam_rgb.width, cam_rgb.height, orientation);
+        let idx = (sy * cam_rgb.width + sx) * 3;
+        [cam_rgb.data[idx], cam_rgb.data[idx + 1], cam_rgb.data[idx + 2]]
     };
 
     // Ảnh xoay 90°: đi theo cột đích trong mỗi dải để đọc nguồn theo hàng (liền bộ nhớ).
@@ -123,21 +134,31 @@ pub fn render_raw_to_file_timed(
         dst_h,
         profile.format,
         orientation.swaps_axes(),
-        |dx, dy| {
-            let (sx, sy) = map_oriented_coords(dx, dy, cam_rgb.width, cam_rgb.height, orientation);
-            let idx = (sy * cam_rgb.width + sx) * 3;
-            [cam_rgb.data[idx], cam_rgb.data[idx + 1], cam_rgb.data[idx + 2]]
+        |dx, dy| match &crop {
+            Some(m) => m.sample(dx, dy, &fetch),
+            None => fetch(dx, dy),
         },
         |px| pipeline.process_batch_with_matrix(&fused, px),
     );
     drop(cam_rgb);
     t.color = t0.elapsed();
 
-    let out = encode_quantized(quantized, dst_w as u32, dst_h as u32, dest_path, profile, &mut t)?;
+    let source = SourceMetadata::Raw(meta);
+    let out = encode_quantized(
+        quantized,
+        dst_w as u32,
+        dst_h as u32,
+        dest_path,
+        profile,
+        &source,
+        &mut t,
+    )?;
     Ok((out, t))
 }
 
 /// Xuất một ảnh JPEG (chế độ `PreviewOnly`) qua cùng `ColorPipeline` sang `dest_path`.
+///
+/// Khối EXIF của file nguồn được giữ nguyên trong file JPEG xuất (xem `crate::metadata`).
 pub fn render_jpeg_to_file(
     source_path: &Path,
     recipe: &EditRecipe,
@@ -145,10 +166,9 @@ pub fn render_jpeg_to_file(
     dest_path: &Path,
     profile: &ExportProfile,
 ) -> Result<RenderedOutput> {
-    let img = ImageReader::open(source_path)?
-        .with_guessed_format()?
-        .decode()?
-        .to_rgb8();
+    let mut decoder = ImageReader::open(source_path)?.with_guessed_format()?.into_decoder()?;
+    let source_exif = decoder.exif_metadata().ok().flatten().and_then(normalize_source_exif);
+    let img = DynamicImage::from_decoder(decoder)?.to_rgb8();
     let (w, h) = img.dimensions();
     let raw_pixels = img.as_raw();
     let pipeline = ColorPipeline::build(recipe, creative_lut);
@@ -157,23 +177,38 @@ pub fn render_jpeg_to_file(
     let to_linear: [f32; 256] = std::array::from_fn(|v| srgb_to_linear(v as f32 / 255.0));
 
     let width = w as usize;
+    let crop = CropMap::new(recipe.crop.as_ref(), width, h as usize);
+    let (dst_w, dst_h) = crop.map_or((width, h as usize), |m| (m.width, m.height));
+    let fetch = |x: usize, y: usize| {
+        let i = (y * width + x) * 3;
+        [
+            to_linear[usize::from(raw_pixels[i])],
+            to_linear[usize::from(raw_pixels[i + 1])],
+            to_linear[usize::from(raw_pixels[i + 2])],
+        ]
+    };
     let quantized = render_quantized(
-        width,
-        h as usize,
+        dst_w,
+        dst_h,
         profile.format,
         false,
-        |x, y| {
-            let i = (y * width + x) * 3;
-            [
-                to_linear[usize::from(raw_pixels[i])],
-                to_linear[usize::from(raw_pixels[i + 1])],
-                to_linear[usize::from(raw_pixels[i + 2])],
-            ]
+        |dx, dy| match &crop {
+            Some(m) => m.sample(dx, dy, &fetch),
+            None => fetch(dx, dy),
         },
         |px| pipeline.process_batch_with_matrix(&fused, px),
     );
 
-    encode_quantized(quantized, w, h, dest_path, profile, &mut RenderTimings::default())
+    let source = source_exif.map_or(SourceMetadata::None, SourceMetadata::Exif);
+    encode_quantized(
+        quantized,
+        dst_w as u32,
+        dst_h as u32,
+        dest_path,
+        profile,
+        &source,
+        &mut RenderTimings::default(),
+    )
 }
 
 /// Số hàng đích mỗi tác vụ rayon của vòng lặp màu.
@@ -292,15 +327,19 @@ where
 }
 
 /// Resize (nếu có `max_long_edge`) và mã hoá bộ đệm đã lượng tử ra JPEG hoặc TIFF 16-bit bằng
-/// ghi nguyên tử (`*.tmp` → rename); ghi thời gian khâu resize và encode vào `t`.
+/// ghi nguyên tử (`*.tmp` → rename), kèm profile ICC sRGB, EXIF và XMP theo
+/// `profile.metadata`; ghi thời gian khâu resize và encode vào `t`.
 fn encode_quantized(
     quantized: Quantized,
     width: u32,
     height: u32,
     dest_path: &Path,
     profile: &ExportProfile,
+    source: &SourceMetadata,
     t: &mut RenderTimings,
 ) -> Result<RenderedOutput> {
+    let opts = &profile.metadata;
+    let xmp = xmp_packet(opts);
     let t0 = Instant::now();
     if let Some(parent) = dest_path.parent() {
         std::fs::create_dir_all(parent)?;
@@ -320,7 +359,20 @@ fn encode_quantized(
             let file = File::create(&tmp_path)?;
             let mut writer = BufWriter::with_capacity(1 << 20, file);
             let (w16, h16) = jpeg_dims(dims)?;
-            encode_rgb_parallel(&mut writer, final_img.as_raw(), w16, h16, quality.clamp(1, 100))?;
+            let exif = jpeg_exif(source, opts, dims.0, dims.1);
+            let segments = JpegSegments {
+                exif: exif.as_deref(),
+                xmp: xmp.as_deref(),
+                icc: Some(srgb_profile()),
+            };
+            encode_rgb_parallel(
+                &mut writer,
+                final_img.as_raw(),
+                w16,
+                h16,
+                quality.clamp(1, 100),
+                &segments,
+            )?;
             writer.flush()?;
             dims
         }
@@ -331,11 +383,22 @@ fn encode_quantized(
             let dims = final_img.dimensions();
             t.resize = t0.elapsed();
 
+            // Nguồn JPEG không có thông tin máy ở dạng dựng được: TIFF chỉ ghi phần chung.
+            let camera = match source {
+                SourceMetadata::Raw(m) if opts.camera => Some(m),
+                _ => None,
+            };
+            let (ifd0, exif) = build_ifds(camera, opts, dims.0, dims.1);
+            let tags = TiffTags {
+                ifd0,
+                exif,
+                xmp,
+                icc: srgb_profile(),
+            };
             let file = File::create(&tmp_path)?;
-            let writer = BufWriter::new(file);
-            let enc = TiffEncoder::new(writer);
-            let raw_bytes: Vec<u8> = final_img.as_raw().iter().flat_map(|v| v.to_ne_bytes()).collect();
-            enc.write_image(&raw_bytes, dims.0, dims.1, ExtendedColorType::Rgb16)?;
+            let mut writer = BufWriter::with_capacity(1 << 20, file);
+            write_tiff16(&mut writer, final_img.as_raw(), dims.0, dims.1, tags)?;
+            writer.flush()?;
             dims
         }
         _ => unreachable!("render_quantized chọn kiểu mẫu theo đúng profile.format"),
@@ -415,7 +478,8 @@ mod tests {
         let jpg = dir.path().join("out.jpg");
         let prof_jpg = ExportProfile::default();
         let q = render_quantized(16, 12, prof_jpg.format, false, gray, keep);
-        let r1 = encode_quantized(q, 16, 12, &jpg, &prof_jpg, &mut t).expect("jpg");
+        let none = SourceMetadata::None;
+        let r1 = encode_quantized(q, 16, 12, &jpg, &prof_jpg, &none, &mut t).expect("jpg");
         assert_eq!((r1.width, r1.height), (16, 12));
         assert!(r1.bytes > 0 && jpg.exists());
 
@@ -426,7 +490,7 @@ mod tests {
             ..ExportProfile::default()
         };
         let q = render_quantized(16, 12, prof_tif.format, false, gray, keep);
-        let r2 = encode_quantized(q, 16, 12, &tif, &prof_tif, &mut t).expect("tif");
+        let r2 = encode_quantized(q, 16, 12, &tif, &prof_tif, &none, &mut t).expect("tif");
         assert_eq!((r2.width, r2.height), (8, 6));
         assert!(r2.bytes > 0 && tif.exists());
     }
@@ -457,6 +521,76 @@ mod tests {
             a[i..i + 3],
             [f(3, 5)[2], f(3, 5)[1], f(3, 5)[0]].map(|v| (v * 65535.0 + 0.5) as u16)
         );
+    }
+
+    /// File xuất có ICC sRGB, giữ EXIF của JPEG nguồn, và XMP chứa tác giả tiếng Việt; TIFF cũng
+    /// có ICC và tác giả.
+    #[test]
+    fn embeds_icc_exif_and_xmp() {
+        use crate::metadata::MetadataOptions;
+        let dir = tempdir().expect("tempdir");
+        let src = dir.path().join("nguồn.jpg");
+        let src_exif = jpeg_exif(
+            &SourceMetadata::None,
+            &MetadataOptions {
+                copyright: "nguồn".into(),
+                ..MetadataOptions::default()
+            },
+            32,
+            24,
+        )
+        .expect("exif nguồn");
+        let mut bytes = Vec::new();
+        let mut enc = jpeg_encoder::Encoder::new(&mut bytes, 90);
+        enc.add_exif_metadata(&src_exif).expect("exif");
+        enc.encode(&[128u8; 32 * 24 * 3], 32, 24, jpeg_encoder::ColorType::Rgb)
+            .expect("encode nguồn");
+        std::fs::write(&src, &bytes).expect("ghi nguồn");
+
+        let metadata = MetadataOptions {
+            artist: "Nguyễn Văn A".into(),
+            copyright: "© 2026 Studio".into(),
+            software: "photo-auto 0.1".into(),
+            ..MetadataOptions::default()
+        };
+        let read_back = |path: &Path| {
+            let mut dec = ImageReader::open(path)
+                .expect("mở")
+                .with_guessed_format()
+                .expect("định dạng")
+                .into_decoder()
+                .expect("decoder");
+            let icc = dec.icc_profile().expect("icc");
+            let exif = dec.exif_metadata().expect("exif");
+            (icc, exif, std::fs::read(path).expect("đọc"))
+        };
+        let contains = |hay: &[u8], needle: &str| hay.windows(needle.len()).any(|w| w == needle.as_bytes());
+
+        let jpg = dir.path().join("out.jpg");
+        let prof_jpg = ExportProfile {
+            metadata: metadata.clone(),
+            ..ExportProfile::default()
+        };
+        render_jpeg_to_file(&src, &EditRecipe::default(), None, &jpg, &prof_jpg).expect("xuất jpg");
+        let (icc, exif, file) = read_back(&jpg);
+        assert_eq!(icc.as_deref(), Some(srgb_profile()));
+        let exif = exif.and_then(normalize_source_exif).expect("có EXIF");
+        assert_eq!(exif, src_exif, "EXIF nguồn JPEG giữ nguyên");
+        assert!(contains(&file, "Nguyễn Văn A") && contains(&file, "http://ns.adobe.com/xap/1.0/"));
+
+        let tif = dir.path().join("out.tif");
+        let prof_tif = ExportProfile {
+            format: ExportFormat::Tiff16,
+            metadata,
+            ..ExportProfile::default()
+        };
+        render_jpeg_to_file(&src, &EditRecipe::default(), None, &tif, &prof_tif).expect("xuất tif");
+        // Đọc TIFF bằng `TiffDecoder` trực tiếp: qua `ImageReader::into_decoder`, `image` 0.25.10
+        // trả `None` cho ICC của mọi file TIFF (Pillow/LittleCMS đọc được profile của ta).
+        let file = std::fs::read(&tif).expect("đọc tif");
+        let mut dec = image::codecs::tiff::TiffDecoder::new(std::io::Cursor::new(&file)).expect("tif");
+        assert_eq!(dec.icc_profile().expect("icc").as_deref(), Some(srgb_profile()));
+        assert!(contains(&file, "Nguyễn Văn A") && contains(&file, "photo-auto 0.1"));
     }
 
     /// Trung bình kênh R/B của một file JPEG đã xuất.
@@ -511,5 +645,62 @@ mod tests {
         with_ref.lut_ref.as_mut().expect("lut_ref").strength = 0.5;
         let (r3, b3) = render(&with_ref, Some(&swap), "half.jpg");
         assert!(r3 < r0 && r3 > r2 && b3 > b0 && b3 < b2, "trộn 50%: r={r3} b={b3}");
+    }
+
+    /// Vùng cắt quyết định kích thước file xuất và nội dung lấy từ đúng phần ảnh gốc.
+    #[test]
+    fn crop_sets_output_size_and_region() {
+        let dir = tempdir().expect("tempdir");
+        let src = dir.path().join("cắt.jpg");
+        // Nửa trái đỏ, nửa phải xanh lam.
+        image::RgbImage::from_fn(64, 48, |x, _| {
+            if x < 32 {
+                image::Rgb([220, 30, 30])
+            } else {
+                image::Rgb([30, 30, 220])
+            }
+        })
+        .save(&src)
+        .expect("save src");
+        let profile = ExportProfile::default();
+        let crop = |c: pa_color::CropRect| EditRecipe {
+            crop: Some(c),
+            ..EditRecipe::default()
+        };
+
+        // Cắt nửa phải: 32×24, toàn màu xanh.
+        let right = crop(pa_color::CropRect {
+            x: 0.5,
+            y: 0.25,
+            w: 0.5,
+            h: 0.5,
+            angle: 0.0,
+        });
+        let out = dir.path().join("right.jpg");
+        let r = render_jpeg_to_file(&src, &right, None, &out, &profile).expect("render");
+        assert_eq!((r.width, r.height), (32, 24));
+        let (red, blue) = mean_rb(&out);
+        assert!(blue > red + 100.0, "nửa phải: r={red} b={blue}");
+
+        // Xoay 90° toàn ảnh (như nút xoay trong giao diện): khung theo trục riêng 48×64,
+        // chuẩn hoá theo W×H của ảnh chưa xoay.
+        let turned = crop(pa_color::CropRect {
+            x: 0.125,
+            y: -1.0 / 6.0,
+            w: 0.75,
+            h: 4.0 / 3.0,
+            angle: 90.0,
+        });
+        let out = dir.path().join("turned.jpg");
+        let r = render_jpeg_to_file(&src, &turned, None, &out, &profile).expect("render");
+        assert_eq!((r.width, r.height), (48, 64));
+        // Xoay theo chiều kim đồng hồ: nửa trái (đỏ) của ảnh gốc lên nửa trên.
+        let img = image::open(&out).expect("open").to_rgb8();
+        let top = img.get_pixel(24, 8);
+        let bottom = img.get_pixel(24, 56);
+        assert!(
+            top[0] > top[2] + 100 && bottom[2] > bottom[0] + 100,
+            "top={top:?} bottom={bottom:?}"
+        );
     }
 }
