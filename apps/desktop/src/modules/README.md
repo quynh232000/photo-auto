@@ -2,9 +2,15 @@
 
 Các module domain (vertical slice). Mỗi module có bộ thư mục cố định: `api/` (gọi Rust + khoá React Query), `components/` (+ `internal/` riêng tư), `hooks/`, `store/` (Zustand), `lib/`, `types/`, và **một cửa duy nhất** `index.ts`. Không import vào bên trong module khác (Biome chặn `@/modules/*/*`); ghép module ở tầng `app/`.
 
-| Module      | Nội dung                    | Trạng thái            |
-| ----------- | --------------------------- | --------------------- |
-| `settings/` | cài đặt, thông tin ứng dụng | có khối thông tin app |
-| `culling/`  | lọc tự động, duyệt nhóm chụp liên tiếp | đã có, chưa có mắt nhắm |
+| Module | Nội dung |
+| --- | --- |
+| [`library/`](library/README.md) | dự án, nhập ảnh, lưới, lọc, gắn cờ và sao, phân tích AI |
+| [`culling/`](culling/README.md) | lọc tự động, duyệt nhóm chụp liên tiếp |
+| [`normalize/`](normalize/README.md) | cân phơi sáng và màu theo cảnh |
+| [`develop/`](develop/README.md) | chỉnh màu từng ảnh, preset, cắt và xoay |
+| [`export/`](export/README.md) | xuất ảnh hàng loạt và tiến độ |
+| [`settings/`](settings/README.md) | cài đặt, thông tin ứng dụng |
 
-Dự kiến theo [01-architecture](../../../../docs/design/01-architecture.md): `library`, `culling`, `develop`, `presets`, `normalize`, `export`, `jobs`, `account`. Chỉ tạo module khi tính năng bắt đầu được làm.
+Module được import nhau một chiều, chỉ qua `index.ts`: `library` → `culling`, `normalize` → `develop` (chỉ khoá React Query). Còn lại ghép ở `app/`.
+
+Dự kiến thêm theo [01-architecture](../../../../docs/design/01-architecture.md): `account`. Chỉ tạo module khi tính năng bắt đầu được làm.

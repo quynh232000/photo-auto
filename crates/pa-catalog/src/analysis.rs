@@ -6,7 +6,8 @@
 
 use crate::catalog::{Catalog, now_ms};
 use crate::error::{CatalogError, Result};
-use crate::model::PhotoId;
+use crate::model::{PhotoFilter, PhotoId};
+use crate::photos::push_filter;
 use serde::Serialize;
 use sqlx::{QueryBuilder, Sqlite};
 
@@ -149,34 +150,39 @@ impl Catalog {
         rows.into_iter().map(from_row).collect()
     }
 
-    /// Ảnh còn thiếu ít nhất một kết quả hợp lệ trong `keys`: `(id, file_hash)`, theo id tăng dần.
-    /// `keys` rỗng thì không ảnh nào thiếu.
+    /// Ảnh khớp `filter` còn thiếu ít nhất một kết quả hợp lệ trong `keys`: `(id, file_hash)`, theo
+    /// id tăng dần. `keys` rỗng thì không ảnh nào thiếu.
     ///
     /// # Errors
     /// Lỗi SQLite.
-    pub async fn photos_missing_analysis(&self, keys: &[AnalysisKey<'_>]) -> Result<Vec<(PhotoId, String)>> {
+    pub async fn photos_missing_analysis(
+        &self,
+        keys: &[AnalysisKey<'_>],
+        filter: &PhotoFilter,
+    ) -> Result<Vec<(PhotoId, String)>> {
         if keys.is_empty() {
             return Ok(Vec::new());
         }
         let mut q = QueryBuilder::new("SELECT p.id, p.file_hash FROM photo p WHERE ");
         push_missing(&mut q, keys);
+        push_filter(&mut q, filter);
         q.push(" ORDER BY p.id");
         Ok(q.build_query_as().fetch_all(&self.pool).await?)
     }
 
-    /// Tiến độ phân tích: `(số ảnh đã đủ mọi kết quả trong keys, tổng số ảnh)`.
+    /// Tiến độ phân tích của các ảnh khớp `filter`: `(số ảnh đã đủ mọi kết quả trong keys, tổng số
+    /// ảnh)`.
     ///
     /// # Errors
     /// Lỗi SQLite.
-    pub async fn analysis_progress(&self, keys: &[AnalysisKey<'_>]) -> Result<(i64, i64)> {
-        let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM photo")
-            .fetch_one(&self.pool)
-            .await?;
+    pub async fn analysis_progress(&self, keys: &[AnalysisKey<'_>], filter: &PhotoFilter) -> Result<(i64, i64)> {
+        let total = self.count_photos(filter).await?;
         if keys.is_empty() {
             return Ok((total, total));
         }
         let mut q = QueryBuilder::new("SELECT COUNT(*) FROM photo p WHERE ");
         push_missing(&mut q, keys);
+        push_filter(&mut q, filter);
         let missing: i64 = q.build_query_scalar().fetch_one(&self.pool).await?;
         Ok((total - missing, total))
     }

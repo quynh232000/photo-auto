@@ -12,11 +12,12 @@
 //! slot): supervisor đã xếp các yêu cầu suy luận tuần tự, nên 2 job song song cho phần giải mã +
 //! tiền xử lý của ảnh sau chồng lên suy luận của ảnh trước (9 → 16 ảnh/s trên máy dev).
 
+use crate::job_groups;
 use pa_ai::{
     AiError, AnalyzeError, Analyzer, CLIP_VIT_B32, ExecutionProvider, Face, GlobalQuality, Supervisor,
     SupervisorConfig, default_worker_path, prepare, to_f16_bytes,
 };
-use pa_catalog::{AnalysisKey, Catalog, JobStatus, NewAnalysis, NewJob, PhotoId, ResourceClass};
+use pa_catalog::{AnalysisKey, Catalog, NewAnalysis, NewJob, PhotoFilter, PhotoId, ResourceClass};
 use pa_jobs::{JobContext, JobError, JobRunner};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -43,8 +44,6 @@ pub const KIND_QUALITY: &str = "quality";
 pub const QUALITY_REF: &str = "pa-quality@1";
 /// Tên file danh sách adapter bị chặn trong thư mục cấu hình app.
 const BLOCKLIST_FILE: &str = "ai-blocked-adapters.json";
-/// Số nhóm phân tích gần nhất được cộng vào tiến độ.
-const MAX_PROGRESS_GROUPS: i64 = 50;
 
 /// Các cặp `(kind, model_ref)` một ảnh cần có để coi là đã phân tích xong.
 pub fn required_keys() -> Vec<(String, String)> {
@@ -417,7 +416,7 @@ pub async fn enqueue_missing(catalog: &Catalog, runner: &JobRunner) -> Result<An
     let keys = required_keys();
     let key_refs: Vec<AnalysisKey<'_>> = keys.iter().map(|(k, m)| (k.as_str(), m.as_str())).collect();
     let missing = catalog
-        .photos_missing_analysis(&key_refs)
+        .photos_missing_analysis(&key_refs, &PhotoFilter::default())
         .await
         .map_err(|e| e.to_string())?;
     if missing.is_empty() {
@@ -466,32 +465,18 @@ pub struct AnalysisProgress {
 pub async fn progress(catalog: &Catalog) -> Result<AnalysisProgress, String> {
     let keys = required_keys();
     let key_refs: Vec<AnalysisKey<'_>> = keys.iter().map(|(k, m)| (k.as_str(), m.as_str())).collect();
-    let (analyzed, total) = catalog.analysis_progress(&key_refs).await.map_err(|e| e.to_string())?;
-    let mut p = AnalysisProgress {
-        analyzed,
-        total,
-        pending: 0,
-        failed: 0,
-        error: None,
-    };
-    let groups = catalog
-        .list_job_groups(GROUP_ANALYZE, MAX_PROGRESS_GROUPS)
+    let (analyzed, total) = catalog
+        .analysis_progress(&key_refs, &PhotoFilter::default())
         .await
         .map_err(|e| e.to_string())?;
-    for g in groups {
-        let c = catalog.job_group_counts(g.id).await.map_err(|e| e.to_string())?.counts;
-        p.pending += c.queued + c.running;
-        p.failed += c.failed;
-        if c.failed > 0 && p.error.is_none() {
-            p.error = catalog
-                .list_group_jobs(g.id, &[JobStatus::Failed], 1)
-                .await
-                .map_err(|e| e.to_string())?
-                .pop()
-                .and_then(|j| j.error);
-        }
-    }
-    Ok(p)
+    let jobs = job_groups::state(catalog, GROUP_ANALYZE).await?;
+    Ok(AnalysisProgress {
+        analyzed,
+        total,
+        pending: jobs.pending,
+        failed: jobs.failed,
+        error: jobs.error,
+    })
 }
 
 /// Huỷ mọi lượt phân tích đang chờ; ảnh đang chạy dừng ở lần kiểm tra kế tiếp. Kết quả đã ghi
@@ -500,14 +485,7 @@ pub async fn progress(catalog: &Catalog) -> Result<AnalysisProgress, String> {
 /// # Errors
 /// Lỗi catalog hoặc hàng đợi, dạng chuỗi.
 pub async fn cancel_all(catalog: &Catalog, runner: &JobRunner) -> Result<(), String> {
-    let groups = catalog
-        .list_job_groups(GROUP_ANALYZE, MAX_PROGRESS_GROUPS)
-        .await
-        .map_err(|e| e.to_string())?;
-    for g in groups {
-        runner.cancel_group(g.id).await.map_err(|e| e.to_string())?;
-    }
-    Ok(())
+    job_groups::cancel(catalog, runner, GROUP_ANALYZE).await
 }
 
 /// Kết quả phân tích một ảnh gửi lên UI (mặt + chỉ số; không gửi embedding).

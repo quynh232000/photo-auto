@@ -5,3 +5,5 @@ Các báo cáo tổng kết theo mốc (đọc một lần để ra quyết đ�
 | File | Nội dung |
 |---|---|
 | [phase-0-report.md](./phase-0-report.md) | D6: tổng kết spike Phase 0, số đo so với ngân sách hiệu năng, bảng license đã xác minh, go/no-go ADR-02/03/09/12 |
+| [phase-2-export-bench.md](./phase-2-export-bench.md) | tốc độ xuất full-size qua từng bước tối ưu, số liệu từng file trong `data/` |
+| [phase-4-normalize.md](./phase-4-normalize.md) | độ đều sáng và màu trong cảnh của Smart Normalize, tốc độ, việc cần quyết định |

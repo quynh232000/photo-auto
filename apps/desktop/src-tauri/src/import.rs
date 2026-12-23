@@ -52,18 +52,21 @@ pub struct ImportSourcePayload {
 }
 
 /// Khởi động [`JobRunner`] cho một catalog, đăng ký sẵn handler nhập ảnh, xuất từng ảnh
-/// (tối đa [`crate::export::EXPORT_CONCURRENCY`] ảnh cùng lúc) và phân tích AI (tối đa
-/// [`crate::ai::ANALYZE_CONCURRENCY`] ảnh cùng lúc, dùng chung `ai` của cả app).
+/// (tối đa [`crate::export::EXPORT_CONCURRENCY`] ảnh cùng lúc), phân tích AI (tối đa
+/// [`crate::ai::ANALYZE_CONCURRENCY`] ảnh cùng lúc, dùng chung `ai` của cả app) và đo ảnh cho Smart
+/// Normalize (tối đa [`crate::measure::MEASURE_CONCURRENCY`]).
 pub async fn start_runner(catalog: Catalog, ai: std::sync::Arc<crate::ai::AiService>) -> pa_jobs::Result<JobRunner> {
     let cat_for_import = catalog.clone();
     let cat_for_export = catalog.clone();
     let cat_for_analyze = catalog.clone();
+    let cat_for_measure = catalog.clone();
     let luts = std::sync::Arc::new(std::sync::Mutex::new(crate::luts::LutCache::default()));
     JobRunner::builder(catalog)
         .config(
             RunnerConfig::default()
                 .with_kind_limit(crate::export::JOB_EXPORT_PHOTO, crate::export::EXPORT_CONCURRENCY)
-                .with_kind_limit(crate::ai::JOB_ANALYZE_PHOTO, crate::ai::ANALYZE_CONCURRENCY),
+                .with_kind_limit(crate::ai::JOB_ANALYZE_PHOTO, crate::ai::ANALYZE_CONCURRENCY)
+                .with_kind_limit(crate::measure::JOB_MEASURE_PHOTO, crate::measure::MEASURE_CONCURRENCY),
         )
         .handler(handler_fn(JOB_IMPORT_SOURCE, move |ctx| {
             run_import_source(&cat_for_import, ctx)
@@ -73,6 +76,9 @@ pub async fn start_runner(catalog: Catalog, ai: std::sync::Arc<crate::ai::AiServ
         }))
         .handler(handler_fn(crate::ai::JOB_ANALYZE_PHOTO, move |ctx| {
             crate::ai::run_analyze_photo(&cat_for_analyze, &ai, ctx)
+        }))
+        .handler(handler_fn(crate::measure::JOB_MEASURE_PHOTO, move |ctx| {
+            crate::measure::run_measure_photo(&cat_for_measure, ctx)
         }))
         .start()
         .await

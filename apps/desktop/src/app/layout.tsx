@@ -40,6 +40,7 @@ export function RootLayout() {
           {brand.shortName}
         </div>
         <RailLink to="/library" icon="grid" label="Thư viện" />
+        <RailLink to="/normalize" icon="scene" label="Cảnh" />
         {lastDevelop ? (
           <RailLink to={lastDevelop} icon="sliders" label="Chỉnh màu" />
         ) : (

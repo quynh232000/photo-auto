@@ -15,6 +15,7 @@ import {
   type Lut3DData,
 } from "@photo-auto/gl-pipeline";
 import { create } from "zustand";
+import { deepEqual } from "@/core/lib/deep-equal";
 import { type AspectId, normalizeCrop } from "../lib/crop-geometry";
 
 /** Lưới hướng dẫn bố cục trong công cụ Cắt (phím `O` để đổi). */
@@ -70,7 +71,7 @@ export interface DevelopState {
     label: string,
     commitUndo?: boolean,
   ) => void;
-  /** Đặt lại toàn bộ chỉnh sửa về mặc định. */
+  /** Bỏ mọi chỉnh sửa của người dùng; kết quả cân theo cảnh (`normalize`) giữ nguyên. */
   resetRecipe: () => void;
   /** Hoàn tác (Undo). */
   undo: () => void;
@@ -143,7 +144,7 @@ export const useDevelopStore = create<DevelopState>((set) => ({
 
   resetRecipe: () =>
     set((s) => ({
-      recipe: defaultRecipe(),
+      recipe: { ...defaultRecipe(), normalize: s.recipe.normalize },
       dirty: true,
       lastLabel: "Đặt lại mặc định",
       creativeLut: null,
@@ -197,8 +198,7 @@ export const useDevelopStore = create<DevelopState>((set) => ({
 
   cancelCrop: () =>
     set((s) => {
-      const same = JSON.stringify(s.recipe.crop) === JSON.stringify(s.cropStart);
-      if (same) return { cropMode: false, cropStart: null };
+      if (deepEqual(s.recipe.crop, s.cropStart)) return { cropMode: false, cropStart: null };
       return {
         cropMode: false,
         cropStart: null,

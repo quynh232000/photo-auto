@@ -21,6 +21,8 @@ RAW file (RO)
 | Thumbnail | cạnh dài 320 px | WebP q80, sRGB | lưới |
 | Preview | cạnh dài ≤ 2048 px | Chọn ảnh nhúng **JPEG nhỏ nhất đủ kích thước** trong danh sách ảnh nhúng (LibRaw `thumbs_list`); nếu file chỉ có ảnh nhúng lớn (vd. Fujifilm 4416 px, Pentax 7360 px) thì decode thu nhỏ theo DCT (libjpeg-turbo 1/2–1/8). Phải lọc theo định dạng (Canon 5D IV có ảnh nhúng không phải JPEG). Loupe 100% lấy từ ảnh làm việc. Theo spike D1, đa số máy có ảnh nhúng 1616–1620 px hoặc full-size | culling, loupe nhanh |
 | Ảnh làm việc | Bayer: gộp 2×2 → ½ cạnh (45 MP → ~11 MP); X-Trans: siêu điểm 3×3 → ⅓ cạnh (40 MP → ~4,5 MP) | RGBA f16 tuyến tính Rec.2020, nén zstd | develop, normalize (ADR-12) |
+| Ảnh đo | cạnh dài 512 px, thu từ ảnh làm việc | RGB9E5 tuyến tính Rec.2020, ~0,7 MB | normalize: đo da, vẽ lưới ảnh theo cảnh (§5) |
+| Mask tông (bước 4) | lưới cạnh dài 512, không theo số pixel ảnh nguồn | hệ số guided filter `[a, b]`, RG32F | Highlights / Shadows ở preview và export |
 | Full-size | gốc | f32 trong RAM, xử lý theo dải (strip) | export |
 
 ## 2. Pipeline màu (color pipeline)
@@ -29,11 +31,11 @@ Thứ tự **cố định**. Preview (GLSL) và export (Rust) đều phải theo
 
 | # | Bước | Không gian | Tham số recipe | Ghi chú |
 |---|---|---|---|---|
-| 0 | Unpack + black/white level + demosaic | camera RGB tuyến tính | `demosaic` | LibRaw (OpenMP) **chỉ** `unpack`; phần còn lại tự viết (ADR-12). Nhân WB as-shot **trước** demosaic. Ảnh làm việc: gộp 2×2 / 3×3. Full-size: MHC (nhanh), thuật toán chất lượng cao (RCD/DHT, Phase 2) cho file xuất; Markesteijn cho X-Trans (Phase 2). Highlight recovery: blend |
+| 0 | Unpack + black/white level + demosaic | camera RGB tuyến tính | `demosaic` | LibRaw (OpenMP) **chỉ** `unpack`; phần còn lại tự viết (ADR-12). Nhân WB as-shot **trước** demosaic. Ảnh làm việc: gộp 2×2 / 3×3. Full-size: MHC (nhanh), thuật toán chất lượng cao (RCD/DHT, Phase 2) cho file xuất; Markesteijn cho X-Trans (Phase 2). Khôi phục vùng cháy: xem dưới bảng |
 | 1 | Camera → XYZ → **Rec.2020 tuyến tính** | scene-linear | `camera_profile` | ma trận LibRaw hoặc profile riêng theo dòng máy |
 | 2 | **White balance** | scene-linear | `normalize.temp/tint` + `basic.temp_offset/tint_offset` | dùng Bradford CAT. Temp/Tint quy đổi qua quỹ tích Planck |
 | 3 | **Exposure** | scene-linear | `normalize.ev` + `basic.exposure` | nhân 2^EV |
-| 4 | Highlights / Shadows / Whites / Blacks | scene-linear, mask theo luminance làm mờ | `basic.*` | mask luminance làm mờ có hướng (guided filter) để tránh halo. **Bán kính tính theo tỉ lệ cạnh dài ảnh** (vd. `r = 0,01 × cạnh dài`), không theo pixel cố định, để preview (half-res) và export (full-size) cho cùng kết quả |
+| 4 | Highlights / Shadows, rồi Whites / Blacks | scene-linear | `basic.*` | Highlights / Shadows chỉnh **cục bộ** theo mask luminance (guided filter, giữ biên nên không có quầng sáng). Whites / Blacks là phép **toàn ảnh** theo từng kênh. Công thức: xem dưới bảng |
 | 5 | Contrast | log2 quanh mức xám trung tính 0.18 | `basic.contrast` | |
 | 6 | **Tone mapping** → display-referred | scene → display | `tone_map` (cố định v1) | đường cong filmic có shoulder mềm, không cắt cứng |
 | 7 | Tone Curve (tham số + điểm) | display Rec.709 gamma 2.4 | `tone_curve` | spline đơn điệu (Fritsch–Carlson) để không bị đảo tông |
@@ -44,6 +46,21 @@ Thứ tự **cố định**. Preview (GLSL) và export (Rust) đều phải theo
 | 12 | Chuyển gam màu đầu ra + OETF | sRGB / AdobeRGB / P3 | `export_profile` | export: hiện chỉ sRGB; `pa-render` nhúng profile ICC sRGB v2 tự sinh (`src/icc.rs`) vào JPEG/TIFF. AdobeRGB/P3: TBD. Preview: sRGB hoặc màn hình (TBD) |
 
 **Làm nét đầu ra (sau bước 12, chỉ khi xuất):** thuộc `ExportProfile.sharpen_output`, không thuộc EditRecipe, nên preview không hiển thị và không nằm trong ràng buộc tương đương của ADR-03. Thứ tự khi xuất: cắt → resize → làm nét → encode. Unsharp mask trên luma Rec.709 của giá trị sRGB đã mã hoá (cùng delta cho R, G, B), ngưỡng mềm 1/255. Bán kính tính theo **pixel đầu ra**, không theo cạnh dài (khác quy tắc của tham số recipe), vì độ mềm cần bù phụ thuộc mật độ điểm ảnh của file đích. Giá trị v1 (σ px; hệ số Nhẹ/Chuẩn/Cao): Màn hình 0,6; 0,30/0,55/0,85 · Giấy bóng 0,8; 0,45/0,80/1,15 · Giấy mờ 1,0; 0,60/1,00/1,40. In ấn chưa tính theo ppi. Code: `crates/pa-render/src/sharpen.rs`.
+
+**Khôi phục vùng cháy (bước 0, chốt 2026-12-22, `pa-color/src/highlight.rs`):** chạy trên camera RGB đã nhân WB as-shot, trước khi đổi sang Rec.2020. Vì WB giữ kênh G ở hệ số 1, điểm cháy hoàn toàn có giá trị kiểu (2,0; 1,0; 1,6) và hiện màu hồng nếu không xử lý. Với mỗi điểm ảnh:
+1. `fill_c = rgb_c / wb_c` (1 = kênh chạm mức bão hoà), độ cháy của kênh `t_c = smoothstep(0,95; 1,0; fill_c)`.
+2. Kênh cháy được **nâng** (không bao giờ hạ) tới số lớn hơn trong hai số: trung bình hai kênh kia có trọng số `1 − t`, và trung bình thường của chúng.
+3. Kéo về xám trung tính ở mức kênh lớn nhất theo trọng số `max(t_c) × smoothstep(0,75; 1,0; min(fill_c))`: chỉ khi cả ba kênh gần đầy, nên đèn màu bão hoà vẫn giữ sắc.
+
+Đo trên 16 dòng máy, mức bão hoà thật nằm trong 1,000–1,015 lần `maximum` của LibRaw, nên không cần dò riêng từng file.
+
+**Bước 4 (chốt 2026-12-22, `pa-color/src/zones.rs`, shader trong `packages/gl-pipeline`):**
+- **Mask:** `L = log2(max(Y, 2⁻¹⁴))` với `Y` là luminance Rec.2020 trước WB người dùng, lấy trung bình **tuyến tính** trong từng ô của lưới cạnh dài 512 rồi mới lấy log2. Guided filter tự dẫn trên lưới: bán kính `0,025 × cạnh dài`, `ε = 0,5 EV²`, cho hệ số `[a, b]`. Mask dựng trên ảnh **chưa cắt**, chỉ phụ thuộc ảnh nên tính một lần; Rust tính cho cả preview lẫn export, GPU nhận sẵn.
+- **Nền sáng của điểm ảnh** (EV so với xám 0,18): `x = a·log2(Y) + b + EV − log2(0,18)`. Đổi Exposure chỉ là cộng hằng số, không lọc lại.
+- **Highlights / Shadows:** nhân sáng `2^Δ`, `Δ = 1,25·h·S(−0,5; 3,0; x) + 2,0·s·(1 − S(−4,5; 0,5; x))`, với `h`, `s` là thanh trượt / 100 và `S` là smoothstep. `x + Δ(x)` luôn tăng nên không đảo tông.
+- **Whites / Blacks** (sau Highlights / Shadows, từng kênh `v`): Whites nhân `2^(1,25·w·S(0,5; 3,5; log2(v/0,18)))`. Blacks > 0 cộng `0,008·k·(1 − S(0; 0,09; v))`; Blacks < 0 trừ tối đa `0,015·|k|` theo chân mềm `1 − e^(−v/c)` để vùng tối chìm dần, không bị cắt cứng.
+- **Khác bản thiết kế đầu:** trước đây cả bốn thanh trượt dùng mask. Whites / Blacks đổi thành phép toàn ảnh vì đó là nghĩa của hai thanh này trong Lightroom (đặt điểm trắng, điểm đen), cần để preset `.xmp` nhập vào cho kết quả gần giống.
+- Hằng số trên là v1, đã xem trên ảnh thật ở ±100 (không thấy quầng sáng), chưa hiệu chỉnh với photographer. Đổi thì phải đổi cả `zones.rs`, `shaders.ts` và `math.ts`.
 
 **Các phép hình học (thực hiện trước bước 4, trên dữ liệu tuyến tính):** Inpaint (cache) → BodyReshape (warp + composite) → Crop/Rotate. Lý do: thao tác cục bộ theo mask cần chạy trước thay đổi tông để blend đúng vật lý.
 
@@ -58,11 +75,9 @@ Thứ tự **cố định**. Preview (GLSL) và export (Rust) đều phải theo
 **Công thức chờ chốt (TBD):**
 - tham số đường cong filmic bước 6;
 - xấp xỉ quỹ tích Planck dùng để đổi Temp/Tint (bước 2);
-- tâm và độ rộng 8 dải HSL trong OkLCh (bước 8);
-- thuật toán highlight recovery "blend" (bước 0);
-- hệ số bán kính guided filter (bước 4).
+- tâm và độ rộng 8 dải HSL trong OkLCh (bước 8).
 
-Spike D3 đã dùng **giá trị tạm v0** cho các mục trên (trừ bước 0 và bước 4), liệt kê trong [README của spike](../../spikes/color-equivalence/README.md#pipeline-v0). Phase 1 tinh chỉnh tiếp bằng cách so với ảnh photographer đã chỉnh. Bước 4 (guided filter) chưa được đo, nên phải có spike nhỏ đầu Phase 1 cho bước này. ΔE2000 trung bình ≤ 0,5, P99 ≤ 1,5. Shader dùng `highp float` và texture RGBA16F. LUT được nạp dạng 3D texture **có nội suy tứ diện tự viết** (không dùng trilinear của phần cứng, vì sẽ lệch khỏi bản CPU).
+Spike D3 đã dùng **giá trị tạm v0** cho các mục trên, liệt kê trong [README của spike](../../spikes/color-equivalence/README.md#pipeline-v0). Phase 1 tinh chỉnh tiếp bằng cách so với ảnh photographer đã chỉnh. ΔE2000 trung bình ≤ 0,5, P99 ≤ 1,5. Shader dùng `highp float` và texture RGBA16F. LUT được nạp dạng 3D texture **có nội suy tứ diện tự viết** (không dùng trilinear của phần cứng, vì sẽ lệch khỏi bản CPU).
 
 ## 3. EditRecipe — schema
 
@@ -92,6 +107,8 @@ Spike D3 đã dùng **giá trị tạm v0** cho các mục trên (trừ bước 
   ]
 }
 ```
+
+**`normalize`:** `ev` theo stop; `temp` neo ở **6500 = WB lúc chụp** (lớn hơn là ấm hơn), `tint` cộng thêm vào WB lúc chụp. `strength` nhân vào cả ba. Giá trị cuối của ảnh là `normalize` cộng `basic`.
 
 **Quy tắc merge Preset → Recipe:** Preset chỉ chứa `basic` (trừ `exposure`, `temp_offset`, `tint_offset`, trừ khi preset được đánh dấu `include_wb_exposure`), `tone_curve`, `hsl`, `lut_ref`. Không bao giờ đụng tới `normalize`, `crop`, `retouch_ops`.
 
@@ -137,24 +154,57 @@ overall = w1·norm(face_sharpness hoặc global_sharpness)
 
 ## 5. Smart Normalize
 
+Bản đang chạy: phép đo `color-stat@1`, bộ giải `normalize-stat@1` (`crates/pa-normalize`), nối vào app ở `apps/desktop/src-tauri/src/{measure,proxy,normalize}.rs`. Số đo chất lượng: [báo cáo Phase 4](../reports/phase-4-normalize.md). Hằng số dưới đây hiệu chỉnh trên **một** job cưới.
+
+**Phép đo**, một lần cho mỗi ảnh, trên bản thu nhỏ **512 px** của ảnh làm việc (Rec.2020 tuyến tính, chưa áp recipe), lưu vào bảng `analysis`; cân lại không phải mở RAW.
+- **Độ sáng:** luminance trung vị có trọng số tâm khung (σ 0,25 cạnh ảnh), phân vị 1–99%, phần điểm cháy (kênh > 0,98).
+- **Màu xám khung hình:** tìm cụm màu dày nhất quanh xám (mean-shift trên `[ln(R/G), ln(B/G)]`, σ 0,15, trọng số √Y, bỏ điểm cháy), kèm phần khung hình ủng hộ nó. *Khác bản thiết kế đầu:* thay cho gray-world + white-patch, vì hai cách đó dễ bị một mảng màu lớn trong khung (tường sơn, váy hồng) kéo lệch.
+- **Da:** hai má và trán của mỗi mặt (từ landmark), lấy trung vị trong khoảng P25–P85 luminance để bỏ bóng đổ và điểm bóng.
+- **Nguồn sáng tuyệt đối** `(mired, tint)`: đổi mọi ảnh về cùng một mốc (WB daylight của chính máy đó), nên so được các ảnh chụp ở WB khác nhau.
+
 ### 5.1 Gom cụm cảnh
-- Đặc trưng: thời gian chụp, thông số phơi sáng (EV100 = log2(N²/t) − log2(ISO/100)), màu trung bình a*/b* (ảnh làm việc 512 px), embedding.
-- Phân đoạn theo thời gian (Δt > 3 phút hoặc ΔEV100 > 1,5 → cắt), sau đó gộp đoạn liền kề có màu/embedding gần nhau.
-- Người dùng có thể tách/gộp/khoá cụm.
+- Chia dãy ảnh theo giờ chụp, tách theo thân máy. Ảnh không có giờ chụp đi thành dãy riêng.
+- Chọn cách cắt có **tổng chi phí nhỏ nhất** (quy hoạch động): độ lệch của từng ảnh quanh trung vị đoạn (mired /12, tint /10, EV /0,5, đã lọc trung vị 3 ảnh) cộng giá 10 cho mỗi nhát cắt. Nhát cắt rẻ dần theo khoảng nghỉ, còn 15% giá khi nghỉ từ 5 phút.
+- EV của một đoạn xét hai giả thuyết và lấy cái khớp hơn: ánh sáng không đổi (đổi khẩu, tốc, ISO thì bù theo EV100), hoặc máy đo sáng tự bám theo ánh sáng.
+- *Khác bản thiết kế đầu* (Δt > 3 phút hoặc ΔEV100 > 1,5 thì cắt, rồi gộp đoạn giống nhau): trên job thử, quy tắc đó cho 18 cảnh với lượng sáng cần bù trong cảnh lệch nhau P80 0,62 EV; cách hiện tại cho 33 cảnh, P80 0,48 EV. Chưa cần tới embedding ở bước này.
+- Người dùng tách, gộp, khoá được cụm.
 
 ### 5.2 Ước lượng cho mỗi cụm
-1. **WB:**
-   - Có mặt: lấy pixel da (vùng má/trán từ landmark), chuyển sang chromaticity, so với **phân bố tông da mục tiêu** (cấu hình theo thị trường, mặc định cho da châu Á). Giải ra Temp/Tint cần thiết.
-   - Không có mặt: gray-world có trọng số loại bỏ pixel bão hoà + white-patch (P99) → kết hợp có trọng số độ tin cậy.
-   - Giá trị cụm = trung vị có trọng số (theo độ tin cậy) các ước lượng từng ảnh.
-2. **EV:**
-   - Có mặt: luminance trung vị vùng da → mục tiêu (mặc định L* ≈ 65–70, cấu hình theo preset).
-   - Không có mặt: luminance trung vị toàn ảnh (trọng số trung tâm) → mục tiêu 0,18 tuyến tính, có giới hạn để không đẩy cảnh đêm/low-key quá sáng (phát hiện low-key từ histogram).
-3. **Từng ảnh:** `ảnh.ev = cụm.ev + clamp(ảnh_ước_lượng − cụm_ước_lượng, ±0.5 EV)`, WB tương tự với ±300 K / ±8 tint. Giữ đồng nhất mà vẫn sửa được ảnh lệch phơi sáng trong cụm.
-4. `strength ∈ [0, 1]` nội suy giữa "không chỉnh" và kết quả trên.
+1. **WB:** trung bình theo nghịch đảo phương sai của ba ước lượng độc lập, từng trục mired và tint:
+
+   | Bằng chứng | σ mired | σ tint | Ghi chú |
+   |---|---|---|---|
+   | Da so với **màu da chuẩn** Lab (62, 12, 17) | 11/√n ⊕ 8 | 12/√n ⊕ 6 | n = tổng độ tin của các mặt, tối đa 4 |
+   | Màu xám khung hình | 16/√w | 13/√w | w = phần khung hình ủng hộ |
+   | WB lúc chụp; riêng tint thêm quỹ tích Planck | 60 | 12 và 14 | thiếu bằng chứng thì gần như giữ WB lúc chụp |
+
+   Người dùng cộng thêm độ ấm chung cho cả buổi. Màu da chuẩn cho da châu Á, đổi theo thị trường là việc về sau.
+2. **EV:** đưa da về **L\* 67** trên ảnh hiển thị (đổi ngược qua tone map: luminance tuyến tính ≈ 0,59), người dùng chỉnh được 55–78. Mặt lớn và rõ có trọng số cao hơn. Ảnh không có mặt suy từ độ sáng giữa khung: `0,68·log2(0,18/Y) + b`, `b` lấy theo các ảnh có mặt của chính job đó (thiếu thì 1,4), không đẩy P99 quá 4,0 tuyến tính; độ tin chỉ 0,15. Độ dốc < 1 giữ cảnh tối vẫn hơi tối.
+3. **Từng ảnh** = giá trị cụm + phần lệch riêng, kẹp ±0,5 EV, ±10 mired (≈ ±300 K quanh 5500 K), ±8 tint. Phần lệch được **làm mượt theo các ảnh giống nó và chụp gần nó** (σ 25 s, cosine embedding) rồi co lại (0,7 cho EV, 0,5 cho màu) trước khi kẹp. Nếu chỉ kẹp từng ảnh, hai tấm gần như trùng nhau vẫn nhấp nháy tới 1 EV (P80 0,34); có làm mượt thì P80 còn 0,145.
+4. **Độ tin** của cụm là tích các hệ số phạt; mỗi hệ số kèm một lý do cho người duyệt. Dưới 0,5 là "cần duyệt".
+
+   | Lý do | Điều kiện | Hệ số |
+   |---|---|---|
+   | `no_faces` | không ảnh nào có mặt đủ tin | 0,45 |
+   | `few_faces` | chỉ một ảnh có mặt, dưới nửa cụm | 0,7 |
+   | `no_neutral` | sai số nguồn sáng > 30 mired | 0,6 |
+   | `light_conflict` | da và màu xám lệch nhau > 1,6 lần sai số | 0,6 |
+   | `uneven_exposure` | lượng sáng cần bù trong cụm lệch > 0,45 EV | 0,6 |
+   | `mixed_light` | nguồn sáng từng ảnh lệch > 22 mired hoặc > 14 tint | 0,7 |
+   | `out_of_range` | vượt dải của recipe | 0,4 |
+5. `strength ∈ [0, 1]` nội suy giữa "không chỉnh" và kết quả trên.
+
+**Giới hạn:** `normalize.temp` neo ở 6500 = WB lúc chụp và chỉ chạy trong 2000–24000 K. Ảnh chụp ngoài trời mà máy để WB đèn vàng chỉ kéo ấm lại được chừng 110 mired, và được báo `out_of_range`.
 
 ### 5.3 Về sau (khi có dữ liệu)
 Mỗi lần người dùng chỉnh lại `basic.exposure/temp_offset` sau normalize là một nhãn. Có thể học một mô hình nhỏ (gradient boosting trên đặc trưng thống kê, hoặc CNN nhỏ) dự đoán phần sai lệch, áp dụng theo người dùng (cá nhân hoá local).
+
+### 5.4 Trong app
+- **Ảnh đo** 512 px được lưu lại (`cache/normalize/`, RGB9E5) để đo da khi kết quả nhận diện mặt tới sau, và để vẽ cả lưới ảnh của một cảnh trên GPU theo recipe hiện tại.
+- Ba phần tách nhau: giá trị **máy tính** của từng ảnh (`scene_photo`), phần **người dùng chỉnh cho cả cụm** (`scene.user_*`), và `recipe.normalize` = tổng của hai phần. Cân lại hay đổi mục tiêu không bao giờ cộng dồn.
+- **Cân lại** chia lại mọi cụm chưa khoá và bỏ phần chỉnh của chúng. **Đổi mục tiêu** (độ sáng da, độ ấm) giữ nguyên thành viên và phần chỉnh, chỉ tính lại giá trị. Chỉnh, tách hay gộp cụm bằng tay thì cụm tự khoá; cụm đã khoá không bị hai thao tác trên đụng tới.
+- **"Áp cho cả cảnh"** từ Chỉnh màu: phần Phơi sáng, Nhiệt độ, Tint chỉnh tay của ảnh chuyển thành phần chỉnh của cụm sao cho chính ảnh đó trông không đổi.
+- Ảnh `Reject` không được cân. Ảnh mới bỏ cờ loại được báo để cân lại.
 
 ## 6. Retouch da & Inpainting (Phase 6)
 
@@ -226,6 +276,6 @@ Mỗi mục trong registry ghi: `name@version`, `sha256`, `input_spec` (kích th
 | Golden màu | preview GLSL (headless) và CPU, ΔE2000 | mọi PR chạm `pa-color` / shader |
 | Golden model | output tensor trên input cố định, sai lệch < 1e-3 | khi đổi model / EP / `ort` |
 | Bộ đánh giá culling | precision/recall Pick, tỉ lệ Reject sai | mỗi lần đổi ngưỡng/model, báo cáo trong PR |
-| Bộ đánh giá normalize | độ lệch EV/ΔE trong cụm, so với chỉnh tay của photographer | như trên |
+| Bộ đánh giá normalize | độ lệch EV/ΔE trong cụm (`normalize_report.rs` trong `pa-desktop`), so với chỉnh tay của photographer (chưa có dữ liệu) | như trên |
 | Hiệu năng | benchmark nhập/develop/export trên máy tham chiếu | hằng tuần + trước phát hành |
 | Tương thích RAW | ≥ 30 file mẫu từ các dòng máy phổ biến | khi nâng LibRaw |

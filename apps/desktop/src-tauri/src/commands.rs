@@ -7,8 +7,12 @@ use crate::ai::{self, AiStatus, AnalysisProgress, AnalysisStarted, PhotoAnalysis
 use crate::culling::{self, BurstView, CullingOverview, CullingSummary};
 use crate::develop;
 use crate::export::{self, ExportBatchReport};
+use crate::frame_server::{ArrayLink, FrameLinks};
 use crate::import;
+use crate::job_groups;
 use crate::luts;
+use crate::measure::{self, MeasureProgress, MeasureStarted};
+use crate::normalize::{self, NormalizeOverview, NormalizeSettings, NormalizeSummary, ScenePatch, ScenePhotos};
 use crate::presets::{self, PresetItem};
 use crate::project_settings::{self, ProjectSettings, ProjectSettingsPatch};
 use crate::sidecar::{self, RestoreReport, SidecarCandidate};
@@ -255,12 +259,22 @@ pub async fn jobs_counts(state: State<'_, AppState>) -> Result<JobCounts, String
 pub struct FrameDescriptor {
     /// Thông tin ảnh tương ứng từ catalog.
     pub photo: Photo,
-    /// Chiều rộng ảnh làm việc (px, đã xoay).
-    pub width: u32,
-    /// Chiều cao ảnh làm việc (px, đã xoay).
-    pub height: u32,
-    /// URL HTTP loopback có token phiên để `fetch` mảng byte `RGBA16F`.
-    pub url: String,
+    /// Ảnh làm việc `RGBA16F` (đã xoay): kích thước px và URL.
+    #[serde(flatten)]
+    pub frame: ArrayLink,
+    /// Mask Highlights / Shadows `RG32F` của ảnh: kích thước lưới và URL.
+    pub mask: ArrayLink,
+}
+
+impl FrameDescriptor {
+    /// Ghép thông tin ảnh với các URL của `FrameServer`.
+    fn new(photo: Photo, links: FrameLinks) -> Self {
+        Self {
+            photo,
+            frame: links.frame,
+            mask: links.mask,
+        }
+    }
 }
 
 /// LUT 3D `.cube` đã đọc và gửi lên UI để nạp vào `GlColorPipeline`.
@@ -284,31 +298,21 @@ pub async fn develop_prepare_frame(state: State<'_, AppState>, photo_id: PhotoId
     let photo = catalog.photo(photo_id).await.map_err(|e| e.to_string())?;
     let server = state.frame_server().await?;
 
-    if let Some((width, height, url)) = server.get_descriptor(photo_id.0) {
-        return Ok(FrameDescriptor {
-            photo,
-            width,
-            height,
-            url,
-        });
+    if let Some(links) = server.links(photo_id.0) {
+        return Ok(FrameDescriptor::new(photo, links));
     }
 
     let paths = catalog.paths().clone();
     let photo_for_work = photo.clone();
-    let frame = tokio::task::spawn_blocking(move || develop::prepare_working_frame(&photo_for_work, &paths))
-        .await
-        .map_err(|e| e.to_string())??;
-
-    let width = frame.width;
-    let height = frame.height;
-    let url = server.put_and_url(photo_id.0, frame);
-
-    Ok(FrameDescriptor {
-        photo,
-        width,
-        height,
-        url,
+    let (frame, mask) = tokio::task::spawn_blocking(move || {
+        let frame = develop::prepare_working_frame(&photo_for_work, &paths)?;
+        let mask = frame.tone_mask();
+        Ok::<_, String>((frame, mask))
     })
+    .await
+    .map_err(|e| e.to_string())??;
+
+    Ok(FrameDescriptor::new(photo, server.put(photo_id.0, frame, &mask)))
 }
 
 /// Lấy recipe đã lưu của một ảnh (`None` nếu chưa chỉnh).
@@ -671,4 +675,85 @@ pub async fn culling_overview(state: State<'_, AppState>) -> Result<CullingOverv
 pub async fn culling_burst(state: State<'_, AppState>, burst_id: i64) -> Result<BurstView, String> {
     let catalog = state.catalog().await?;
     culling::burst(&catalog, burst_id).await
+}
+
+/// Xếp hàng đo mọi ảnh chưa đo cho Smart Normalize (mở từng RAW một lần, chạy nền).
+#[tauri::command]
+pub async fn normalize_measure_start(state: State<'_, AppState>) -> Result<MeasureStarted, String> {
+    let (catalog, runner) = state.catalog_and_runner().await?;
+    measure::enqueue_missing(&catalog, &runner).await
+}
+
+/// Dừng đo: huỷ ảnh đang chờ, giữ số đo đã có.
+#[tauri::command]
+pub async fn normalize_measure_cancel(state: State<'_, AppState>) -> Result<(), String> {
+    let (catalog, runner) = state.catalog_and_runner().await?;
+    job_groups::cancel(&catalog, &runner, measure::GROUP_MEASURE).await
+}
+
+/// Tiến độ đo ảnh, và số ảnh đã nhận diện mặt.
+#[tauri::command]
+pub async fn normalize_measure_progress(state: State<'_, AppState>) -> Result<MeasureProgress, String> {
+    let catalog = state.catalog().await?;
+    measure::progress(&catalog).await
+}
+
+/// Thiết lập cân và mọi cảnh hiện có.
+#[tauri::command]
+pub async fn normalize_overview(state: State<'_, AppState>) -> Result<NormalizeOverview, String> {
+    let catalog = state.catalog().await?;
+    normalize::overview(&catalog, state.frame_server().await?).await
+}
+
+/// Ảnh của một cảnh theo thứ tự chụp, kèm recipe, URL ảnh đo và phần chỉnh đang áp cho cảnh.
+#[tauri::command]
+pub async fn normalize_scene(state: State<'_, AppState>, scene_id: i64) -> Result<ScenePhotos, String> {
+    let catalog = state.catalog().await?;
+    normalize::scene_photos(&catalog, state.frame_server().await?, scene_id).await
+}
+
+/// Cân cả dự án theo cảnh từ số đo đã có; cảnh đã khoá giữ nguyên.
+#[tauri::command]
+pub async fn normalize_run(state: State<'_, AppState>) -> Result<NormalizeSummary, String> {
+    let catalog = state.catalog().await?;
+    normalize::run(&catalog).await
+}
+
+/// Đổi độ sáng da, độ ấm và độ mạnh của dự án, áp ngay lên các cảnh đang có.
+#[tauri::command]
+pub async fn normalize_settings_set(state: State<'_, AppState>, settings: NormalizeSettings) -> Result<(), String> {
+    let catalog = state.catalog().await?;
+    normalize::set_settings(&catalog, settings).await
+}
+
+/// Chỉnh phơi sáng, độ ấm, tint của cả cảnh, hoặc khoá / mở khoá.
+#[tauri::command]
+pub async fn normalize_scene_update(
+    state: State<'_, AppState>,
+    scene_id: i64,
+    patch: ScenePatch,
+) -> Result<(), String> {
+    let catalog = state.catalog().await?;
+    normalize::update_scene(&catalog, scene_id, patch).await
+}
+
+/// Gom các ảnh thành một cảnh riêng (tách, gộp hoặc rút ảnh ra). Trả id cảnh mới.
+#[tauri::command]
+pub async fn normalize_regroup(state: State<'_, AppState>, photo_ids: Vec<PhotoId>) -> Result<i64, String> {
+    let catalog = state.catalog().await?;
+    normalize::regroup(&catalog, &photo_ids).await
+}
+
+/// Bỏ mọi cảnh, đưa mọi ảnh về chưa cân. Chỉnh tay giữ nguyên.
+#[tauri::command]
+pub async fn normalize_clear(state: State<'_, AppState>) -> Result<(), String> {
+    let catalog = state.catalog().await?;
+    normalize::clear(&catalog).await
+}
+
+/// Áp phơi sáng, nhiệt độ màu và tint chỉnh tay của một ảnh cho cả cảnh. Trả recipe mới của ảnh.
+#[tauri::command]
+pub async fn normalize_apply_from_photo(state: State<'_, AppState>, photo_id: PhotoId) -> Result<EditRecipe, String> {
+    let catalog = state.catalog().await?;
+    normalize::apply_from_photo(&catalog, photo_id).await
 }

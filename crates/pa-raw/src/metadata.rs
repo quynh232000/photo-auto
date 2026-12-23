@@ -49,6 +49,8 @@ pub struct RawMetadata {
     pub make: String,
     /// Dòng máy (vd. `ILCE-7M3`).
     pub model: String,
+    /// Số serial thân máy; rỗng nếu file không ghi. Phân biệt hai thân máy cùng dòng trong một job.
+    pub body_serial: String,
     /// Tên ống kính; rỗng nếu file không ghi.
     pub lens: String,
     /// Chiều rộng vùng ảnh hữu ích của cảm biến (px, trước khi xoay theo `orientation`).

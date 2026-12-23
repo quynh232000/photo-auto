@@ -2,6 +2,7 @@
  * @module gl-pipeline/math
  * Phép toán CPU chuẩn bị uniform cho WebGL2, khớp 1-1 với `crates/pa-color`:
  * - Ma trận gộp WB (Planck/Kim 2002 + Bradford CAT) và Exposure `2^EV` trên Rec.2020.
+ * - Mức đổi sáng của Highlights / Shadows / Whites / Blacks (bước 4) từ thanh trượt.
  * - Bảng đường cong tông màu 1024 mẫu (tham số + spline Fritsch–Carlson đơn điệu).
  */
 import type { EditRecipe, ParametricCurve, ToneCurve } from "./types";
@@ -103,19 +104,62 @@ function tempTintToXyz(temp: number, tint: number): [number, number, number] {
   return uvToXyz(u0 + nx * duv, v0 + ny * duv);
 }
 
+/** Phơi sáng hiệu dụng của bước 3 (EV): lớp chuẩn hoá cộng chỉnh tay. */
+function effectiveEv(recipe: EditRecipe): number {
+  return recipe.normalize.ev * recipe.normalize.strength + recipe.basic.exposure;
+}
+
+/**
+ * Nhiệt độ màu (Kelvin) do lớp chuẩn hoá đặt, đã tính độ mạnh, trước khi cộng chỉnh tay.
+ * @param recipe công thức chỉnh sửa; 6500 khi ảnh chưa được cân
+ */
+export function normalizedTemp({ normalize }: EditRecipe): number {
+  return 6500 + (normalize.temp - 6500) * normalize.strength;
+}
+
+/** Tham số bước 4 cho shader hiển thị (khớp `LocalTone` và `Endpoints` trong `pa_color::zones`). */
+export interface ZoneUniforms {
+  /** Phơi sáng hiệu dụng (EV), cộng vào nền sáng của mask. */
+  ev: number;
+  /** Mức đổi sáng của Highlights ở trọng số 1 (EV, có dấu). */
+  highlights: number;
+  /** Mức đổi sáng của Shadows ở trọng số 1 (EV, có dấu). */
+  shadows: number;
+  /** Mức đổi sáng của Whites ở trọng số 1 (EV, có dấu). */
+  whites: number;
+  /** Lượng cộng vào điểm đen, scene-linear (≥ 0). */
+  lift: number;
+  /** Lượng trừ khỏi điểm đen, scene-linear (≥ 0). */
+  crush: number;
+}
+
+/**
+ * Đổi các thanh trượt của bước 4 (-100..100) sang tham số shader.
+ * @param recipe công thức chỉnh sửa
+ */
+export function computeZoneUniforms(recipe: EditRecipe): ZoneUniforms {
+  const { highlights, shadows, whites, blacks } = recipe.basic;
+  return {
+    ev: effectiveEv(recipe),
+    highlights: (highlights / 100) * 1.25,
+    shadows: (shadows / 100) * 2,
+    whites: (whites / 100) * 1.25,
+    lift: Math.max(0, blacks / 100) * 0.008,
+    crush: Math.max(0, -blacks / 100) * 0.015,
+  };
+}
+
 /**
  * Tính ma trận gộp bước 2 (WB Bradford) + bước 3 (Exposure `2^EV`) dưới dạng mảng 9 phần tử
  * theo thứ tự cột (column-major) để truyền thẳng cho `gl.uniformMatrix3fv(..., false, mat)`.
  * @param recipe công thức chỉnh sửa
  */
 export function computeWbExposureMat3ColMajor(recipe: EditRecipe): Float32Array {
-  const normTemp = 6500 + (recipe.normalize.temp - 6500) * recipe.normalize.strength;
-  const temp = Math.max(2000, Math.min(25000, normTemp + recipe.basic.temp_offset));
+  const temp = Math.max(2000, Math.min(25000, normalizedTemp(recipe) + recipe.basic.temp_offset));
   const tint = Math.max(
     -150,
     Math.min(150, recipe.normalize.tint * recipe.normalize.strength + recipe.basic.tint_offset),
   );
-  const ev = recipe.normalize.ev * recipe.normalize.strength + recipe.basic.exposure;
 
   const srcLms = mulVec(BRADFORD, tempTintToXyz(temp, tint));
   const dstLms = mulVec(BRADFORD, tempTintToXyz(6500, 0));
@@ -126,7 +170,7 @@ export function computeWbExposureMat3ColMajor(recipe: EditRecipe): Float32Array 
   ];
   const catXyz = mulMat(BRADFORD_INV, mulMat(diag, BRADFORD));
   const m = mulMat(XYZ_TO_REC2020, mulMat(catXyz, REC2020_TO_XYZ));
-  const s = 2 ** ev;
+  const s = 2 ** effectiveEv(recipe);
 
   // Chuyển sang column-major cho GLSL `mat3`.
   return new Float32Array([

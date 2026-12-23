@@ -1,8 +1,10 @@
 //! `pa-color`: đặc tả và bản CPU của pipeline màu photo-auto (ADR-03, ADR-05, 05-pipeline-spec).
 //!
 //! Pipeline tuân theo thứ tự cố định:
+//! - Bước 0 (phần màu): khôi phục vùng cháy sáng trên camera RGB đã nhân WB as-shot
 //! - Bước 1: Camera RGB → Rec.2020 tuyến tính (`camera_to_rec2020`)
 //! - Bước 2–3: White Balance (Planck/Kim 2002 + Bradford CAT) + Exposure (`2^EV`)
+//! - Bước 4: Highlights / Shadows cục bộ (guided filter) + Whites / Blacks theo từng kênh
 //! - Bước 5: Contrast log2 quanh 0.18
 //! - Bước 6: Tone map Reinhard mở rộng (chạm 1.0 tại 16.0) → Rec.709 gamma 2.4
 //! - Bước 7–10: Tone Curve (tham số + spline Fritsch–Carlson) + HSL 8 dải (OkLCh)
@@ -12,7 +14,9 @@
 //! | Module | Nội dung |
 //! |---|---|
 //! | `recipe` | [`EditRecipe`] (schema v1), `apply_preset` |
-//! | `matrix` | ma trận không gian màu, WB Bradford + Exposure |
+//! | `matrix` | ma trận không gian màu, WB Bradford + Exposure và phép ngược của WB ([`neutral_to_temp_tint`]) |
+//! | `highlight` | bước 0: [`HighlightRecovery`], vùng cháy ra trắng trung tính thay vì ám hồng |
+//! | `zones` | bước 4: [`ToneMask`] (mask luminance), [`LocalTone`] (Highlights / Shadows), Whites / Blacks |
 //! | `curve` | [`ToneCurveLut`] 1024 mẫu (tham số + Fritsch–Carlson) |
 //! | `oklch` | Oklab/OkLCh, HSL 8 dải, Vibrance bảo vệ tông da |
 //! | `lut` | [`Lut3D`] đọc `.cube`, nội suy tứ diện, [`bake_display_lut`] 65³ |
@@ -24,6 +28,7 @@
 mod curve;
 mod delta_e;
 mod error;
+mod highlight;
 mod lut;
 mod matrix;
 mod oklch;
@@ -31,14 +36,17 @@ mod pipeline;
 mod recipe;
 mod simd;
 mod xmp;
+mod zones;
 
 pub use curve::{CURVE_SAMPLES, ToneCurveLut};
 pub use delta_e::{ciede2000, delta_e_srgb, linear_to_srgb, srgb_to_lab, srgb_to_linear};
 pub use error::{ColorError, Result};
+pub use highlight::HighlightRecovery;
 pub use lut::{BAKED_LUT_SIZE, Lut3D, bake_display_lut, eval_display_steps_7_to_10};
 pub use matrix::{
-    Mat3, REC2020_TO_SRGB, REC2020_TO_XYZ, SRGB_TO_REC2020, XYZ_TO_REC2020, camera_to_rec2020, mul_mat, mul_vec,
-    scale_mat, temp_tint_to_xyz, wb_exposure_matrix,
+    Mat3, NEUTRAL_TEMP_RANGE, REC2020_TO_SRGB, REC2020_TO_XYZ, SRGB_TO_REC2020, XYZ_TO_REC2020, camera_to_rec2020,
+    invert_mat, mul_mat, mul_vec, neutral_to_temp_tint, scale_mat, temp_tint_to_neutral, temp_tint_to_xyz,
+    wb_exposure_matrix,
 };
 pub use oklch::{HSL_CENTERS_DEG, apply_hsl_and_vibrance, linear_rec709_to_oklab, oklab_to_linear_rec709};
 pub use pipeline::ColorPipeline;
@@ -47,3 +55,4 @@ pub use recipe::{
     SCHEMA_VERSION, ToneCurve,
 };
 pub use xmp::{ParsedXmpPreset, parse_xmp_file, parse_xmp_str};
+pub use zones::{GridColumn, LocalTone, MASK_EDGE, MaskBand, ToneMask, luminance_row};

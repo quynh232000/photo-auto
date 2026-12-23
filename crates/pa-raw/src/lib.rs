@@ -20,6 +20,7 @@
 //! | `file` | [`RawFile`]: mở (UTF-16 trên Windows), metadata, ảnh nhúng, `unpack` |
 //! | `metadata` | [`RawMetadata`], [`Orientation`], [`CameraColor`] |
 //! | `cfa` | [`CfaImage`], [`CfaPattern`], [`Channel`] |
+//! | `integrity` | phát hiện file bị cụt (chép dở) mà LibRaw không báo lỗi |
 //! | `binning` | [`bin_cfa`] → [`CameraRgb`] (½ cạnh Bayer, ⅓ cạnh X-Trans) |
 //! | `error` | [`RawError`] |
 //!
@@ -30,6 +31,7 @@ mod cfa;
 mod error;
 mod ffi;
 mod file;
+mod integrity;
 mod metadata;
 
 pub use binning::{CameraRgb, bin_cfa, bin_factor};

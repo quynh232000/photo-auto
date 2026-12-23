@@ -1,8 +1,9 @@
 /**
  * @module modules/develop/components/develop-canvas
  * Vùng xem ảnh của Develop: canvas WebGL2 hiển thị ảnh làm việc `RGBA16F` real-time qua
- * `@photo-auto/gl-pipeline`. Tự tải mảng byte từ `FrameServer` (ADR-09), nạp lên texture
- * `RGBA16F`, vẽ lại mỗi khi `recipe`, `beforeMode`, `creativeLut` hoặc công cụ Cắt thay đổi.
+ * `@photo-auto/gl-pipeline`. Tự tải ảnh và mask Highlights/Shadows của nó từ `FrameServer`
+ * (ADR-09), nạp lên texture `RGBA16F` + `RG32F`, vẽ lại mỗi khi `recipe`, `beforeMode`,
+ * `creativeLut` hoặc công cụ Cắt thay đổi.
  *
  * Vùng cắt (`recipe.crop`): canvas có đúng kích thước vùng đã cắt (px ảnh làm việc), nên
  * zoom/Vừa khung/1:1 tính trên ảnh sau cắt. Khi mở công cụ Cắt (`R`), canvas vẽ toàn bộ ảnh đã
@@ -61,6 +62,13 @@ const VIEW_BG: [number, number, number] = [0x13 / 255, 0x13 / 255, 0x13 / 255];
 /** Khoảng đệm quanh ảnh khi Vừa khung (px CSS). */
 const FIT_PAD = 32;
 
+/** Tải một mảng byte từ `FrameServer`; ném lỗi khi máy chủ không trả 2xx. */
+async function fetchArray(url: string): Promise<ArrayBuffer> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.arrayBuffer();
+}
+
 /** `"fit"` = vừa khung, số = tỉ lệ pixel. */
 type Zoom = "fit" | number;
 
@@ -108,6 +116,7 @@ export function DevelopCanvas({ frame, frameError, sourceSize }: DevelopCanvasPr
   const frameUrl = frame?.url ?? null;
   const frameW = frame?.width ?? 0;
   const frameH = frame?.height ?? 0;
+  const mask = frame?.mask ?? null;
   const size: Size = { width: frameW, height: frameH };
 
   // Vùng đang vẽ: vùng đã cắt, hoặc toàn ảnh đã xoay khi đang mở công cụ Cắt.
@@ -165,11 +174,11 @@ export function DevelopCanvas({ frame, frameError, sourceSize }: DevelopCanvasPr
     if (useDevelopStore.getState().beforeMode) toggleBeforeMode();
   };
 
-  // Tải ảnh làm việc lên GPU mỗi khi đổi khung ảnh.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: paint đọc state mới nhất qua getState
+  // Tải ảnh làm việc và mask lên GPU mỗi khi đổi khung ảnh.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: paint đọc state mới nhất qua getState; mask đi cùng frameUrl
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || !frameUrl) return;
+    if (!canvas || !frameUrl || !mask) return;
 
     let cancelled = false;
     loadedRef.current = false;
@@ -192,14 +201,14 @@ export function DevelopCanvas({ frame, frameError, sourceSize }: DevelopCanvasPr
     canvas.width = frameW;
     canvas.height = frameH;
 
-    void fetch(frameUrl)
-      .then((res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.arrayBuffer();
-      })
-      .then((buf) => {
+    void Promise.all([fetchArray(frameUrl), fetchArray(mask.url)])
+      .then(([pixels, coeffs]) => {
         if (cancelled) return;
-        pipeline.uploadWorkingImageF16(frameW, frameH, new Uint16Array(buf));
+        pipeline.uploadWorkingImageF16(frameW, frameH, new Uint16Array(pixels), {
+          width: mask.width,
+          height: mask.height,
+          data: new Float32Array(coeffs),
+        });
         const state = useDevelopStore.getState();
         if (state.creativeLut) pipeline.uploadCreativeLut(state.creativeLut.lut);
         loadedRef.current = true;

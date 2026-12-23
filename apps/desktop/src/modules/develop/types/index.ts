@@ -46,16 +46,22 @@ export interface DevelopPhotoMeta {
   orientation: number;
 }
 
-/** Mô tả khung ảnh làm việc `RGBA16F` sẵn sàng tải từ `FrameServer` (ADR-09). */
-export interface FrameDescriptor {
-  /** Thông tin ảnh. */
-  photo: DevelopPhotoMeta;
-  /** Chiều rộng ảnh làm việc (px). */
+/** Một mảng dữ liệu nhị phân tải từ `FrameServer` (ADR-09). */
+export interface ArrayLink {
+  /** Số cột. */
   width: number;
-  /** Chiều cao ảnh làm việc (px). */
+  /** Số hàng. */
   height: number;
   /** URL HTTP loopback có token phiên. */
   url: string;
+}
+
+/** Mô tả khung ảnh làm việc `RGBA16F` sẵn sàng tải từ `FrameServer` (kích thước tính bằng px). */
+export interface FrameDescriptor extends ArrayLink {
+  /** Thông tin ảnh. */
+  photo: DevelopPhotoMeta;
+  /** Mask Highlights / Shadows của ảnh (`RG32F`, 05-pipeline-spec §2 bước 4). */
+  mask: ArrayLink;
 }
 
 /** Recipe đã lưu trong `pa-catalog`. */

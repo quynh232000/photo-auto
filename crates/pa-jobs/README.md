@@ -30,8 +30,8 @@ enqueue ──► bảng job (queued) ──claim──► task điều phối �
 - **Kết quả job:** handler gọi `ctx.set_result(json)`; lưu vào `job.result` khi xong. Trường `"outcome"` được đếm riêng theo nhóm (vd. `"skipped"`).
 - **Tắt / crash:**
   - `shutdown(timeout)` trả job dở về hàng đợi, không tính lượt.
-  - Crash thì lần `start()` sau xếp lại job còn `running` (tính một lượt).
-- **Event** (`subscribe()`): `enqueued`, `started`, `progress` (tối đa mỗi 100 ms một lần cho mỗi job), `ended`, `queuePaused`, `groupChanged`. Chuyển thẳng thành Tauri event cho UI.
+  - Crash thì lần `start()` sau xếp lại job còn `running` (tính một lượt; hết lượt thì `failed` với lỗi `interrupted`). Vì vậy đừng đặt `with_max_attempts(1)` chỉ để khỏi thử lại file hỏng: `JobError::fatal` đã lo việc đó.
+- **Event** (`subscribe()`): `enqueued`, `started`, `progress` (tối đa mỗi 100 ms một lần cho mỗi job), `ended`, `queuePaused`, `groupChanged`. Bốn loại đầu mang `kind` của job, để mỗi màn hình chỉ nghe loại job của mình. Chuyển thẳng thành Tauri event cho UI.
 
 ## Viết handler
 

@@ -70,6 +70,16 @@ export const loadLut = (hash: string, name: string) =>
 export const writeSidecar = (photoId: number) =>
   command<string>("develop_write_sidecar", { photoId });
 
+/**
+ * Chuyển phơi sáng, nhiệt độ màu và tint chỉnh tay của ảnh thành phần chỉnh chung cho cả cảnh của
+ * nó (Smart Normalize). Đọc recipe **đã lưu**, nên phải lưu chỉnh sửa đang chờ trước khi gọi.
+ * @param photoId định danh ảnh
+ * @returns recipe mới của ảnh: trông như cũ, nhưng ba thanh trượt trên về 0
+ * @throws khi ảnh chưa thuộc cảnh nào hoặc đang tắt cân
+ */
+export const applyToScene = (photoId: number) =>
+  command<EditRecipe>("normalize_apply_from_photo", { photoId });
+
 /** Danh sách preset đã lưu của dự án. */
 export const listPresets = () => command<PresetItem[]>("presets_list");
 

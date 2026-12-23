@@ -207,6 +207,56 @@ void main() {
 }
 `;
 
+/**
+ * Bước 4 (khớp `crates/pa-color/src/zones.rs`, cùng hằng số):
+ * - `localGain`: hệ số sáng cục bộ của Highlights / Shadows từ mask guided filter và luminance của
+ *   chính điểm ảnh **trước** WB; nội suy song tuyến tự viết để trùng với bản CPU.
+ * - `endpoints`: Whites / Blacks theo từng kênh.
+ */
+const ZONES_GLSL = `
+const vec3 REC2020_LUMA = vec3(0.2627002, 0.6779981, 0.0593017);
+const float LOG2_MID_GRAY = -2.4739312;
+const float MIN_LUMINANCE = 1.0 / 16384.0;
+
+uniform sampler2D uToneMask;
+// (Highlights, Shadows): mức đổi sáng ở trọng số 1 (EV, có dấu).
+uniform vec2 uLocalEv;
+// Phơi sáng hiệu dụng (EV).
+uniform float uEv;
+// (Whites EV, nâng điểm đen, hạ điểm đen).
+uniform vec3 uEndpoints;
+
+float localGain(vec3 rgbIn, vec2 uv) {
+  ivec2 last = textureSize(uToneMask, 0) - 1;
+  vec2 g = clamp(uv * vec2(last + 1) - 0.5, vec2(0.0), vec2(last));
+  ivec2 i0 = ivec2(g);
+  ivec2 i1 = min(i0 + 1, last);
+  vec2 f = g - vec2(i0);
+  vec2 c00 = texelFetch(uToneMask, i0, 0).rg;
+  vec2 c10 = texelFetch(uToneMask, ivec2(i1.x, i0.y), 0).rg;
+  vec2 c01 = texelFetch(uToneMask, ivec2(i0.x, i1.y), 0).rg;
+  vec2 c11 = texelFetch(uToneMask, i1, 0).rg;
+  vec2 ab = mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
+  float y = max(dot(REC2020_LUMA, rgbIn), MIN_LUMINANCE);
+  float x = ab.x * log2(y) + ab.y + uEv - LOG2_MID_GRAY;
+  return exp2(uLocalEv.x * smoothstep(-0.5, 3.0, x) + uLocalEv.y * (1.0 - smoothstep(-4.5, 0.5, x)));
+}
+
+float endpoints(float x) {
+  float v = max(x, 0.0);
+  if (uEndpoints.x != 0.0 && v > 0.0) {
+    v *= exp2(uEndpoints.x * smoothstep(0.5, 3.5, log2(v) - LOG2_MID_GRAY));
+  }
+  if (uEndpoints.y > 0.0) {
+    v += uEndpoints.y * (1.0 - smoothstep(0.0, 0.09, v));
+  }
+  if (uEndpoints.z > 0.0) {
+    v -= uEndpoints.z * (1.0 - exp(-v / uEndpoints.z)) * (1.0 - smoothstep(0.0, 0.09, v));
+  }
+  return v;
+}
+`;
+
 /** Fragment shader hiển thị chính (bước 2–6 + tra LUT 65³ tứ diện + bước 12 sRGB). */
 export const DISPLAY_FRAG = `#version 300 es
 precision highp float;
@@ -236,6 +286,7 @@ uniform vec3 uOutside;
 out vec4 fragColor;
 
 ${TETRAHEDRAL_GLSL}
+${ZONES_GLSL}
 
 float linearToSrgb(float v) {
   float x = clamp(v, 0.0, 1.0);
@@ -250,12 +301,17 @@ void main() {
     return;
   }
   vec3 c = texture(uImageTex, uv).rgb;
+  // Hệ số cục bộ của bước 4 tính trên điểm ảnh trước WB, như bản CPU.
+  float gain = any(notEqual(uLocalEv, vec2(0.0))) ? localGain(c, uv) : 1.0;
 
   // Bước 2 + 3: WB + Exposure trên Rec.2020 tuyến tính.
   c = uWbExpMat * c;
 
+  // Bước 4: Highlights / Shadows (nhân đều ba kênh), rồi Whites / Blacks theo từng kênh.
+  c *= gain;
+  c = vec3(endpoints(c.r), endpoints(c.g), endpoints(c.b));
+
   // Bước 5: Contrast log2 quanh mức xám trung tính 0.18.
-  c = max(c, vec3(0.0));
   if (abs(uContrastK - 1.0) > 1e-6) {
     c = vec3(
       (c.r > 0.0) ? (0.18 * exp2(uContrastK * log2(c.r / 0.18))) : 0.0,

@@ -6,7 +6,7 @@
  */
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Button, Icon, IconButton } from "@/core/ui";
+import { Button, Icon, IconButton, ProgressBar } from "@/core/ui";
 import { CullingBar, useCullingOverview } from "@/modules/culling";
 import { pickFolder } from "../api/library.api";
 import { libraryKeys } from "../api/library.keys";
@@ -74,12 +74,7 @@ export function LibraryToolbar({ project, totalPhotos, sources, onExport }: Libr
         {importProgress !== null ? (
           <span className="text-lamp-300 flex items-center gap-2 text-[13px]" role="status">
             Đang nhập {Math.round(importProgress * 100)}%
-            <span className="h-1 w-24 overflow-hidden rounded-full bg-neutral-700">
-              <span
-                className="bg-lamp-400 block h-full transition-all"
-                style={{ width: `${Math.round(importProgress * 100)}%` }}
-              />
-            </span>
+            <ProgressBar value={importProgress} className="w-24" />
           </span>
         ) : null}
         <div className="ml-auto flex items-center gap-1.5">

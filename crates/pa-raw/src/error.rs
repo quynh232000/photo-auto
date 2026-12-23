@@ -20,6 +20,13 @@ pub enum RawError {
     /// `libraw_unpack` lỗi (file hỏng, thiếu dữ liệu).
     #[error("unpack failed: {0}")]
     Unpack(String),
+    /// File bị cụt: cấu trúc bên trong khai báo dài hơn file thật, thường do chép dở từ thẻ nhớ.
+    /// Không giải nén, vì với nhiều định dạng LibRaw trả ảnh có sọc màu mà không báo lỗi.
+    #[error("file is truncated, {missing} bytes are missing at the end")]
+    Truncated {
+        /// Số byte còn thiếu ở cuối file.
+        missing: u64,
+    },
     /// File không có dữ liệu CFA một kênh (sRAW, DNG tuyến tính, Foveon): cần đường giải mã
     /// riêng (TBD, ADR-12). App lùi về ảnh nhúng.
     #[error("not a single-channel CFA image ({0})")]

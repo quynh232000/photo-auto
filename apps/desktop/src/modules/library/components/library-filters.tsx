@@ -3,7 +3,7 @@
  * Hàng lọc của Thư viện: cờ (kèm số ảnh), sao tối thiểu, nhãn màu, điểm AI, thu gọn nhóm, thư mục
  * nguồn, và thanh chỉnh cỡ ô lưới.
  */
-import { Button, Icon, Segmented } from "@/core/ui";
+import { Button, Icon, Segmented, TileSizeSlider } from "@/core/ui";
 import { useFlagCounts } from "../hooks/use-library";
 import { COLOR_LABELS } from "../lib/format";
 import { hasActiveFilter, useLibraryStore } from "../store/library.store";
@@ -153,20 +153,13 @@ export function LibraryFilters({ sources, hasScores }: LibraryFiltersProps) {
         </Button>
       ) : null}
 
-      <label className="ml-auto flex items-center gap-2 text-neutral-500" title="Cỡ ảnh trên lưới">
-        <Icon name="grid" className="h-3.5 w-3.5" />
-        <input
-          type="range"
-          aria-label="Cỡ ảnh trên lưới"
-          min={140}
-          max={320}
-          step={10}
-          value={tileSize}
-          onChange={(e) => setTileSize(Number(e.target.value))}
-          onPointerUp={(e) => e.currentTarget.blur()}
-          className="w-28"
-        />
-      </label>
+      <TileSizeSlider
+        value={tileSize}
+        min={140}
+        max={320}
+        onChange={setTileSize}
+        className="ml-auto"
+      />
     </div>
   );
 }

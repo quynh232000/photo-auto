@@ -98,6 +98,25 @@ impl CropMap {
         })
     }
 
+    /// Vùng cắt không xoay: mỗi hàng/cột xuất nằm trọn trên một hàng/cột nguồn.
+    pub(crate) fn is_axis_aligned(&self) -> bool {
+        matches!(self.sampling, Sampling::Offset { .. })
+    }
+
+    /// Toạ độ chuẩn hoá (0..1, theo ảnh nguồn đã xoay EXIF) của tâm điểm ảnh xuất `(dx, dy)`, cùng quy
+    /// ước với UV của preview. Dùng để tra mask bước 4, vốn dựng trên ảnh **chưa cắt**.
+    #[inline]
+    pub(crate) fn source_uv(&self, dx: usize, dy: usize) -> [f32; 2] {
+        let (sx, sy) = match self.sampling {
+            Sampling::Offset { x0, y0 } => ((x0 + dx) as f32, (y0 + dy) as f32),
+            Sampling::Affine { m } => {
+                let (fdx, fdy) = (dx as f32, dy as f32);
+                (m[0] * fdx + m[1] * fdy + m[2], m[3] * fdx + m[4] * fdy + m[5])
+            }
+        };
+        [(sx + 0.5) / self.src_w as f32, (sy + 0.5) / self.src_h as f32]
+    }
+
     /// Điểm ảnh xuất `(dx, dy)` lấy từ nguồn qua `fetch(x, y)` (chỉ gọi với toạ độ hợp lệ).
     #[inline]
     pub(crate) fn sample(&self, dx: usize, dy: usize, fetch: &impl Fn(usize, usize) -> [f32; 3]) -> [f32; 3] {
@@ -163,6 +182,7 @@ mod tests {
         assert_eq!((m.width, m.height), (20, 5));
         assert_eq!(m.sample(0, 0, &coord), [10.0, 10.0, 0.0]);
         assert_eq!(m.sample(19, 4, &coord), [29.0, 14.0, 0.0]);
+        assert_eq!(m.source_uv(0, 0), [10.5 / 40.0, 10.5 / 20.0]);
     }
 
     #[test]
@@ -202,5 +222,10 @@ mod tests {
         let (cx, cy) = (m.width / 2, m.height / 2);
         let p = m.sample(cx, cy, &coord);
         assert!((p[0] - 50.0).abs() < 0.6 && (p[1] - 50.0).abs() < 0.6, "{p:?}");
+        // Toạ độ tra mask chỉ đúng vào điểm vừa lấy mẫu.
+        for (dx, dy) in [(0, 0), (cx, cy), (m.width - 1, 3)] {
+            let (p, uv) = (m.sample(dx, dy, &coord), m.source_uv(dx, dy));
+            assert!((uv[0] * 101.0 - 0.5 - p[0]).abs() < 1e-2 && (uv[1] * 101.0 - 0.5 - p[1]).abs() < 1e-2);
+        }
     }
 }

@@ -29,6 +29,8 @@ pub enum JobEvent {
     Progress {
         /// Job.
         id: JobId,
+        /// Loại job.
+        kind: String,
         /// Tiến độ 0..1.
         progress: f64,
     },
@@ -37,6 +39,8 @@ pub enum JobEvent {
     Ended {
         /// Job.
         id: JobId,
+        /// Loại job.
+        kind: String,
         /// Trạng thái sau lần chạy.
         status: JobStatus,
         /// Lỗi nếu có.

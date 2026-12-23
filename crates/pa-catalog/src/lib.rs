@@ -19,16 +19,17 @@
 //! |---|---|
 //! | `catalog` | [`Catalog`] (create/open, pool, migration), [`CatalogPaths`], dự án, thư mục nguồn |
 //! | `photos` | nhập theo lô, liệt kê/lọc/đếm, cờ/sao/nhãn |
-//! | `recipes` | recipe hiện tại, lịch sử chỉnh, ảnh chưa có recipe |
+//! | `recipes` | recipe hiện tại, lưu một ảnh hoặc theo lô ([`NewRecipe`]), lịch sử chỉnh, ảnh chưa có recipe |
 //! | `settings` | thiết lập theo dự án: khoá → giá trị JSON (`setting`, `set_setting`) |
 //! | `analysis` | kết quả phân tích AI thô theo `(ảnh, loại, model)`: [`NewAnalysis`], [`StoredAnalysis`], ảnh còn thiếu, tiến độ |
 //! | `culling` | nhóm burst + điểm chất lượng, áp đề xuất AI vào cờ: [`NewBurst`], [`NewScore`], [`StoredScore`] |
+//! | `scenes` | cảnh của Smart Normalize và giá trị từng ảnh: [`Scene`], [`ScenePhoto`], ghi cùng recipe trong một giao dịch |
 //! | `jobs` | lưu trữ bền của hàng đợi job nền ([`Job`], [`NewJob`]); phần chạy ở `pa-jobs` |
 //! | `model` | kiểu domain: [`Photo`], [`NewPhoto`], [`Flag`], [`StoredRecipe`]… |
 //! | `error` | [`CatalogError`] |
 //!
 //! Schema nằm ở `migrations/` (nhúng vào binary). Đổi schema = thêm file migration mới,
-//! không sửa file cũ. Bảng cho cụm cảnh sẽ thêm ở Phase 4.
+//! không sửa file cũ.
 
 mod analysis;
 mod catalog;
@@ -38,6 +39,7 @@ mod jobs;
 mod model;
 mod photos;
 mod recipes;
+mod scenes;
 mod settings;
 
 pub use analysis::{AnalysisKey, NewAnalysis, StoredAnalysis};
@@ -52,3 +54,5 @@ pub use model::{
     ColorLabel, DecodeSupport, Flag, FlagSource, HistoryEntry, NewPhoto, Page, Photo, PhotoFilter, PhotoId, Project,
     Source, SourceId, StoredRecipe,
 };
+pub use recipes::NewRecipe;
+pub use scenes::{Scene, ScenePhoto};

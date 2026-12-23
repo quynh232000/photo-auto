@@ -3,9 +3,9 @@
  * Lưới ảnh ảo hoá (chỉ dựng các hàng đang nằm trong khung nhìn + vùng đệm) để duyệt mượt
  * hàng nghìn ảnh RAW ở 60 fps. Ảnh đã lọc tự động có thêm điểm AI và nút mở nhóm chụp liên tiếp.
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { paAssetUrl } from "@/core/ipc";
-import { Icon } from "@/core/ui";
+import { Icon, useVirtualGrid } from "@/core/ui";
 import {
   explainParts,
   explainSuggestion,
@@ -24,8 +24,12 @@ const GAP = 14;
 const FOOTER_HEIGHT = 28;
 /** Khoảng trống dưới cùng để thanh thao tác nổi không che hàng cuối (px). */
 const BOTTOM_PAD = 84;
-/** Số hàng đệm dựng thêm phía trên và phía dưới vùng nhìn thấy. */
-const OVERSCAN_ROWS = 3;
+/** Lề trái + phải của khung cuộn (`px-4`, px). */
+const PADDING_X = 32;
+
+/** Chiều cao phần ảnh của một ô (px). */
+const thumbHeightOf = (width: number) => Math.round(width * 0.72);
+const tileHeightOf = (width: number) => thumbHeightOf(width) + FOOTER_HEIGHT;
 
 /** Thuộc tính của {@link PhotoGrid}. */
 export interface PhotoGridProps {
@@ -39,12 +43,9 @@ export interface PhotoGridProps {
 
 /** Lưới ảnh ảo hoá hỗ trợ chọn đơn, Ctrl/Cmd-click, Shift-click và nhấp đúp mở xem lớn. */
 export function PhotoGrid({ photos, scores, onColumnsChange }: PhotoGridProps) {
-  const containerRef = useRef<HTMLDivElement>(null);
   /** Ảnh đang trỏ vừa đổi do bấm chuột. */
   const pointerRef = useRef(false);
   const setFlag = useSetFlag();
-  const [viewport, setViewport] = useState({ width: 960, height: 640 });
-  const [scrollTop, setScrollTop] = useState(0);
 
   const tileSize = useLibraryStore((s) => s.tileSize);
   const selectedIds = useLibraryStore((s) => s.selectedIds);
@@ -55,21 +56,16 @@ export function PhotoGrid({ photos, scores, onColumnsChange }: PhotoGridProps) {
   const setBurstReviewId = useLibraryStore((s) => s.setBurstReviewId);
   const setLoupePhotoId = useLibraryStore((s) => s.setLoupePhotoId);
 
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    const update = () => setViewport({ width: el.clientWidth, height: el.clientHeight });
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-
-  const innerWidth = Math.max(200, viewport.width - 32);
-  const columns = Math.max(1, Math.floor((innerWidth + GAP) / (tileSize + GAP)));
-  const cellWidth = Math.floor((innerWidth - GAP * (columns - 1)) / columns);
-  const thumbHeight = Math.round(cellWidth * 0.72);
-  const rowHeight = thumbHeight + FOOTER_HEIGHT + GAP;
+  const { containerRef, onScroll, columns, tileWidth, tileHeight, totalHeight, tiles, reveal } =
+    useVirtualGrid({
+      count: photos.length,
+      tileWidth: tileSize,
+      tileHeight: tileHeightOf,
+      gap: GAP,
+      paddingX: PADDING_X,
+      bottomPad: BOTTOM_PAD,
+    });
+  const thumbHeight = thumbHeightOf(tileWidth);
 
   useEffect(() => {
     onColumnsChange?.(columns);
@@ -78,42 +74,14 @@ export function PhotoGrid({ photos, scores, onColumnsChange }: PhotoGridProps) {
   const orderedIds = useMemo(() => photos.map((p) => p.id), [photos]);
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
 
-  const totalRows = Math.ceil(photos.length / columns);
-  const totalHeight = Math.max(0, totalRows * rowHeight - GAP);
-
-  const startRow = Math.max(0, Math.floor(scrollTop / rowHeight) - OVERSCAN_ROWS);
-  const endRow = Math.min(
-    totalRows,
-    Math.ceil((scrollTop + viewport.height) / rowHeight) + OVERSCAN_ROWS,
-  );
-
-  const visiblePhotos = useMemo(() => {
-    const result: Array<{ photo: Photo; row: number; col: number }> = [];
-    for (let r = startRow; r < endRow; r++) {
-      for (let c = 0; c < columns; c++) {
-        const idx = r * columns + c;
-        const photo = photos[idx];
-        if (!photo) break;
-        result.push({ photo, row: r, col: c });
-      }
-    }
-    return result;
-  }, [photos, startRow, endRow, columns]);
-
   // Di chuyển bằng phím thì cuộn theo ảnh đang trỏ. Bấm chuột thì không: lưới nhảy giữa hai lần
   // bấm sẽ làm hỏng thao tác nhấp đúp.
   const activeIndex = activeId === null ? -1 : orderedIds.indexOf(activeId);
   useEffect(() => {
-    const el = containerRef.current;
     const byPointer = pointerRef.current;
     pointerRef.current = false;
-    if (!el || activeIndex < 0 || byPointer) return;
-    const top = Math.floor(activeIndex / columns) * rowHeight;
-    if (top < el.scrollTop) el.scrollTop = top;
-    else if (top + rowHeight + BOTTOM_PAD > el.scrollTop + el.clientHeight) {
-      el.scrollTop = top + rowHeight + BOTTOM_PAD - el.clientHeight;
-    }
-  }, [activeIndex, columns, rowHeight]);
+    if (!byPointer) reveal(activeIndex);
+  }, [activeIndex, reveal]);
 
   const handleTileClick = (e: React.MouseEvent, id: number) => {
     pointerRef.current = id !== activeId;
@@ -129,12 +97,14 @@ export function PhotoGrid({ photos, scores, onColumnsChange }: PhotoGridProps) {
   return (
     <div
       ref={containerRef}
-      onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
+      onScroll={onScroll}
       className="min-h-0 flex-1 overflow-auto px-4 pt-4"
       style={{ paddingBottom: BOTTOM_PAD }}
     >
       <div className="relative w-full" style={{ height: `${totalHeight}px` }}>
-        {visiblePhotos.map(({ photo, row, col }) => {
+        {tiles.map(({ index, left, top }) => {
+          const photo = photos[index];
+          if (!photo) return null;
           const isSelected = selectedSet.has(photo.id);
           const isActive = activeId === photo.id;
           const labelBar = colorLabelBarClass(photo.colorLabel);
@@ -150,12 +120,7 @@ export function PhotoGrid({ photos, scores, onColumnsChange }: PhotoGridProps) {
             <div
               key={photo.id}
               className="group absolute"
-              style={{
-                top: `${row * rowHeight}px`,
-                left: `${col * (cellWidth + GAP)}px`,
-                width: `${cellWidth}px`,
-                height: `${thumbHeight + FOOTER_HEIGHT}px`,
-              }}
+              style={{ top, left, width: tileWidth, height: tileHeight }}
             >
               {/* Ảnh đại diện nhóm: hai mép ảnh ló phía sau, như một xấp ảnh. */}
               {score?.isBest && burstId !== null ? (

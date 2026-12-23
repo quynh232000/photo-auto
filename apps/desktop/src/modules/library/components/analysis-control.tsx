@@ -3,7 +3,7 @@
  * Bước "Phân tích AI" trên đầu trang Thư viện: bắt đầu/dừng phân tích ảnh còn thiếu (mặt,
  * embedding, độ nét), hiện tiến độ và lỗi.
  */
-import { Button, Icon } from "@/core/ui";
+import { Button, Icon, ProgressBar } from "@/core/ui";
 import { useAnalysisProgress, useCancelAnalysis, useStartAnalysis } from "../hooks/use-analysis";
 
 /** Bước phân tích AI kèm tiến độ; ẩn khi dự án chưa có ảnh. */
@@ -18,16 +18,10 @@ export function AnalysisControl() {
   const error = start.error?.message ?? cancel.error?.message ?? null;
 
   if (data.pending > 0) {
-    const percent = Math.round((data.analyzed / data.total) * 100);
     return (
       <span className="text-lamp-300 flex items-center gap-2.5" role="status">
         <span className="tabular-nums">Đang phân tích {count}</span>
-        <span className="h-1 w-32 overflow-hidden rounded-full bg-neutral-700">
-          <span
-            className="bg-lamp-400 block h-full transition-all"
-            style={{ width: `${percent}%` }}
-          />
-        </span>
+        <ProgressBar value={data.analyzed / data.total} className="w-32" />
         <Button variant="ghost" disabled={cancel.isPending} onClick={() => cancel.mutate()}>
           Dừng
         </Button>

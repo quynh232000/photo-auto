@@ -71,6 +71,7 @@ P7 Body reshape                                                       ███�
   - `.pa.json` sidecar (tuỳ chọn), golden-image test trong CI.
     - **Sidecar xong (2026-12-20):** công tắc "Tự ghi .pa.json" theo dự án ở Cài đặt (bảng `project_setting`, migration 0004); khi bật, lưu recipe và áp preset hàng loạt đều ghi lại sidecar. Nhập xong, Thư viện hỏi khôi phục cho ảnh chưa có recipe mà có sidecar; catalog luôn thắng (ADR-04).
     - **Golden-image test xong (2026-12-14):** `pnpm test:golden` (`crates/pa-color/examples/golden.rs` + `packages/gl-pipeline/golden/run-gpu.mjs`), job `golden` trong CI (Chrome headless + SwiftShader). Ảnh test 384×256 sinh bằng thuật toán, 11 recipe (WB, EV, contrast, curve, HSL, vibrance/sat, LUT sáng tạo, tổ hợp cực đoan). Máy dev (i5-10300H, Intel UHD qua ANGLE D3D11, và SwiftShader): mọi ca đạt, ΔE2000 mean ≤ 0,003, P99 = 0, max ≤ 1,14 (ngưỡng ADR-03: mean ≤ 0,5, P99 ≤ 1,5).
+    - **Highlights / Shadows / Whites / Blacks và khôi phục vùng cháy xong (2026-12-22):** bước 4 và phần còn thiếu của bước 0, công thức ở [05 §2](./05-pipeline-spec.md#2-pipeline-màu-color-pipeline). Mask tính một lần ở Rust, dùng chung cho preview và file xuất. Golden nay 15 recipe, đều đạt (mean ≤ 0,004, P99 = 0, max ≤ 1,18). Máy dev: kéo thanh trượt trên ảnh 3012×2012 mất 15,7 ms/khung trên Intel UHD, có hay không có bước 4 như nhau; chi phí khi xuất ở [báo cáo đo xuất](../reports/phase-2-export-bench.md). Preset `.xmp` đã nhập trước đây có sẵn bốn giá trị này, nay bắt đầu có tác dụng. Hằng số chưa hiệu chỉnh với photographer.
 - **Ngoài phạm vi:** AI, xuất file, license.
 - **Sản phẩm bàn giao:** bản build nội bộ (alpha) cho 2–3 photographer quen dùng thử phần duyệt/chỉnh.
 - **Tiêu chí xong:** nhập 3.000 RAW 24–45 MP không treo UI; đạt ngân sách hiệu năng develop; ΔE preview so với CPU trong ngưỡng ADR-03; không crash trong phiên 2 giờ.
@@ -116,6 +117,11 @@ P7 Body reshape                                                       ███�
 - **Sản phẩm bàn giao:** **Closed beta** cho 10–20 photographer (Windows + Mac). Có kênh thu thập phản hồi và crash report.
 - **Tiêu chí xong:** trên bộ đánh giá: độ lệch EV giữa các ảnh trong cùng cụm sau chuẩn hoá ≤ 0,15 EV (trung vị); ≥ 70% ảnh không cần chỉnh lại EV/WB theo đánh giá của người dùng beta.
 - **Phụ thuộc:** Phase 2, Phase 3 (dùng chung Analysis mặt).
+- **Tiến độ:**
+  - **2026-12-22, bản đầu chạy trọn trong app:** crate `pa-normalize` (đo, chia cảnh, giải EV/WB, độ tin kèm lý do), bảng `scene`/`scene_photo` (migration 0007), job đo ảnh, lệnh `normalize_*`, màn **Cảnh** (`/normalize`): duyệt theo cảnh, chỉnh cả cảnh, khoá, tách, gộp, trước/sau, mục tiêu chung; mục "Cân theo cảnh" và "áp cho cả cảnh" ở Chỉnh màu. Đặc tả: [05 §5](./05-pipeline-spec.md#5-smart-normalize).
+  - **Số đo trên máy dev, một job cưới 349 ảnh** ([báo cáo](../reports/phase-4-normalize.md)): 31 cảnh; độ lệch sáng da trong cảnh 0,27 → **0,13 EV** (tiêu chí ≤ 0,15); cân lần đầu 314 ảnh mất 40 s, cân lại ~0,1 s; kéo thanh trượt cả cảnh giữ 60 fps trên Intel UHD.
+  - **Kèm theo:** đọc RAW nay phát hiện file bị cụt (chép dở từ thẻ nhớ) và báo tên file cùng số MB thiếu, thay vì cho ra ảnh hỏng.
+  - Còn lại: hiệu chỉnh trên nhiều job và nhiều máy ảnh; tiêu chí ≥ 70% cần photographer dùng thử; quyết định mức phơi sáng nền (ảnh mặc định tối hơn JPEG của máy ~1,8 EV); chọn màu da chuẩn theo dự án; closed beta, kênh phản hồi, crash report.
 
 ### Phase 5 — Thương mại hoá (3–4 tuần)
 - **Mục tiêu:** bán được, cài được, tự cập nhật.

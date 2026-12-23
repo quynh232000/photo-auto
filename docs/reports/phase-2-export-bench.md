@@ -179,6 +179,26 @@ Thông lượng, đo A/B xen kẽ 3 lượt mỗi bản (cùng exe, chỉ khác 
 
 **Nút cổ chai còn lại:** unpack LibRaw đơn luồng (47% thời gian tuần tự). Khi chạy đồng thời, các unpack đã chồng lên khâu khác nên giới hạn thực tế giờ là tổng công CPU. Còn lại: đo máy tham chiếu 8 nhân, chạy tiêu chí 1 000 ảnh.
 
+## Bước 7: chi phí của khôi phục vùng cháy và Highlights / Shadows (2026-12-22, cùng máy)
+
+8 file đầu của bộ `pixls` (trung bình 31,5 MP), JPEG q92, đo xen kẽ hai lượt mỗi bản khi máy rảnh. "Có bước 4" là `export_bench --zones`: Highlights −40, Shadows +30, Whites +10, Blacks −10.
+
+| | Không bước 4 | Có bước 4 |
+| --- | --- | --- |
+| Tuần tự, ms/ảnh | 1035 / 1029 | 1071 / 1076 (**+4%**) |
+| Trong đó khâu màu | 329 / 327 ms | 405 / 406 ms (mask 22–23 ms) |
+| 3 ảnh đồng thời, ảnh/s | 1,25 / 1,24 | 1,16 / 1,17 (**−6%**) |
+| ≈ ảnh/s @45 MP | 0,87 / 0,87 | 0,81 / 0,82 |
+| CPU | 86–89% | 92% |
+
+Khôi phục vùng cháy chạy trong cả hai cột, khoảng 3 ns/điểm ảnh/luồng: điểm không cháy chỉ tốn ba phép so sánh. Không so trực tiếp với bảng ở bước 6 vì khác số ảnh.
+
+Bản đầu của bước 4 chậm hơn 20–25%. Ba thay đổi giảm chi phí mà không đổi kết quả:
+
+1. Nội suy mask theo dải 16 hàng (`MaskBand`): 25–28 → 5,3 ns/điểm ảnh/luồng.
+2. Khi dựng mask chỉ lấy khoảng 6 mẫu mỗi trục cho một ô lưới. Ảnh 45 MP: ~105 → 20 ms.
+3. Ảnh dọc đọc nguồn theo cột: 38–51 → 21–25 ms.
+
 ## Lỗi phát hiện khi đọc code (đã sửa)
 
 `apps/desktop/src-tauri/src/export.rs` từng luôn truyền `None` cho LUT sáng tạo, nên file xuất bỏ qua LUT `.cube` dù preview có LUT. Đã sửa (2026-12-19): kho LUT theo nội dung, job xuất tra LUT theo `lut_ref.hash`.

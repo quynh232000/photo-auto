@@ -3,14 +3,15 @@
  * Bảng route của app. Dùng hash router: app desktop không có thanh địa chỉ, và hash không phụ
  * thuộc cách Tauri phục vụ file tĩnh khi build.
  *
- * Route dự kiến (01-architecture): `/library`, `/cull/:projectId`, `/develop/:photoId`,
- * `/export`, `/settings`. Chỉ thêm khi module tương ứng có.
+ * Thứ tự theo luồng làm việc: chọn ảnh (`/library`), cân theo cảnh (`/normalize`), chỉnh từng ảnh
+ * (`/develop/:photoId`), xuất (`/export`).
  */
 import { createHashRouter, Navigate } from "react-router";
 import { RootLayout } from "./layout";
 import { DevelopPage } from "./routes/develop-page";
 import { ExportPage } from "./routes/export-page";
 import { LibraryPage } from "./routes/library-page";
+import { NormalizePage } from "./routes/normalize-page";
 import { NotFoundPage } from "./routes/not-found-page";
 import { SettingsPage } from "./routes/settings-page";
 
@@ -21,6 +22,7 @@ export const router = createHashRouter([
     children: [
       { index: true, element: <Navigate to="/library" replace /> },
       { path: "library", element: <LibraryPage /> },
+      { path: "normalize", element: <NormalizePage /> },
       { path: "develop/:photoId", element: <DevelopPage /> },
       { path: "export", element: <ExportPage /> },
       { path: "settings", element: <SettingsPage /> },

@@ -9,10 +9,14 @@ export const developKeys = {
   all: ["develop"] as const,
   /** Khung ảnh làm việc của một ảnh. */
   frame: (photoId: number) => [...developKeys.all, "frame", photoId] as const,
+  /** Gốc của recipe mọi ảnh. */
+  recipes: () => [...developKeys.all, "recipe"] as const,
   /** Recipe hiện tại của một ảnh. */
-  recipe: (photoId: number) => [...developKeys.all, "recipe", photoId] as const,
+  recipe: (photoId: number) => [...developKeys.recipes(), photoId] as const,
+  /** Gốc của lịch sử mọi ảnh. */
+  histories: () => [...developKeys.all, "history"] as const,
   /** Lịch sử chỉnh sửa của một ảnh. */
-  history: (photoId: number) => [...developKeys.all, "history", photoId] as const,
+  history: (photoId: number) => [...developKeys.histories(), photoId] as const,
   /** LUT sáng tạo trong kho của dự án, theo hash nội dung `sha256:<hex>`. */
   lut: (hash: string) => [...developKeys.all, "lut", hash] as const,
   /** Danh sách preset của dự án hiện tại. */

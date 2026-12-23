@@ -7,6 +7,7 @@
 use crate::cfa::{CfaImage, CfaPattern, Channel};
 use crate::error::{RawError, Result};
 use crate::ffi;
+use crate::integrity::missing_bytes;
 use crate::metadata::{CameraColor, Orientation, RawMetadata, normalize_mul};
 use rayon::prelude::*;
 use std::ffi::CStr;
@@ -66,6 +67,8 @@ pub fn pick_preview(list: &[PreviewInfo], min_edge: u32) -> Option<&PreviewInfo>
 pub struct RawFile {
     /// Handle LibRaw; khác NULL suốt vòng đời, đóng trong `Drop`.
     handle: *mut ffi::libraw_data_t,
+    /// Số byte còn thiếu ở cuối file (xem `integrity`).
+    missing: u64,
 }
 
 // SAFETY: handle `raw_r` không dùng trạng thái toàn cục; chỉ cấm dùng đồng thời từ nhiều
@@ -116,7 +119,7 @@ impl RawFile {
         if handle.is_null() {
             return Err(RawError::Init);
         }
-        let file = Self { handle };
+        let mut file = Self { handle, missing: 0 };
 
         #[cfg(windows)]
         let code = {
@@ -142,7 +145,15 @@ impl RawFile {
                 message: strerror(code),
             });
         }
+        // Không đọc được để kiểm tra thì coi như đủ: LibRaw vừa mở được chính file này.
+        file.missing = missing_bytes(path).unwrap_or(0);
         Ok(file)
+    }
+
+    /// Số byte còn thiếu ở cuối file; 0 khi file đủ hoặc khi định dạng không kiểm được. Khác 0 thì
+    /// metadata và ảnh nhúng thường vẫn đọc được, còn [`Self::unpack`] trả [`RawError::Truncated`].
+    pub fn missing_bytes(&self) -> u64 {
+        self.missing
     }
 
     /// Dữ liệu LibRaw (chỉ đọc).
@@ -160,6 +171,11 @@ impl RawFile {
         RawMetadata {
             make: c_text(&d.idata.make),
             model: c_text(&d.idata.model),
+            body_serial: [&d.shootinginfo.BodySerial, &d.shootinginfo.InternalBodySerial]
+                .into_iter()
+                .map(|s| c_text(s))
+                .find(|s| !s.is_empty())
+                .unwrap_or_default(),
             lens: c_text(&d.lens.Lens),
             width: d.sizes.width as u32,
             height: d.sizes.height as u32,
@@ -246,9 +262,12 @@ impl RawFile {
     /// với NEF/CR2 nén là đơn luồng, ~1–1,2 s (spike D1b): gọi từ job nền.
     ///
     /// # Errors
-    /// [`RawError::Unpack`] khi file hỏng; [`RawError::NotCfa`] khi file không phải CFA một
-    /// kênh (sRAW, DNG tuyến tính, Foveon).
+    /// [`RawError::Truncated`] khi file bị cụt; [`RawError::Unpack`] khi file hỏng;
+    /// [`RawError::NotCfa`] khi file không phải CFA một kênh (sRAW, DNG tuyến tính, Foveon).
     pub fn unpack(&mut self) -> Result<CfaImage> {
+        if self.missing > 0 {
+            return Err(RawError::Truncated { missing: self.missing });
+        }
         // SAFETY: handle hợp lệ.
         let code = unsafe { ffi::libraw_unpack(self.handle) };
         if code != 0 {

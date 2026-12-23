@@ -7,10 +7,11 @@
 | Thứ | Việc |
 |---|---|
 | `RawFile::open(path)` | mở + nhận dạng file; Windows dùng API UTF-16 (đường dẫn có dấu) |
-| `RawFile::metadata()` | máy, ống kính, ISO/tốc/khẩu/tiêu cự, thời điểm chụp, kích thước, `Orientation` |
+| `RawFile::metadata()` | máy, serial thân máy, ống kính, ISO/tốc/khẩu/tiêu cự, thời điểm chụp, kích thước, `Orientation` |
 | `RawFile::camera_color()` | WB as-shot, WB ban ngày, ma trận camera → sRGB (cho `pa-color`) |
 | `RawFile::previews()` / `preview(min_edge)` | danh sách ảnh nhúng; lấy JPEG nhỏ nhất đủ cạnh dài (05 §1) |
 | `RawFile::unpack()` | `CfaImage`: CFA đã trừ black, chia white, f32 (Bayer hoặc X-Trans) |
+| `RawFile::missing_bytes()` | số byte thiếu ở cuối file bị cụt (chép dở); khi khác 0, `unpack()` trả `RawError::Truncated` thay vì ảnh có sọc màu |
 | `bin_cfa(&cfa)` | camera RGB ½ cạnh (Bayer 2×2) hoặc ⅓ cạnh (X-Trans 3×3): nguồn của `WorkingImage` |
 
 Một `RawFile` dùng bởi một luồng tại một thời điểm (`Send`, không `Sync`); muốn song song thì mở nhiều file.
@@ -23,12 +24,13 @@ Một `RawFile` dùng bởi một luồng tại một thời điểm (`Send`, kh
 | `src/lib.rs` | public API, tài liệu tổng quan |
 | `src/ffi.rs` | binding C (sinh lúc build) |
 | `src/file.rs` | `RawFile`, ảnh nhúng, `unpack`, black level |
+| `src/integrity.rs` | phát hiện file bị cụt từ cấu trúc TIFF / ISO BMFF |
 | `src/metadata.rs` | `RawMetadata`, `Orientation`, `CameraColor` |
 | `src/cfa.rs` | `CfaImage`, `CfaPattern`, `Channel` |
 | `src/binning.rs` | `bin_cfa`, `CameraRgb` |
 | `src/error.rs` | `RawError` |
 | `tests/samples.rs` | test trên RAW mẫu thật (`PA_RAW_SAMPLES`, tự bỏ qua nếu không có) |
-| `examples/raw-info.rs` | in metadata, ảnh nhúng, thời gian unpack + gộp điểm |
+| `examples/raw-info.rs` | in metadata, ảnh nhúng, WB as-shot, mức bão hoà từng kênh, thời gian unpack + gộp điểm |
 
 ## Build và test
 
@@ -62,5 +64,4 @@ Mở file + đọc metadata ~1 ms. NEF/RAF chậm vì `unpack` của LibRaw đơ
 
 - Demosaic full-size: MHC, RCD/DHT (Bayer), Markesteijn (X-Trans): Phase 2, `pa-render`.
 - File không phải CFA (sRAW, DNG tuyến tính): trả `RawError::NotCfa`, app lùi về ảnh nhúng (TBD).
-- Khôi phục vùng cháy (highlight "blend", bước 0 của 05 §2).
 - Giải mã JPEG nhúng thu nhỏ theo DCT cho file chỉ có ảnh nhúng rất lớn.

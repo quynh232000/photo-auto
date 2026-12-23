@@ -8,6 +8,8 @@ Sau mỗi lần nhập xong (job `import_source` kết thúc `done`), nếu có 
 
 Bước **Phân tích AI** chạy nền cho mọi ảnh còn thiếu kết quả (dừng và chạy tiếp được). Ảnh đã phân tích hiện khung mặt và số đo thô ở chế độ xem lớn.
 
+Đổi dự án (tạo, mở, đóng) thì bỏ mọi dữ liệu đã đọc của **mọi** module, vì id ảnh đánh số lại từ đầu trong từng dự án (`useProjectSwitch` trong `hooks/use-library.ts`).
+
 Khi đã có ảnh phân tích, thanh **lọc tự động** (module `culling`) gợi ý giữ/loại; lưới hiện điểm AI, huy hiệu viền rỗng cho gợi ý của AI (nền đặc là người dùng chọn) và nút số ảnh của nhóm để mở màn duyệt (phím `G`). Bộ lọc có thêm điểm AI tối thiểu và **Thu gọn nhóm**.
 
 ## Tệp
@@ -20,7 +22,7 @@ Khi đã có ảnh phân tích, thanh **lọc tự động** (module `culling`) 
 | `api/library.api.ts` | Hàm gọi lệnh Tauri qua `@/core/ipc` |
 | `api/analysis.api.ts` | Lệnh `analysis_*`: bắt đầu, dừng, tiến độ, kết quả một ảnh |
 | `store/library.store.ts` | State UI cục bộ (Zustand): bộ lọc, vùng chọn, ảnh đang xem lớn, cỡ ô, tiến độ nhập, số lần nhập xong và trạng thái bỏ qua lời nhắc sidecar |
-| `hooks/use-library.ts` | Hook React Query + lắng nghe event `jobs:event` để cập nhật tiến độ và lưới ảnh, ghi nhận job nhập xong; `useSidecarCandidates`, `useRestoreSidecars` |
+| `hooks/use-library.ts` | Hook React Query + lắng nghe event `jobs:event` để cập nhật tiến độ và lưới ảnh (chỉ tính nhóm job nhập, không tính job xuất hay đo), ghi nhận job nhập xong; đổi dự án; `useSidecarCandidates`, `useRestoreSidecars` |
 | `hooks/use-library-shortcuts.ts` | Phím tắt (`P`/`X`/`U`, `0`–`5`, `6`–`9`, `Shift+0`, mũi tên, `Space`/`Enter`, `Esc`) |
 | `hooks/use-analysis.ts` | Hook tiến độ (đọc mỗi giây khi còn ảnh chờ), bắt đầu/dừng, kết quả một ảnh |
 | `lib/shortcuts.ts` | Mô tả phím tắt cho bảng phím tắt; sửa cùng `hooks/use-library-shortcuts.ts` |
@@ -33,7 +35,7 @@ Khi đã có ảnh phân tích, thanh **lọc tự động** (module `culling`) 
 | `components/photo-marks.tsx` | Cụm nút giữ/loại, sao, nhãn màu dùng chung |
 | `components/analysis-control.tsx` | Bước phân tích AI kèm tiến độ và lỗi |
 | `components/face-overlay.tsx` | Khung mặt vẽ đè lên ảnh xem lớn |
-| `components/photo-grid.tsx` | Lưới ảnh ảo hoá 60 fps hiển thị thumbnail qua `pa://` |
+| `components/photo-grid.tsx` | Lưới ảnh ảo hoá 60 fps hiển thị thumbnail qua `pa://`; dùng `useVirtualGrid` và cách chọn ảnh của `core/lib/selection` như màn Cảnh |
 | `components/sidecar-restore-banner.tsx` | Dải nhắc khôi phục recipe từ `.pa.json` sau khi nhập |
 | `components/photo-loupe.tsx` | Màn xem lớn preview 2048 px kèm EXIF, nút gắn cờ/sao/nhãn, mở nhóm và Chỉnh màu |
 

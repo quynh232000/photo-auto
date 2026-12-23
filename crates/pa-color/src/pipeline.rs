@@ -2,13 +2,19 @@
 //!
 //! 1. Input: điểm ảnh Rec.2020 tuyến tính (`f32`).
 //! 2. Bước 2 + 3: nhân ma trận gộp WB (Bradford) × Exposure (`2^EV`).
-//! 3. Bước 5: Contrast `0.18 · 2^(k · log2(x / 0.18))` với `k = 1 + contrast / 200`.
-//! 4. Bước 6: Tone map Reinhard mở rộng (chạm 1.0 tại x = 16) → Rec.2020→Rec.709 tuyến tính
+//! 3. Bước 4: Highlights / Shadows cục bộ (nếu có, xem [`Self::local_tone`](ColorPipeline::local_tone)),
+//!    rồi Whites / Blacks theo từng kênh (module `zones`).
+//! 4. Bước 5: Contrast `0.18 · 2^(k · log2(x / 0.18))` với `k = 1 + contrast / 200`.
+//! 5. Bước 6: Tone map Reinhard mở rộng (chạm 1.0 tại x = 16) → Rec.2020→Rec.709 tuyến tính
 //!    → cắt `[0, 1]` → gamma `1 / 2.4`.
-//! 5. Bước 7–10: tra LUT nướng 65³ bằng nội suy tứ diện (ADR-03).
-//! 6. Bước 12: gamma `2.4` → sRGB OETF từng đoạn.
+//! 6. Bước 7–10: tra LUT nướng 65³ bằng nội suy tứ diện (ADR-03).
+//! 7. Bước 12: gamma `2.4` → sRGB OETF từng đoạn.
 //!
-//! **Hot path (Phase 2):** các hàm một biến (bước 5+6 gộp, gamma `1/2.4`, bước 12) được nướng
+//! Highlights / Shadows cần biết **vị trí** điểm ảnh nên không nằm trong các hàm xử lý điểm ảnh của
+//! [`ColorPipeline`]: bên gọi nhân hệ số cục bộ vào điểm ảnh đầu vào trước ([`LocalTone::apply`]),
+//! như [`ColorPipeline::process_image_u8`] làm.
+//!
+//! **Hot path (Phase 2):** các hàm một biến (Whites/Blacks + bước 5+6 gộp, gamma `1/2.4`, bước 12) được nướng
 //! sẵn thành [`TransferLut`]: bảng tra đánh chỉ số bằng bit của số `f32` (mũ + 10 bit đầu của
 //! phần định trị), tức 1024 mẫu mỗi quãng tám, nội suy tuyến tính. Sai số tương đối ~1e-7,
 //! không thấy được ở 8/16-bit, nhưng bỏ được 9 `powf` + 3 `log2`/`exp2` mỗi điểm ảnh.
@@ -18,6 +24,7 @@ use crate::delta_e::linear_to_srgb;
 use crate::lut::{Lut3D, bake_display_lut};
 use crate::matrix::{Mat3, REC2020_TO_SRGB, mul_mat, mul_vec, wb_exposure_matrix};
 use crate::recipe::EditRecipe;
+use crate::zones::{Endpoints, LocalTone, ToneMask};
 use rayon::prelude::*;
 
 /// Điểm trắng tối đa của hàm Reinhard mở rộng (x = 16 → y = 1).
@@ -42,7 +49,9 @@ pub(crate) struct TransferLut {
     pub(crate) min_bits: u32,
     /// `2^max_exp`: trên ngưỡng này gọi hàm trực tiếp (hiếm, chỉ vùng cháy sáng cực mạnh).
     pub(crate) max_x: f32,
-    /// `f(2^-24) / 2^-24`: hệ số tuyến tính cho `x` rất nhỏ.
+    /// `f(0)`: khác 0 khi Blacks nâng điểm đen.
+    pub(crate) at_zero: f32,
+    /// `(f(2^-24) − f(0)) / 2^-24`: hệ số tuyến tính cho `x` rất nhỏ.
     pub(crate) low_slope: f32,
 }
 
@@ -57,11 +66,13 @@ impl TransferLut {
         let table = (0..=steps)
             .map(|i| f(f32::from_bits(min_bits + ((i as u32) << shift))))
             .collect();
+        let at_zero = f(0.0);
         Self {
             table,
             min_bits,
             max_x,
-            low_slope: f(min_x) / min_x,
+            at_zero,
+            low_slope: (f(min_x) - at_zero) / min_x,
         }
     }
 
@@ -70,7 +81,7 @@ impl TransferLut {
     pub(crate) fn eval(&self, x: f32, exact: impl Fn(f32) -> f32) -> f32 {
         let bits = x.to_bits();
         if x <= 0.0 || bits < self.min_bits {
-            return x.max(0.0) * self.low_slope;
+            return x.max(0.0) * self.low_slope + self.at_zero;
         }
         if x >= self.max_x {
             return exact(x);
@@ -85,16 +96,28 @@ impl TransferLut {
     }
 }
 
-/// Bước 5 + 6 gộp cho một kênh: contrast quanh 0.18 rồi Reinhard mở rộng.
-#[inline]
-pub(crate) fn tone_exact(x: f32, contrast_k: f32) -> f32 {
-    let x = x.max(0.0);
-    let c = if (contrast_k - 1.0).abs() > 1e-6 && x > 0.0 {
-        0.18 * (contrast_k * (x / 0.18).log2()).exp2()
-    } else {
-        x
-    };
-    (c * (1.0 + c / REINHARD_WHITE_SQ)) / (1.0 + c)
+/// Các phép sáng một biến theo từng kênh, từ sau Highlights / Shadows tới trước gamma: Whites /
+/// Blacks (bước 4), Contrast (bước 5), Reinhard mở rộng (bước 6).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ChannelTone {
+    /// Whites / Blacks.
+    endpoints: Endpoints,
+    /// Hệ số tương phản `k = 1 + contrast / 200`.
+    contrast_k: f32,
+}
+
+impl ChannelTone {
+    /// Tính trực tiếp cho một kênh scene-linear (âm coi như 0).
+    #[inline]
+    pub(crate) fn eval(&self, x: f32) -> f32 {
+        let x = self.endpoints.eval(x);
+        let c = if (self.contrast_k - 1.0).abs() > 1e-6 && x > 0.0 {
+            0.18 * (self.contrast_k * (x / 0.18).log2()).exp2()
+        } else {
+            x
+        };
+        (c * (1.0 + c / REINHARD_WHITE_SQ)) / (1.0 + c)
+    }
 }
 
 /// Gamma hiển thị `x^(1/2.4)` trên `[0, 1]`.
@@ -114,11 +137,13 @@ pub(crate) fn output_exact(x: f32) -> f32 {
 pub struct ColorPipeline {
     /// Ma trận gộp bước 2 (WB Bradford) + bước 3 (Exposure) trên Rec.2020 tuyến tính.
     wb_exp_mat: Mat3,
-    /// Hệ số tương phản `k = 1 + contrast / 200`.
-    pub(crate) contrast_k: f32,
+    /// Highlights, Shadows (−100..=100) và EV hiệu dụng, để dựng [`LocalTone`].
+    local: [f32; 3],
+    /// Whites / Blacks + Contrast + Reinhard theo từng kênh.
+    pub(crate) tone: ChannelTone,
     /// LUT 3D 65³ nướng sẵn các bước 7–10 (ADR-03).
     pub(crate) baked_lut: Lut3D,
-    /// Bảng tra bước 5 + 6 (contrast + Reinhard), miền `[2^-24, 2^12]`.
+    /// Bảng tra của [`Self::tone`], miền `[2^-24, 2^12]`.
     pub(crate) tone_lut: TransferLut,
     /// Bảng tra gamma `1/2.4`, miền `[2^-24, 2]` (đầu vào đã cắt ≤ 1).
     pub(crate) gamma_lut: TransferLut,
@@ -131,13 +156,17 @@ impl ColorPipeline {
     /// lập ba bảng hàm truyền ~ 85 nghìn mẫu, tổng cỡ vài ms).
     pub fn build(recipe: &EditRecipe, creative_lut: Option<&Lut3D>) -> Self {
         let wb_exp_mat = wb_exposure_matrix(recipe.effective_temp(), recipe.effective_tint(), recipe.effective_ev());
-        let contrast_k = 1.0 + recipe.basic.contrast / 200.0;
+        let tone = ChannelTone {
+            endpoints: Endpoints::new(recipe.basic.whites, recipe.basic.blacks),
+            contrast_k: 1.0 + recipe.basic.contrast / 200.0,
+        };
         let baked_lut = bake_display_lut(recipe, creative_lut);
         Self {
             wb_exp_mat,
-            contrast_k,
+            local: [recipe.basic.highlights, recipe.basic.shadows, recipe.effective_ev()],
+            tone,
             baked_lut,
-            tone_lut: TransferLut::build(12, |x| tone_exact(x, contrast_k)),
+            tone_lut: TransferLut::build(12, |x| tone.eval(x)),
             // Miền tới 2 (không phải 1): đầu vào bị cắt về đúng 1.0 (cháy sáng, màu bão hoà) vẫn
             // tra bảng, trúng đúng mốc f(1), thay vì rơi vào nhánh `powf` chậm.
             gamma_lut: TransferLut::build(1, gamma_exact),
@@ -157,6 +186,17 @@ impl ColorPipeline {
         mul_mat(&self.wb_exp_mat, input_to_rec2020)
     }
 
+    /// Phép Highlights / Shadows của recipe này, hoặc `None` nếu cả hai bằng 0 (khi đó không cần
+    /// dựng [`ToneMask`]).
+    ///
+    /// `input_to_rec2020`: ma trận từ không gian của điểm ảnh sẽ đưa vào [`LocalTone::apply`]
+    /// (ví dụ camera RGB đã WB as-shot) sang Rec.2020 tuyến tính, cùng ma trận đưa cho
+    /// [`Self::fused_input_matrix`].
+    pub fn local_tone(&self, input_to_rec2020: &Mat3) -> Option<LocalTone> {
+        let [highlights, shadows, ev] = self.local;
+        LocalTone::new(highlights, shadows, ev, input_to_rec2020)
+    }
+
     /// LUT hiển thị 65³ đã nướng (bước 7–10).
     pub fn baked_lut(&self) -> &Lut3D {
         &self.baked_lut
@@ -170,11 +210,12 @@ impl ColorPipeline {
 
     /// Như [`Self::process_pixel`] nhưng nhận ma trận đầu vào đã gộp WB + Exposure
     /// (từ [`Self::fused_input_matrix`]). Hot path của xuất full-size.
+    ///
+    /// Không gồm Highlights / Shadows: nhân hệ số cục bộ vào `rgb` trước nếu recipe có dùng.
     #[inline]
     pub fn process_with_matrix(&self, fused: &Mat3, rgb: [f32; 3]) -> [f32; 3] {
-        let k = self.contrast_k;
-        // Bước 2 + 3 (+ ma trận đầu vào), rồi bước 5 + 6 theo từng kênh.
-        let c = mul_vec(fused, rgb).map(|v| self.tone_lut.eval(v, |x| tone_exact(x, k)));
+        // Bước 2 + 3 (+ ma trận đầu vào), rồi Whites/Blacks và bước 5 + 6 theo từng kênh.
+        let c = mul_vec(fused, rgb).map(|v| self.tone_lut.eval(v, |x| self.tone.eval(x)));
         // Rec.2020 → Rec.709 tuyến tính, cắt [0, 1], gamma 1/2.4.
         let g24 = mul_vec(&REC2020_TO_SRGB, c).map(|v| self.gamma_lut.eval(v.min(1.0), gamma_exact));
         // Bước 7–10: LUT 65³ nội suy tứ diện.
@@ -201,31 +242,48 @@ impl ColorPipeline {
 
     /// Bản tính trực tiếp (không bảng tra) của [`Self::process_pixel`], dùng làm chuẩn trong test.
     pub fn process_pixel_exact(&self, rec2020_rgb: [f32; 3]) -> [f32; 3] {
-        let c = mul_vec(&self.wb_exp_mat, rec2020_rgb).map(|v| tone_exact(v, self.contrast_k));
+        let c = mul_vec(&self.wb_exp_mat, rec2020_rgb).map(|v| self.tone.eval(v));
         let g24 = mul_vec(&REC2020_TO_SRGB, c).map(gamma_exact);
         self.baked_lut.sample_tetrahedral(g24).map(output_exact)
     }
 
-    /// Xử lý song song một bộ đệm ảnh RGB Rec.2020 tuyến tính (`3 * pixels` phần tử `f32`)
-    /// sang bộ đệm sRGB 8-bit (`3 * pixels` byte `u8`).
+    /// Xử lý song song cả một ảnh RGB Rec.2020 tuyến tính sang sRGB 8-bit, đủ mọi bước kể cả
+    /// Highlights / Shadows. Cho ra đúng ảnh mà preview GPU vẽ từ cùng ảnh làm việc và cùng `mask`.
+    ///
+    /// - `width`: số điểm mỗi hàng; `src` xếp theo hàng, 3 `f32` mỗi điểm.
+    /// - `mask`: mask của chính ảnh này (chỉ được đọc khi recipe có Highlights / Shadows).
+    /// - `dst`: 3 byte mỗi điểm.
     ///
     /// # Panics
-    /// Khi `src_rgb_f32.len() != dst_srgb_u8.len()` hoặc độ dài không chia hết cho 3.
-    pub fn process_rgb_buffer_u8(&self, src_rgb_f32: &[f32], dst_srgb_u8: &mut [u8]) {
-        assert_eq!(src_rgb_f32.len(), dst_srgb_u8.len());
-        assert_eq!(src_rgb_f32.len() % 3, 0);
-
-        src_rgb_f32
-            .par_chunks_exact(3)
-            .zip(dst_srgb_u8.par_chunks_exact_mut(3))
-            .for_each(|(src, dst)| {
-                let out = self.process_pixel([src[0], src[1], src[2]]);
-                dst[0] = (out[0].clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
-                dst[1] = (out[1].clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
-                dst[2] = (out[2].clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+    /// Khi `src.len() != dst.len()` hoặc độ dài không chia hết cho `3 · width`.
+    pub fn process_image_u8(&self, width: usize, src: &[f32], mask: &ToneMask, dst: &mut [u8]) {
+        assert_eq!(src.len(), dst.len());
+        let row_len = width * 3;
+        assert_eq!(src.len() % row_len, 0);
+        let height = src.len() / row_len;
+        let local = self.local_tone(&IDENTITY);
+        src.par_chunks_exact(row_len)
+            .zip(dst.par_chunks_exact_mut(row_len))
+            .enumerate()
+            .for_each(|(y, (src, dst))| {
+                let mut px = src.as_chunks::<3>().0.to_vec();
+                if let Some(local) = &local {
+                    let v = (y as f32 + 0.5) / height as f32;
+                    let coeffs: Vec<[f32; 2]> = (0..width)
+                        .map(|x| mask.sample((x as f32 + 0.5) / width as f32, v))
+                        .collect();
+                    local.apply(&mut px, &coeffs);
+                }
+                self.process_batch_with_matrix(&self.wb_exp_mat, &mut px);
+                for (d, p) in dst.iter_mut().zip(px.iter().flatten()) {
+                    *d = (p.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                }
             });
     }
 }
+
+/// Ma trận đơn vị (điểm ảnh đã ở Rec.2020 tuyến tính).
+const IDENTITY: Mat3 = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 
 #[cfg(test)]
 mod tests {
@@ -241,7 +299,17 @@ mod tests {
         recipe.basic.contrast = 35.0;
         recipe.basic.exposure = 0.7;
         recipe.basic.temp_offset = 900.0;
-        let pipe = ColorPipeline::build(&recipe, None);
+        check_fast_path(&recipe);
+        for (whites, blacks) in [(60.0, 80.0), (-70.0, -90.0)] {
+            recipe.basic.whites = whites;
+            recipe.basic.blacks = blacks;
+            check_fast_path(&recipe);
+        }
+    }
+
+    /// So đường bảng tra với bản tính trực tiếp trên 200 nghìn màu và vài giá trị biên.
+    fn check_fast_path(recipe: &EditRecipe) {
+        let pipe = ColorPipeline::build(recipe, None);
         // LCG tất định: cường độ log-uniform 2^-20 … 2^10, cộng vài giá trị biên.
         let mut state = 0x1234_5678_9abc_def0u64;
         let mut next = || {
@@ -280,6 +348,30 @@ mod tests {
         // Nửa bước 16-bit là 7.6e-6; nửa bước 8-bit là 2e-3.
         assert!(worst_normal < 4e-6, "sai lệch vùng thường: {worst_normal}");
         assert!(worst_extreme < 1e-4, "sai lệch vùng cháy sáng: {worst_extreme}");
+    }
+
+    /// Highlights kéo nửa sáng xuống, Shadows nâng nửa tối lên, và mỗi thanh không đụng nửa kia.
+    #[test]
+    fn process_image_applies_highlights_and_shadows_locally() {
+        let (w, h) = (200, 100);
+        let src: Vec<f32> = (0..w * h)
+            .flat_map(|i| [if i % w < w / 2 { 0.01f32 } else { 1.4 }; 3])
+            .collect();
+        let mask = ToneMask::build(w, h, |x, y| src[(y * w + x) * 3]);
+        let render = |highlights, shadows| {
+            let mut recipe = EditRecipe::default();
+            recipe.basic.highlights = highlights;
+            recipe.basic.shadows = shadows;
+            let mut out = vec![0u8; src.len()];
+            ColorPipeline::build(&recipe, None).process_image_u8(w, &src, &mask, &mut out);
+            let at = |x: usize| i32::from(out[(50 * w + x) * 3]);
+            (at(20), at(180))
+        };
+        let (dark, bright) = render(0.0, 0.0);
+        let (d, b) = render(-100.0, 0.0);
+        assert!(b < bright - 25 && (d - dark).abs() <= 1, "highlights: {d} {b}");
+        let (d, b) = render(0.0, 100.0);
+        assert!(d > dark + 20 && (b - bright).abs() <= 1, "shadows: {d} {b}");
     }
 
     #[test]

@@ -2653,12 +2653,14 @@ dependencies = [
 name = "pa-desktop"
 version = "0.1.0"
 dependencies = [
+ "half",
  "image",
  "pa-ai",
  "pa-catalog",
  "pa-color",
  "pa-culling",
  "pa-jobs",
+ "pa-normalize",
  "pa-raw",
  "pa-render",
  "rayon",
@@ -2686,6 +2688,15 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "pa-normalize"
+version = "0.1.0"
+dependencies = [
+ "pa-ai",
+ "pa-color",
+ "serde",
 ]
 
 [[package]]

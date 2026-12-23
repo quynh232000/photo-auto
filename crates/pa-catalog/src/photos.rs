@@ -20,10 +20,14 @@ pub(crate) use photo_columns;
 /// Thứ tự mặc định của lưới: theo thời điểm chụp, ảnh thiếu thời điểm xếp cuối, rồi theo id.
 const ORDER: &str = " ORDER BY capture_time IS NULL, capture_time, id";
 
-/// Thêm điều kiện lọc vào câu truy vấn (sau `WHERE 1 = 1`).
-fn push_filter(q: &mut QueryBuilder<Sqlite>, f: &PhotoFilter) {
+/// Thêm điều kiện lọc vào câu truy vấn (sau `WHERE 1 = 1`). Bảng `photo` phải là bảng duy nhất ở
+/// mức ngoài của câu truy vấn, vì tên cột không kèm tên bảng.
+pub(crate) fn push_filter(q: &mut QueryBuilder<Sqlite>, f: &PhotoFilter) {
     if let Some(flag) = f.flag {
         q.push(" AND flag = ").push_bind(flag);
+    }
+    if let Some(flag) = f.exclude_flag {
+        q.push(" AND flag <> ").push_bind(flag);
     }
     if let Some(r) = f.min_rating {
         q.push(" AND rating >= ").push_bind(r);
@@ -123,6 +127,18 @@ impl Catalog {
         q.push(ORDER);
         q.push(" LIMIT ").push_bind(page.limit.clamp(1, 5000));
         q.push(" OFFSET ").push_bind(page.offset.max(0));
+        Ok(q.build_query_as().fetch_all(&self.pool).await?)
+    }
+
+    /// Mọi ảnh khớp bộ lọc, theo thứ tự mặc định, không phân trang. Dùng cho thao tác trên cả dự án;
+    /// lưới thì dùng [`Self::list_photos`].
+    ///
+    /// # Errors
+    /// Lỗi SQLite.
+    pub async fn photos(&self, filter: &PhotoFilter) -> Result<Vec<Photo>> {
+        let mut q = QueryBuilder::new(concat!("SELECT ", photo_columns!(), " FROM photo WHERE 1 = 1"));
+        push_filter(&mut q, filter);
+        q.push(ORDER);
         Ok(q.build_query_as().fetch_all(&self.pool).await?)
     }
 

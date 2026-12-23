@@ -1,6 +1,6 @@
 /**
  * @module modules/develop/components/develop-toolbar
- * Thanh trên cùng của Develop: quay lại Thư viện, tên ảnh + vị trí trong cuộn phim,
+ * Thanh trên cùng của Develop: quay lại màn trước, tên ảnh + vị trí trong cuộn phim,
  * Hoàn tác/Làm lại, ẩn/hiện panel trái · filmstrip · panel phải, xuất sidecar,
  * trạng thái lưu tự động và nút Xuất (mở hộp thoại Xuất, `Ctrl+Shift+E`).
  * Thông số chụp nằm dưới histogram; Trước/Sau và zoom nằm ở thanh dưới ảnh.
@@ -39,7 +39,9 @@ export interface DevelopToolbarProps {
   panels: PanelVisibility;
   /** Đang ghi sidecar. */
   sidecarBusy: boolean;
-  /** Quay lại Thư viện. */
+  /** Tên màn sẽ quay lại, vd. `Thư viện`. */
+  backLabel: string;
+  /** Quay lại màn trước. */
   onBack: () => void;
   /** Hoàn tác. */
   onUndo: () => void;
@@ -67,6 +69,7 @@ export function DevelopToolbar({
   canRedo,
   panels,
   sidecarBusy,
+  backLabel,
   onBack,
   onUndo,
   onRedo,
@@ -78,7 +81,7 @@ export function DevelopToolbar({
   return (
     <header className="bg-bar flex h-11 shrink-0 items-center gap-2 border-b border-black/50 px-2 text-[12.5px]">
       {/* Trái: quay lại + tên ảnh */}
-      <ToolBtn onClick={onBack} title="Quay lại Thư viện (Esc)">
+      <ToolBtn onClick={onBack} title={`Quay lại ${backLabel} (Esc)`}>
         <path d="M10 3L5 8l5 5" />
       </ToolBtn>
       <div className="h-4 w-px bg-neutral-700/60" />

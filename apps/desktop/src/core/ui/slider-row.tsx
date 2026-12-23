@@ -1,8 +1,8 @@
 /**
- * @module modules/develop/components/slider-row
- * Một hàng thanh trượt chỉnh màu kiểu ứng dụng chỉnh ảnh chuyên nghiệp: nhãn bên trái,
- * giá trị bên phải, thanh kéo bên dưới. Có thể tô dải màu cho thanh (nhiệt độ, tint, HSL)
- * hoặc tô phần lệch so với gốc. Nhấp đúp vào nhãn hoặc giá trị để đặt về mặc định.
+ * @module core/ui/slider-row
+ * Một hàng thanh trượt kiểu ứng dụng chỉnh ảnh chuyên nghiệp: nhãn bên trái, giá trị bên phải,
+ * thanh kéo bên dưới. Có thể tô dải màu cho thanh (nhiệt độ, tint, HSL) hoặc tô phần lệch so với
+ * gốc. Nhấp đúp vào nhãn hoặc giá trị để đặt về mặc định.
  */
 
 /** Thuộc tính của {@link SliderRow}. */
@@ -30,8 +30,20 @@ export interface SliderRowProps {
   /** Gọi khi nhấp đúp để đặt về mặc định. */
   onReset: () => void;
   /** Gọi khi bắt đầu một thao tác (nhấn chuột hoặc phím), dùng để ghi một mốc Undo. */
-  onCommitStart: () => void;
+  onCommitStart?: () => void;
+  /** Gọi khi kết thúc một thao tác (thả chuột hoặc phím), dùng khi việc áp giá trị tốn thời gian. */
+  onCommitEnd?: () => void;
+  /** Giải thích ngắn, hiện khi rê chuột vào nhãn (mặc định nhắc cách đặt lại). */
+  hint?: string;
+  /**
+   * Thả chuột thì nhả luôn focus, cho những màn dùng phím mũi tên vào việc khác. Thanh được chọn bằng
+   * phím `Tab` vẫn chỉnh được bằng mũi tên.
+   */
+  blurOnRelease?: boolean;
 }
+
+/** Lời nhắc cách đặt lại, luôn có trong tooltip. */
+const RESET_HINT = "Nhấp đúp để đặt lại";
 
 /** Định dạng số có dấu: `+12`, `0`, `-8`. */
 function signed(value: number): string {
@@ -53,6 +65,9 @@ export function SliderRow({
   onChange,
   onReset,
   onCommitStart,
+  onCommitEnd,
+  hint,
+  blurOnRelease = false,
 }: SliderRowProps) {
   const span = max - min;
   const pct = Math.min(100, Math.max(0, ((value - min) / span) * 100));
@@ -65,7 +80,7 @@ export function SliderRow({
       <div className="flex items-center justify-between text-[12.5px] leading-5">
         <button
           type="button"
-          title="Nhấp đúp để đặt lại"
+          title={hint ? `${hint}\n${RESET_HINT}` : RESET_HINT}
           onDoubleClick={onReset}
           className={`truncate text-left transition-colors ${
             changed ? "text-neutral-200" : "text-neutral-400"
@@ -75,7 +90,7 @@ export function SliderRow({
         </button>
         <button
           type="button"
-          title="Nhấp đúp để đặt lại"
+          title={RESET_HINT}
           onDoubleClick={onReset}
           className={`min-w-[3.5em] text-right text-[12px] tabular-nums ${
             changed ? "text-neutral-200" : "text-neutral-500"
@@ -102,12 +117,19 @@ export function SliderRow({
         <input
           type="range"
           aria-label={label}
+          aria-valuetext={display}
           min={min}
           max={max}
           step={step}
           value={value}
           onPointerDown={onCommitStart}
           onKeyDown={onCommitStart}
+          onPointerUp={(e) => {
+            onCommitEnd?.();
+            if (blurOnRelease) e.currentTarget.blur();
+          }}
+          onPointerCancel={onCommitEnd}
+          onKeyUp={onCommitEnd}
           onChange={(e) => onChange(Number(e.target.value))}
           className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
         />

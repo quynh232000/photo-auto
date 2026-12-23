@@ -256,6 +256,7 @@ mod tests {
             aperture: 1.8,
             focal_mm: 35.0,
             captured_at: Some(1_766_000_000),
+            body_serial: String::new(),
         }
     }
 

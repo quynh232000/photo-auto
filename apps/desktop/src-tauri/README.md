@@ -13,18 +13,30 @@ Rust shell của app desktop (crate `pa-desktop`, thuộc Cargo workspace gốc)
 | `src/export.rs`             | lô xuất = nhóm job `export`, mỗi ảnh một job `export.photo` (tối đa 3 ảnh cùng lúc) bằng `pa-render` (kèm LUT sáng tạo); tên file lập trước cho cả lô; tạm dừng/tiếp tục/huỷ/thử lại ảnh lỗi theo lô; báo cáo đọc từ DB |
 | `src/ai.rs`                 | `AiService` (một worker AI cho cả app, khởi động lười, lưu GPU bị chặn) và job `analyze_photo` (tối đa 2 ảnh cùng lúc) ghi mặt/embedding/độ nét vào catalog |
 | `src/culling.rs`            | lọc tự động: đọc kết quả phân tích, chạy `pa-culling`, ghi nhóm/điểm và áp cờ đề xuất; nhớ độ nghiêm theo dự án |
-| `src/develop.rs`            | tạo & cache đĩa `WorkingImage` (RGBA16F Rec.2020) từ `pa-raw` + `pa-color`                  |
-| `src/frame_server.rs`       | máy chủ HTTP loopback có token phiên phục vụ khung ảnh `RGBA16F` (ADR-09)                   |
+| `src/job_groups.rs`         | theo dõi các lượt job cùng loại nhóm (phân tích AI, đo ảnh): số ảnh chờ, số lỗi, huỷ mọi lượt đang chờ |
+| `src/measure.rs`            | job `measure_photo` cho Smart Normalize: mở mỗi RAW một lần, lưu số đo màu vào bảng `analysis` và ảnh đo 512 px; đo da ngay trước khi cân, từ ảnh đo đã lưu |
+| `src/proxy.rs`              | định dạng ảnh đo `RGB9E5` (`cache/normalize/<file_hash>.rgb9e5`, ~0,7 MB mỗi ảnh): đọc, ghi, thu nhỏ |
+| `src/normalize.rs`          | cân theo cảnh (05 §5): chạy `pa-normalize`, ghi cảnh và `recipe.normalize`; chỉnh, khoá, tách, gộp cảnh; đổi mục tiêu; áp phần chỉnh của một ảnh cho cả cảnh |
+| `src/normalize_report.rs`   | chỉ biên dịch khi test: đo độ đều trong cảnh trên một dự án thật (xem dưới) |
+| `src/develop.rs`            | tạo & cache đĩa `WorkingImage` (RGBA16F Rec.2020, đã khôi phục vùng cháy) từ `pa-raw` + `pa-color`; dựng mask Highlights / Shadows |
+| `src/frame_server.rs`       | máy chủ HTTP loopback có token phiên (ADR-09): khung ảnh `RGBA16F`, ảnh đo `RGB9E5` và mask tông `RG32F` của cả hai |
 | `src/presets.rs`            | lưu/xoá preset JSON, áp preset hàng loạt theo 05 §3, nhập preset Lightroom `.xmp`           |
 | `src/sidecar.rs`            | sidecar `.pa.json` (ADR-04): ghi tay, tự ghi khi bật thiết lập dự án, tìm ảnh chưa chỉnh có sidecar và khôi phục (catalog thắng) |
 | `src/project_settings.rs`   | `ProjectSettings` gửi UI (tự ghi sidecar…), đọc/ghi bảng `project_setting` của catalog       |
 | `src/luts.rs`               | kho LUT `.cube` theo nội dung (`<project>/luts/<sha256>.cube`), tra theo `lut_ref.hash` cho preview và xuất |
 | `src/protocol.rs`           | handler giao thức `pa://` phục vụ ảnh cache nhỏ (`thumbs/`, `previews/`) theo ADR-09        |
-| `src/commands.rs`           | lệnh cho UI: `app_info`, `pick_folder`, `project_*` (gồm `project_settings_*`), `library_*` (gồm `library_sidecar_candidates`, `library_restore_sidecars`), `develop_*`, `presets_*`, `export_*`, `ai_status`, `ai_restart`, `analysis_*`, `culling_*` |
+| `src/commands.rs`           | lệnh cho UI: `app_info`, `pick_folder`, `project_*` (gồm `project_settings_*`), `library_*` (gồm `library_sidecar_candidates`, `library_restore_sidecars`), `develop_*`, `presets_*`, `export_*`, `ai_status`, `ai_restart`, `analysis_*`, `culling_*`, `normalize_*` |
 | `tauri.conf.json`           | cấu hình Tauri: cửa sổ, CSP, dev URL, icon. **Không** có `productName` (ADR-11)             |
 | `tauri.brand.conf.json`     | sinh tự động từ `config/brand.json` (`pnpm brand-config`), gitignore                        |
 | `capabilities/default.json` | quyền của cửa sổ chính                                                                      |
 | `icons/`                    | icon tạm (sinh bằng `pnpm tauri icon`), thay khi có logo                                    |
 
 **Định danh:** `identifier` = `app.photoauto.desktop` là **tạm**. ADR-11 yêu cầu chốt trước bản phát hành đầu, không chứa tên thương mại, sau đó không đổi.
+**Đo Smart Normalize trên dự án thật** (đóng app trước; nên chạy trên một bản sao của thư mục dự án, đã cân ít nhất một lần):
+
+```powershell
+$env:PA_NORMALIZE_PROJECT = 'D:\dev\target\photo-auto\ban-sao-du-an'
+cargo test -p pa-desktop --lib normalize_report -- --ignored --nocapture
+```
+
 **Thêm lệnh mới:** viết hàm trong `src/commands.rs` (hoặc file con theo domain), thêm vào `generate_handler!`, thêm quyền vào capability nếu là lệnh plugin.

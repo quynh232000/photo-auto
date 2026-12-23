@@ -10,13 +10,18 @@ use crate::metadata::{SourceMetadata, build_ifds, jpeg_exif, normalize_source_ex
 use crate::profile::{ExportFormat, ExportProfile};
 use crate::sharpen::sharpen_rgb;
 use crate::tiff::{TiffTags, write_tiff16};
+use crate::working::orient;
 use image::imageops::FilterType;
 use image::{DynamicImage, ImageBuffer, ImageDecoder, ImageReader, Rgb};
-use pa_color::{ColorPipeline, EditRecipe, Lut3D, SRGB_TO_REC2020, camera_to_rec2020, srgb_to_linear};
-use pa_raw::{Orientation, RawFile};
+use pa_color::{
+    ColorPipeline, EditRecipe, HighlightRecovery, Lut3D, Mat3, SRGB_TO_REC2020, ToneMask, camera_to_rec2020,
+    srgb_to_linear,
+};
+use pa_raw::RawFile;
 use rayon::prelude::*;
 use std::fs::File;
 use std::io::{BufWriter, Write};
+use std::ops::Range;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -28,10 +33,12 @@ pub struct RenderTimings {
     /// Demosaic full-size (song song theo hàng).
     pub demosaic: Duration,
     /// Camera → Rec.2020, xoay theo EXIF, pipeline màu `pa-color` (song song theo hàng),
-    /// gồm cả [`Self::color_build`].
+    /// gồm cả [`Self::color_build`] và [`Self::tone_mask`].
     pub color: Duration,
     /// Phần của `color` dành cho dựng `ColorPipeline` (nướng LUT 65³ + bảng hàm truyền).
     pub color_build: Duration,
+    /// Phần của `color` dành cho dựng mask Highlights / Shadows; 0 nếu recipe không dùng.
+    pub tone_mask: Duration,
     /// Resize Lanczos3 (nếu có). Lượng tử hoá 8/16-bit nay nằm trong [`Self::color`].
     pub resize: Duration,
     /// Làm nét đầu ra (nếu `ExportProfile::sharpen_output` bật), song song theo dải.
@@ -58,16 +65,6 @@ pub struct RenderedOutput {
     pub height: u32,
     /// Dung lượng file đã ghi (byte).
     pub bytes: u64,
-}
-
-#[inline]
-fn map_oriented_coords(dx: usize, dy: usize, src_w: usize, src_h: usize, orientation: Orientation) -> (usize, usize) {
-    match orientation {
-        Orientation::Normal => (dx, dy),
-        Orientation::Rotate180 => (src_w - 1 - dx, src_h - 1 - dy),
-        Orientation::Rotate90Cw => (dy, src_h - 1 - dx),
-        Orientation::Rotate90Ccw => (src_w - 1 - dy, dx),
-    }
 }
 
 /// Xuất một ảnh RAW full-size sang `dest_path` theo `recipe` và `profile`.
@@ -110,39 +107,27 @@ pub fn render_raw_to_file_timed(
     t.pixels = cam_rgb.width * cam_rgb.height;
 
     let t0 = Instant::now();
-    let to_rec2020 = camera_to_rec2020(&cam_color.cam_to_srgb);
-    let pipeline = ColorPipeline::build(recipe, creative_lut);
-    t.color_build = t0.elapsed();
-    // Gộp camera → Rec.2020 với WB + Exposure: một phép nhân ma trận mỗi điểm ảnh.
-    let fused = pipeline.fused_input_matrix(&to_rec2020);
     let orientation = meta.orientation;
-
     let (oriented_w, oriented_h) = if orientation.swaps_axes() {
         (cam_rgb.height, cam_rgb.width)
     } else {
         (cam_rgb.width, cam_rgb.height)
     };
-    // Vùng cắt tính trên ảnh đã xoay theo EXIF (cùng quy ước với preview).
-    let crop = CropMap::new(recipe.crop.as_ref(), oriented_w, oriented_h);
-    let (dst_w, dst_h) = crop.map_or((oriented_w, oriented_h), |m| (m.width, m.height));
+    let recovery = HighlightRecovery::new(cam_color.as_shot_wb);
     let fetch = |x: usize, y: usize| {
-        let (sx, sy) = map_oriented_coords(x, y, cam_rgb.width, cam_rgb.height, orientation);
+        let (sx, sy) = orient(x, y, cam_rgb.width, cam_rgb.height, orientation);
         let idx = (sy * cam_rgb.width + sx) * 3;
-        [cam_rgb.data[idx], cam_rgb.data[idx + 1], cam_rgb.data[idx + 2]]
+        recovery.apply([cam_rgb.data[idx], cam_rgb.data[idx + 1], cam_rgb.data[idx + 2]])
     };
-
-    // Ảnh xoay 90°: đi theo cột đích trong mỗi dải để đọc nguồn theo hàng (liền bộ nhớ).
-    let quantized = render_quantized(
-        dst_w,
-        dst_h,
-        profile.format,
-        orientation.swaps_axes(),
-        |dx, dy| match &crop {
-            Some(m) => m.sample(dx, dy, &fetch),
-            None => fetch(dx, dy),
-        },
-        |px| pipeline.process_batch_with_matrix(&fused, px),
-    );
+    let input = ColorInput {
+        width: oriented_w,
+        height: oriented_h,
+        to_rec2020: camera_to_rec2020(&cam_color.cam_to_srgb),
+        // Ảnh xoay 90°: đi theo cột đích trong mỗi dải để đọc nguồn theo hàng (liền bộ nhớ).
+        column_order: orientation.swaps_axes(),
+        fetch: &fetch,
+    };
+    let (quantized, dst_w, dst_h) = render_color(&input, recipe, creative_lut, profile.format, &mut t);
     drop(cam_rgb);
     t.color = t0.elapsed();
 
@@ -174,14 +159,9 @@ pub fn render_jpeg_to_file(
     let img = DynamicImage::from_decoder(decoder)?.to_rgb8();
     let (w, h) = img.dimensions();
     let raw_pixels = img.as_raw();
-    let pipeline = ColorPipeline::build(recipe, creative_lut);
-    let fused = pipeline.fused_input_matrix(&SRGB_TO_REC2020);
     // Đầu vào 8-bit chỉ có 256 mức: giải mã sRGB → tuyến tính bằng bảng.
     let to_linear: [f32; 256] = std::array::from_fn(|v| srgb_to_linear(v as f32 / 255.0));
-
     let width = w as usize;
-    let crop = CropMap::new(recipe.crop.as_ref(), width, h as usize);
-    let (dst_w, dst_h) = crop.map_or((width, h as usize), |m| (m.width, m.height));
     let fetch = |x: usize, y: usize| {
         let i = (y * width + x) * 3;
         [
@@ -190,17 +170,15 @@ pub fn render_jpeg_to_file(
             to_linear[usize::from(raw_pixels[i + 2])],
         ]
     };
-    let quantized = render_quantized(
-        dst_w,
-        dst_h,
-        profile.format,
-        false,
-        |dx, dy| match &crop {
-            Some(m) => m.sample(dx, dy, &fetch),
-            None => fetch(dx, dy),
-        },
-        |px| pipeline.process_batch_with_matrix(&fused, px),
-    );
+    let input = ColorInput {
+        width,
+        height: h as usize,
+        to_rec2020: SRGB_TO_REC2020,
+        column_order: false,
+        fetch: &fetch,
+    };
+    let mut t = RenderTimings::default();
+    let (quantized, dst_w, dst_h) = render_color(&input, recipe, creative_lut, profile.format, &mut t);
 
     let source = source_exif.map_or(SourceMetadata::None, SourceMetadata::Exif);
     encode_quantized(
@@ -210,8 +188,108 @@ pub fn render_jpeg_to_file(
         dest_path,
         profile,
         &source,
-        &mut RenderTimings::default(),
+        &mut t,
     )
+}
+
+/// Ảnh nguồn tuyến tính cho khâu màu, đã xoay theo EXIF và **chưa cắt**.
+struct ColorInput<'a, F> {
+    /// Chiều rộng (px).
+    width: usize,
+    /// Chiều cao (px).
+    height: usize,
+    /// Ma trận từ không gian của `fetch` (camera RGB đã WB, hoặc sRGB tuyến tính) sang Rec.2020.
+    to_rec2020: Mat3,
+    /// Trong mỗi dải đi theo cột thay vì theo hàng (xem [`BAND_ROWS`]).
+    column_order: bool,
+    /// Đọc điểm ảnh `(x, y)`; chỉ được gọi với toạ độ trong ảnh.
+    fetch: &'a F,
+}
+
+/// Khâu màu dùng chung cho mọi loại nguồn: cắt/xoay theo recipe rồi chạy toàn bộ pipeline màu.
+///
+/// Mask Highlights / Shadows dựng trên ảnh chưa cắt và tra theo toạ độ nguồn, nên đổi khung cắt
+/// không làm đổi tông, đúng như preview. Ghi `color_build` và `tone_mask` vào `t`.
+///
+/// Trả bộ đệm đã lượng tử theo `format` cùng chiều rộng và chiều cao của nó (px).
+fn render_color<F: Fn(usize, usize) -> [f32; 3] + Sync>(
+    input: &ColorInput<'_, F>,
+    recipe: &EditRecipe,
+    creative_lut: Option<&Lut3D>,
+    format: ExportFormat,
+    t: &mut RenderTimings,
+) -> (Quantized, usize, usize) {
+    let (width, height, fetch) = (input.width, input.height, input.fetch);
+    let t0 = Instant::now();
+    let pipeline = ColorPipeline::build(recipe, creative_lut);
+    t.color_build = t0.elapsed();
+    // Gộp ma trận đầu vào với WB + Exposure: một phép nhân ma trận mỗi điểm ảnh.
+    let fused = pipeline.fused_input_matrix(&input.to_rec2020);
+
+    let t0 = Instant::now();
+    let local = pipeline.local_tone(&input.to_rec2020).map(|tone| {
+        let luminance = |x: usize, y: usize| tone.luminance(fetch(x, y));
+        let mask = if input.column_order {
+            ToneMask::build_by_columns(width, height, luminance)
+        } else {
+            ToneMask::build(width, height, luminance)
+        };
+        t.tone_mask = t0.elapsed();
+        (tone, mask)
+    });
+
+    let crop = CropMap::new(recipe.crop.as_ref(), width, height);
+    let (dst_w, dst_h) = crop.map_or((width, height), |m| (m.width, m.height));
+    let source_uv = |[dx, dy]: [usize; 2]| match &crop {
+        Some(m) => m.source_uv(dx, dy),
+        None => [(dx as f32 + 0.5) / width as f32, (dy as f32 + 0.5) / height as f32],
+    };
+    // Ảnh đích không xoay so với nguồn (hầu hết ảnh): nội suy mask theo dải, nhanh hơn nhiều so với
+    // nội suy hai chiều từng điểm.
+    let aligned = crop.as_ref().is_none_or(CropMap::is_axis_aligned);
+    let columns = match &local {
+        Some((_, mask)) if aligned => mask.columns((0..dst_w).map(|dx| source_uv([dx, 0])[0])),
+        _ => Vec::new(),
+    };
+    let quantized = render_quantized(
+        dst_w,
+        dst_h,
+        format,
+        input.column_order,
+        |dx, dy| match &crop {
+            Some(m) => m.sample(dx, dy, fetch),
+            None => fetch(dx, dy),
+        },
+        |band_rows| {
+            let y0 = band_rows.start;
+            let band = match &local {
+                Some((_, mask)) if aligned => Some(mask.band(band_rows.map(|dy| source_uv([0, dy])[1]))),
+                _ => None,
+            };
+            let (local, columns, pipeline, fused) = (&local, &columns, &pipeline, &fused);
+            move |px: &mut [[f32; 3]], at: &[[usize; 2]]| {
+                if let Some((tone, mask)) = local {
+                    let mut coeffs = [[0.0f32; 2]; BATCH];
+                    match &band {
+                        Some(band) => {
+                            for (c, &[dx, dy]) in coeffs.iter_mut().zip(at) {
+                                *c = band.at(columns[dx], dy - y0);
+                            }
+                        }
+                        None => {
+                            for (c, &p) in coeffs.iter_mut().zip(at) {
+                                let [u, v] = source_uv(p);
+                                *c = mask.sample(u, v);
+                            }
+                        }
+                    }
+                    tone.apply(px, &coeffs[..px.len()]);
+                }
+                pipeline.process_batch_with_matrix(fused, px);
+            }
+        },
+    );
+    (quantized, dst_w, dst_h)
 }
 
 /// Số hàng đích mỗi tác vụ rayon của vòng lặp màu.
@@ -238,22 +316,24 @@ const BATCH: usize = 64;
 /// dải [`BAND_ROWS`] hàng.
 ///
 /// - `source(dx, dy)`: điểm ảnh đầu vào (chưa xử lý màu) của điểm đích `(dx, dy)`.
-/// - `process`: xử lý màu tại chỗ một lô điểm ảnh, ra sRGB `[0, 1]`.
+/// - `band(rows)`: gọi một lần cho mỗi dải hàng đích, trả hàm `process(px, at)` xử lý màu tại chỗ một
+///   lô tối đa [`BATCH`] điểm ảnh của dải đó, ra sRGB `[0, 1]`; `at[i]` là toạ độ đích `[dx, dy]` của
+///   `px[i]`. Nhờ vậy dữ liệu tính sẵn theo dải chỉ dựng một lần.
 /// - `column_order`: trong mỗi dải đi theo cột thay vì theo hàng (dùng khi nguồn bị xoay 90°).
-fn render_quantized(
+fn render_quantized<P: Fn(&mut [[f32; 3]], &[[usize; 2]])>(
     width: usize,
     height: usize,
     format: ExportFormat,
     column_order: bool,
     source: impl Fn(usize, usize) -> [f32; 3] + Sync,
-    process: impl Fn(&mut [[f32; 3]]) + Sync,
+    band: impl Fn(Range<usize>) -> P + Sync,
 ) -> Quantized {
     let bands = Bands {
         width,
         height,
         column_order,
         source: &source,
-        process: &process,
+        band: &band,
     };
     match format {
         ExportFormat::Jpeg { .. } => Quantized::U8(bands.fill(|v| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8)),
@@ -262,18 +342,19 @@ fn render_quantized(
 }
 
 /// Tham số chung của [`render_quantized`].
-struct Bands<'a, S, P> {
+struct Bands<'a, S, B> {
     width: usize,
     height: usize,
     column_order: bool,
     source: &'a S,
-    process: &'a P,
+    band: &'a B,
 }
 
-impl<S, P> Bands<'_, S, P>
+impl<S, B, P> Bands<'_, S, B>
 where
     S: Fn(usize, usize) -> [f32; 3] + Sync,
-    P: Fn(&mut [[f32; 3]]) + Sync,
+    B: Fn(Range<usize>) -> P + Sync,
+    P: Fn(&mut [[f32; 3]], &[[usize; 2]]),
 {
     /// Gom tối đa [`BATCH`] điểm ảnh theo thứ tự duyệt, xử lý màu cả lô, rồi lượng tử vào đúng
     /// vị trí trong dải.
@@ -288,12 +369,14 @@ where
             .for_each(|(band, chunk)| {
                 let y0 = band * BAND_ROWS;
                 let rows = chunk.len() / row_len;
+                let process = (self.band)(y0..y0 + rows);
                 let mut px = [[0.0f32; 3]; BATCH];
-                let mut at = [0usize; BATCH];
+                let mut at = [[0usize; 2]; BATCH];
                 let mut n = 0;
-                let flush = |px: &mut [[f32; 3]; BATCH], at: &[usize; BATCH], n: usize, chunk: &mut [T]| {
-                    (self.process)(&mut px[..n]);
-                    for (o, &i) in px[..n].iter().zip(&at[..n]) {
+                let flush = |px: &mut [[f32; 3]; BATCH], at: &[[usize; 2]; BATCH], n: usize, chunk: &mut [T]| {
+                    process(&mut px[..n], &at[..n]);
+                    for (o, &[dx, dy]) in px[..n].iter().zip(&at[..n]) {
+                        let i = (dy - y0) * row_len + dx * 3;
                         chunk[i] = quantize(o[0]);
                         chunk[i + 1] = quantize(o[1]);
                         chunk[i + 2] = quantize(o[2]);
@@ -301,7 +384,7 @@ where
                 };
                 let mut visit = |dx: usize, r: usize, chunk: &mut [T]| {
                     px[n] = (self.source)(dx, y0 + r);
-                    at[n] = r * row_len + dx * 3;
+                    at[n] = [dx, y0 + r];
                     n += 1;
                     if n == BATCH {
                         flush(&mut px, &at, n, chunk);
@@ -489,7 +572,7 @@ mod tests {
     fn encodes_jpeg_and_tiff16_atomically() {
         let dir = tempdir().expect("tempdir");
         let gray = |_: usize, _: usize| [0.5f32; 3];
-        let keep = |_: &mut [[f32; 3]]| {};
+        let keep = |_: Range<usize>| |_: &mut [[f32; 3]], _: &[[usize; 2]]| {};
         let mut t = RenderTimings::default();
 
         let jpg = dir.path().join("out.jpg");
@@ -524,7 +607,7 @@ mod tests {
             ]
         };
         // Xử lý theo lô phải ghi đúng vị trí: đảo kênh để lộ lỗi ghép sai chỗ.
-        let swap = |px: &mut [[f32; 3]]| px.iter_mut().for_each(|p| p.reverse());
+        let swap = |_: Range<usize>| |px: &mut [[f32; 3]], _: &[[usize; 2]]| px.iter_mut().for_each(|p| p.reverse());
         let fmt = ExportFormat::Tiff16;
         let (Quantized::U16(a), Quantized::U16(b)) = (
             render_quantized(w, h, fmt, false, f, swap),
@@ -695,6 +778,61 @@ mod tests {
             "sharp.tif",
         );
         assert!(sharp > plain + 2000, "plain={plain} sharp={sharp}");
+    }
+
+    /// Highlights / Shadows khi xuất: mỗi thanh chỉ chỉnh vùng của mình, và cắt ảnh không làm đổi
+    /// tông của phần còn lại (mask dựng trên ảnh chưa cắt).
+    #[test]
+    fn local_tone_is_zoned_and_independent_of_crop() {
+        let dir = tempdir().expect("tempdir");
+        let src = dir.path().join("sáng tối.tif");
+        // Ba dải dọc: tối, giữa, sáng, có vân nhẹ để mask không phẳng.
+        image::RgbImage::from_fn(180, 90, |x, y| {
+            let base = [24u8, 118, 244][(x / 60) as usize];
+            image::Rgb([base + ((x + y) % 5) as u8; 3])
+        })
+        .save(&src)
+        .expect("save src");
+        let profile = ExportProfile {
+            format: ExportFormat::Tiff16,
+            ..ExportProfile::default()
+        };
+        let render = |recipe: &EditRecipe, name: &str| {
+            let out = dir.path().join(name);
+            render_jpeg_to_file(&src, recipe, None, &out, &profile).expect("render");
+            image::open(&out).expect("open").to_rgb16()
+        };
+        let mean = |img: &ImageBuffer<Rgb<u16>, Vec<u16>>, x0: u32| {
+            let sum: u64 = (0..20)
+                .flat_map(|x| (30..60).map(move |y| (x0 + x, y)))
+                .map(|(x, y)| u64::from(img.get_pixel(x, y)[1]))
+                .sum();
+            (sum / 600) as i64
+        };
+
+        let plain = render(&EditRecipe::default(), "plain.tif");
+        let mut recipe = EditRecipe::default();
+        recipe.basic.highlights = -100.0;
+        recipe.basic.shadows = 100.0;
+        let edited = render(&recipe, "edited.tif");
+        assert!(mean(&edited, 20) > mean(&plain, 20) + 5_000, "vùng tối phải sáng lên");
+        assert!(mean(&edited, 140) < mean(&plain, 140) - 4_000, "vùng sáng phải tối đi");
+
+        // Cắt lấy nửa phải: từng điểm ảnh trùng với phần tương ứng của ảnh không cắt.
+        recipe.crop = Some(pa_color::CropRect {
+            x: 0.5,
+            y: 0.0,
+            w: 0.5,
+            h: 1.0,
+            angle: 0.0,
+        });
+        let cropped = render(&recipe, "cropped.tif");
+        assert_eq!(cropped.dimensions(), (90, 90));
+        let worst = cropped
+            .enumerate_pixels()
+            .map(|(x, y, p)| (i32::from(p[1]) - i32::from(edited.get_pixel(x + 90, y)[1])).abs())
+            .max();
+        assert_eq!(worst, Some(0));
     }
 
     /// Vùng cắt quyết định kích thước file xuất và nội dung lấy từ đúng phần ảnh gốc.

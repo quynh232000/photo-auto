@@ -10,16 +10,20 @@ import {
   defaultRecipe,
   type EditRecipe,
   type HslAdjust,
+  normalizedTemp,
 } from "@photo-auto/gl-pipeline";
 import { useState } from "react";
+import { deepEqual } from "@/core/lib/deep-equal";
+import { SliderRow } from "@/core/ui";
 import { pickCubeLut } from "../api/develop.api";
 import { toActiveLut, useSeedLutCache } from "../hooks/use-creative-lut-sync";
 import type { Size } from "../lib/crop-geometry";
+import { TEMPERATURE_SCALE } from "../lib/temperature";
 import { useDevelopStore } from "../store/develop.store";
 import { CollapsibleSection } from "./collapsible-section";
 import { CropPanel } from "./crop-panel";
 import { HistogramChart } from "./histogram-chart";
-import { SliderRow } from "./slider-row";
+import { SceneSection } from "./scene-section";
 import { ToneCurveEditor } from "./tone-curve-editor";
 
 /** Thông số chụp tóm tắt hiển thị dưới histogram. */
@@ -42,6 +46,8 @@ export interface DevelopControlsProps {
   size: Size | null;
   /** Kích thước ảnh gốc cùng hướng (px), để hiện kích thước file xuất khi cắt. */
   sourceSize: Size | null;
+  /** Chuyển phơi sáng và cân bằng trắng của ảnh này thành chỉnh chung cho cả cảnh. */
+  onApplyToScene: () => void;
 }
 
 type HslChannelKey = keyof HslAdjust;
@@ -93,15 +99,10 @@ function formatShutter(s: number | null): string | null {
   return `1/${Math.round(1 / s)}`;
 }
 
-/** So sánh nông hai object số (dùng để biết một mục đã bị chỉnh hay chưa). */
-function differs<T extends object>(a: T, b: T): boolean {
-  return JSON.stringify(a) !== JSON.stringify(b);
-}
-
 const DEFAULTS = defaultRecipe();
 
 /** Panel phải chứa toàn bộ công cụ chỉnh màu của màn hình Develop. */
-export function DevelopControls({ shot, size, sourceSize }: DevelopControlsProps) {
+export function DevelopControls({ shot, size, sourceSize, onApplyToScene }: DevelopControlsProps) {
   const [hslField, setHslField] = useState<HslField>("h");
   const [curveMode, setCurveMode] = useState<CurveMode>("point");
   const [lutError, setLutError] = useState<string | null>(null);
@@ -168,17 +169,19 @@ export function DevelopControls({ shot, size, sourceSize }: DevelopControlsProps
     updateRecipe((prev) => ({ ...prev, lut_ref: null }), "Bỏ LUT", true);
   };
 
-  const effectiveTemp = Math.round(6500 + recipe.basic.temp_offset);
-  const basicModified = differs(recipe.basic, DEFAULTS.basic);
-  const curveModified = differs(recipe.tone_curve, DEFAULTS.tone_curve);
-  const hslModified = differs(recipe.hsl, DEFAULTS.hsl);
+  /** Nhiệt độ màu trước khi chỉnh tay: 6500 K, hoặc kết quả cân theo cảnh. */
+  const baseTemp = Math.round(normalizedTemp(recipe));
+  const temp = TEMPERATURE_SCALE.clamp(baseTemp + recipe.basic.temp_offset);
+  const basicModified = !deepEqual(recipe.basic, DEFAULTS.basic);
+  const curveModified = !deepEqual(recipe.tone_curve, DEFAULTS.tone_curve);
+  const hslModified = !deepEqual(recipe.hsl, DEFAULTS.hsl);
   const anyModified = basicModified || curveModified || hslModified || recipe.lut_ref !== null;
 
   const shotParts = shot
     ? [
         shot.iso ? `ISO ${shot.iso}` : null,
         shot.focalMm ? `${Math.round(shot.focalMm)} mm` : null,
-        shot.aperture ? `f/${shot.aperture}` : null,
+        shot.aperture ? `f/${Number(shot.aperture.toFixed(1))}` : null,
         formatShutter(shot.shutterS),
       ]
     : [];
@@ -199,6 +202,14 @@ export function DevelopControls({ shot, size, sourceSize }: DevelopControlsProps
         {/* ── Cắt & Xoay ── */}
         <CropPanel size={size} sourceSize={sourceSize} />
 
+        {/* ── Cân theo cảnh (chỉ khi ảnh thuộc một cảnh) ── */}
+        <SceneSection
+          recipe={recipe}
+          onCommitStart={() => setCommitNext(true)}
+          onEdit={applyEdit}
+          onApplyToScene={onApplyToScene}
+        />
+
         {/* ── Cơ bản ── */}
         <CollapsibleSection
           title="Cơ bản"
@@ -211,18 +222,18 @@ export function DevelopControls({ shot, size, sourceSize }: DevelopControlsProps
           <div className="flex flex-col gap-1.5">
             <SliderRow
               {...basicSlider("temp_offset", "Nhiệt độ")}
-              value={effectiveTemp}
-              min={2500}
-              max={12000}
-              step={50}
-              display={`${effectiveTemp} K`}
+              {...TEMPERATURE_SCALE.slider}
+              value={TEMPERATURE_SCALE.toPosition(temp)}
+              origin={TEMPERATURE_SCALE.toPosition(baseTemp)}
+              display={`${temp} K`}
               track="linear-gradient(to right, #3b6fd6, #d9d9d9, #e0b331)"
-              onChange={(v) =>
+              onChange={(v) => {
+                const kelvin = TEMPERATURE_SCALE.fromPosition(v);
                 applyEdit(
-                  (p) => ({ ...p, basic: { ...p.basic, temp_offset: v - 6500 } }),
-                  `Nhiệt độ ${v} K`,
-                )
-              }
+                  (p) => ({ ...p, basic: { ...p.basic, temp_offset: kelvin - baseTemp } }),
+                  `Nhiệt độ ${kelvin} K`,
+                );
+              }}
             />
             <SliderRow
               {...basicSlider("tint_offset", "Sắc độ (Tint)")}
@@ -248,6 +259,10 @@ export function DevelopControls({ shot, size, sourceSize }: DevelopControlsProps
               }
             />
             <SliderRow {...basicSlider("contrast", "Tương phản")} min={-100} max={100} />
+            <SliderRow {...basicSlider("highlights", "Vùng sáng")} min={-100} max={100} />
+            <SliderRow {...basicSlider("shadows", "Vùng tối")} min={-100} max={100} />
+            <SliderRow {...basicSlider("whites", "Điểm trắng")} min={-100} max={100} />
+            <SliderRow {...basicSlider("blacks", "Điểm đen")} min={-100} max={100} />
           </div>
 
           <GroupLabel>Sắc thái</GroupLabel>

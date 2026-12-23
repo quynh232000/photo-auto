@@ -11,6 +11,7 @@
  */
 import type { CropRect } from "@photo-auto/gl-pipeline";
 import { useRef, useState } from "react";
+import { SliderRow } from "@/core/ui";
 import {
   ASPECTS,
   applyRatio,
@@ -28,7 +29,6 @@ import {
 } from "../lib/crop-geometry";
 import { type CropGuide, useDevelopStore } from "../store/develop.store";
 import { CollapsibleSection } from "./collapsible-section";
-import { SliderRow } from "./slider-row";
 
 /** Thuộc tính của {@link CropPanel}. */
 export interface CropPanelProps {

@@ -13,14 +13,22 @@ import { IconButton, Kbd, Segmented } from "@/core/ui";
 import { BURST_SHORTCUTS } from "@/modules/culling";
 import { CROP_SHORTCUTS, DEVELOP_SHORTCUTS } from "@/modules/develop";
 import { LIBRARY_SHORTCUTS } from "@/modules/library";
+import { NORMALIZE_SHORTCUTS } from "@/modules/normalize";
 import { KeyboardMap } from "./keyboard-map";
 import { useShortcutsStore } from "./shortcuts.store";
 
 const SCREENS: ReadonlyArray<ShortcutScreen> = [
   LIBRARY_SHORTCUTS,
   BURST_SHORTCUTS,
+  NORMALIZE_SHORTCUTS,
   DEVELOP_SHORTCUTS,
   CROP_SHORTCUTS,
+];
+
+/** Màn hiện sẵn khi mở bảng, theo đầu đường dẫn. */
+const BY_ROUTE: ReadonlyArray<[string, ShortcutScreen]> = [
+  ["/develop", DEVELOP_SHORTCUTS],
+  ["/normalize", NORMALIZE_SHORTCUTS],
 ];
 
 /** Phím dùng được ở mọi màn. */
@@ -108,7 +116,7 @@ function ShortcutsSheet({ held }: { held: ReadonlySet<KeyName> }) {
   const [screenId, setScreenId] = useState(
     () =>
       document.querySelector<HTMLElement>("[data-shortcuts]")?.dataset.shortcuts ??
-      (pathname.startsWith("/develop") ? DEVELOP_SHORTCUTS.id : LIBRARY_SHORTCUTS.id),
+      (BY_ROUTE.find(([route]) => pathname.startsWith(route))?.[1] ?? LIBRARY_SHORTCUTS).id,
   );
   const screen = SCREENS.find((s) => s.id === screenId) ?? LIBRARY_SHORTCUTS;
   /** Phím đang rê chuột trên sơ đồ, hoặc tổ hợp của dòng đang rê trong danh sách. */

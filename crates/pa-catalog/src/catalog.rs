@@ -7,6 +7,7 @@
 //!   cache/thumbs/               thumbnail 320 px
 //!   cache/previews/             preview 2048 px
 //!   cache/develop/              ảnh làm việc f16 nén zstd (LRU)
+//!   cache/normalize/            ảnh đo thu nhỏ của Smart Normalize
 //!   masks/                      mask AI và mask cọ
 //! ```
 //! Chỉ Rust core ghi vào đây (UI đọc qua lệnh). Migration chạy tự động khi mở.
@@ -36,6 +37,8 @@ pub struct CatalogPaths {
     pub previews: PathBuf,
     /// Ảnh làm việc f16 (cache develop).
     pub develop: PathBuf,
+    /// Ảnh đo thu nhỏ, tuyến tính (cache Smart Normalize).
+    pub normalize: PathBuf,
     /// Mask.
     pub masks: PathBuf,
 }
@@ -50,13 +53,21 @@ impl CatalogPaths {
             thumbs: cache.join("thumbs"),
             previews: cache.join("previews"),
             develop: cache.join("develop"),
+            normalize: cache.join("normalize"),
             masks: root.join("masks"),
         }
     }
 
     /// Tạo mọi thư mục con còn thiếu.
     fn ensure_dirs(&self) -> Result<()> {
-        for d in [&self.root, &self.thumbs, &self.previews, &self.develop, &self.masks] {
+        for d in [
+            &self.root,
+            &self.thumbs,
+            &self.previews,
+            &self.develop,
+            &self.normalize,
+            &self.masks,
+        ] {
             std::fs::create_dir_all(d).map_err(|source| CatalogError::Io {
                 path: d.clone(),
                 source,

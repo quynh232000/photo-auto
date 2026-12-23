@@ -4,16 +4,19 @@
  * kích thước ô lưới, tiến độ nhập nền và lời nhắc khôi phục sidecar `.pa.json`.
  */
 import { create } from "zustand";
+import {
+  NO_SELECTION,
+  type Selection,
+  selectOne,
+  selectRange,
+  toggleOne,
+} from "@/core/lib/selection";
 import type { ColorLabel, Flag, PhotoFilter } from "../types";
 
 /** Trạng thái UI của màn hình Thư viện. */
-export interface LibraryState {
+export interface LibraryState extends Selection {
   /** Bộ lọc đang áp dụng cho lưới. */
   filter: PhotoFilter;
-  /** Danh sách id ảnh đang được chọn. */
-  selectedIds: number[];
-  /** Ảnh đang được trỏ (dùng cho điều hướng bàn phím và chọn dải Shift+Click). */
-  activeId: number | null;
   /** Ảnh đang mở chế độ xem lớn (Loupe), `null` nếu đang ở chế độ lưới. */
   loupePhotoId: number | null;
   /** Nhóm chụp liên tiếp đang mở màn duyệt, `null` nếu không mở. */
@@ -71,9 +74,8 @@ export interface LibraryState {
 }
 
 const initialState = {
+  ...NO_SELECTION,
   filter: {} as PhotoFilter,
-  selectedIds: [] as number[],
-  activeId: null as number | null,
   loupePhotoId: null as number | null,
   burstReviewId: null as number | null,
   tileSize: 200,
@@ -86,43 +88,26 @@ const initialState = {
 export const useLibraryStore = create<LibraryState>((set) => ({
   ...initialState,
 
-  setFlagFilter: (flag) =>
-    set((s) => ({ filter: { ...s.filter, flag }, selectedIds: [], activeId: null })),
+  setFlagFilter: (flag) => set((s) => ({ filter: { ...s.filter, flag }, ...NO_SELECTION })),
   setMinRatingFilter: (minRating) =>
-    set((s) => ({ filter: { ...s.filter, minRating }, selectedIds: [], activeId: null })),
+    set((s) => ({ filter: { ...s.filter, minRating }, ...NO_SELECTION })),
   setColorLabelFilter: (colorLabel) =>
-    set((s) => ({ filter: { ...s.filter, colorLabel }, selectedIds: [], activeId: null })),
+    set((s) => ({ filter: { ...s.filter, colorLabel }, ...NO_SELECTION })),
   setSourceFilter: (sourceId) =>
-    set((s) => ({ filter: { ...s.filter, sourceId }, selectedIds: [], activeId: null })),
+    set((s) => ({ filter: { ...s.filter, sourceId }, ...NO_SELECTION })),
   setMinScoreFilter: (minScore) =>
-    set((s) => ({ filter: { ...s.filter, minScore }, selectedIds: [], activeId: null })),
+    set((s) => ({ filter: { ...s.filter, minScore }, ...NO_SELECTION })),
   setCollapseBursts: (collapse) =>
     set((s) => ({
       filter: { ...s.filter, collapseBursts: collapse || undefined },
-      selectedIds: [],
-      activeId: null,
+      ...NO_SELECTION,
     })),
-  clearFilters: () => set({ filter: {}, selectedIds: [], activeId: null }),
+  clearFilters: () => set({ filter: {}, ...NO_SELECTION }),
 
-  selectSingle: (id) => set({ selectedIds: [id], activeId: id }),
-  toggleSelect: (id) =>
-    set((s) => {
-      const exists = s.selectedIds.includes(id);
-      const next = exists ? s.selectedIds.filter((x) => x !== id) : [...s.selectedIds, id];
-      return { selectedIds: next, activeId: id };
-    }),
-  selectRange: (orderedIds, targetId) =>
-    set((s) => {
-      const anchor = s.activeId ?? targetId;
-      const a = orderedIds.indexOf(anchor);
-      const b = orderedIds.indexOf(targetId);
-      if (a === -1 || b === -1) {
-        return { selectedIds: [targetId], activeId: targetId };
-      }
-      const [start, end] = a < b ? [a, b] : [b, a];
-      return { selectedIds: orderedIds.slice(start, end + 1), activeId: targetId };
-    }),
-  clearSelection: () => set({ selectedIds: [], activeId: null }),
+  selectSingle: (id) => set(selectOne(id)),
+  toggleSelect: (id) => set((s) => toggleOne(s, id)),
+  selectRange: (orderedIds, targetId) => set((s) => selectRange(s, orderedIds, targetId)),
+  clearSelection: () => set(NO_SELECTION),
 
   setLoupePhotoId: (loupePhotoId) => set({ loupePhotoId }),
   setBurstReviewId: (burstReviewId) => set({ burstReviewId }),

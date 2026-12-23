@@ -31,7 +31,7 @@ pub(crate) fn process_batch(p: &ColorPipeline, fused: &Mat3, px: &mut [[f32; 3]]
 #[cfg(target_arch = "x86_64")]
 mod avx2 {
     use crate::matrix::{Mat3, REC2020_TO_SRGB};
-    use crate::pipeline::{ColorPipeline, TransferLut, gamma_exact, output_exact, tone_exact};
+    use crate::pipeline::{ColorPipeline, TransferLut, gamma_exact, output_exact};
     use std::arch::x86_64::*;
 
     /// Số bit định trị làm chỉ số của `TransferLut` (khớp `LUT_MANTISSA_BITS` ở `pipeline.rs`).
@@ -70,10 +70,9 @@ mod avx2 {
             )
         };
 
-        // Bước 2 + 3 (+ ma trận đầu vào), rồi bước 5 + 6 theo từng kênh.
+        // Bước 2 + 3 (+ ma trận đầu vào), rồi Whites/Blacks và bước 5 + 6 theo từng kênh.
         let [c0, c1, c2] = mul_vec(fused, [r, g, b]);
-        let k = p.contrast_k;
-        let tone = |x| eval(&p.tone_lut, x, |v| tone_exact(v, k));
+        let tone = |x| eval(&p.tone_lut, x, |v| p.tone.eval(v));
         let c = [tone(c0), tone(c1), tone(c2)];
         // Rec.2020 → Rec.709 tuyến tính, cắt ≤ 1, gamma 1/2.4.
         let one = _mm256_set1_ps(1.0);
@@ -114,7 +113,7 @@ mod avx2 {
 
     /// Bản 8 làn của [`TransferLut::eval`].
     ///
-    /// - `x < 2^-24` (gồm `x ≤ 0` và `NaN`): `max(x, 0) · low_slope`.
+    /// - `x < 2^-24` (gồm `x ≤ 0` và `NaN`): `max(x, 0) · low_slope + at_zero`.
     /// - `x ≥ max_x`: gọi `exact` vô hướng cho từng làn đó (hiếm).
     /// - còn lại: chỉ số từ bit `f32`, nội suy tuyến tính `a + (b − a) · frac`.
     #[target_feature(enable = "avx2")]
@@ -143,7 +142,10 @@ mod avx2 {
             )
         };
         let v = _mm256_add_ps(a, _mm256_mul_ps(_mm256_sub_ps(b, a), frac));
-        let low_val = _mm256_mul_ps(_mm256_max_ps(x, _mm256_setzero_ps()), _mm256_set1_ps(t.low_slope));
+        let low_val = _mm256_add_ps(
+            _mm256_mul_ps(_mm256_max_ps(x, _mm256_setzero_ps()), _mm256_set1_ps(t.low_slope)),
+            _mm256_set1_ps(t.at_zero),
+        );
         let mut res = _mm256_blendv_ps(v, low_val, low);
 
         let high_mask = _mm256_movemask_ps(high);
@@ -272,12 +274,14 @@ mod tests {
     use crate::matrix::camera_to_rec2020;
     use crate::{ColorPipeline, EditRecipe, HslBand, Lut3D, LutRef};
 
-    /// Recipe có đủ các bước (WB, EV, contrast, curve, HSL, vibrance, LUT sáng tạo).
+    /// Recipe có đủ các bước (WB, EV, whites/blacks, contrast, curve, HSL, vibrance, LUT sáng tạo).
     fn busy_recipe() -> EditRecipe {
         let mut r = EditRecipe::default();
         r.basic.exposure = 0.6;
         r.basic.temp_offset = 700.0;
         r.basic.tint_offset = -8.0;
+        r.basic.whites = 35.0;
+        r.basic.blacks = 40.0;
         r.basic.contrast = 30.0;
         r.basic.vibrance = 20.0;
         r.tone_curve.points_rgb = vec![[0.0, 0.04], [0.35, 0.3], [0.7, 0.78], [1.0, 0.96]];

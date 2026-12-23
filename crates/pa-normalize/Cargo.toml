@@ -1,0 +1,17 @@
+# Smart Normalize: chia cảnh, ước lượng nguồn sáng và phơi sáng (05 §5, ADR-07). Tính toán thuần, không I/O.
+[package]
+name = "pa-normalize"
+version = "0.1.0"
+description = "Scene segmentation and per-scene exposure/white-balance estimation for photo-auto"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+pa-ai = { path = "../pa-ai" }
+pa-color = { path = "../pa-color" }
+serde = { version = "1.0.230", features = ["derive"] }
+
+[lints]
+workspace = true

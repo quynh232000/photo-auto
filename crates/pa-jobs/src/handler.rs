@@ -151,6 +151,7 @@ impl JobContext {
         // Không ai nghe thì bỏ qua (send chỉ lỗi khi không có receiver).
         let _ = self.events.send(JobEvent::Progress {
             id: self.job.id,
+            kind: self.job.kind.clone(),
             progress: fraction,
         });
     }

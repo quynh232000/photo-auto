@@ -7,7 +7,7 @@ Catalog SQLite của **một dự án** ([ADR-04](../../docs/design/01-architect
 ```text
 <thư mục dự án>/
   catalog.db (+ -wal, -shm)   SQLite WAL, foreign keys, busy_timeout 5 s
-  cache/thumbs/  cache/previews/  cache/develop/
+  cache/thumbs/  cache/previews/  cache/develop/  cache/normalize/
   masks/
 ```
 
@@ -17,13 +17,14 @@ Catalog SQLite của **một dự án** ([ADR-04](../../docs/design/01-architect
 |---|---|
 | Mở/tạo | `Catalog::create(dir, name)`, `Catalog::open(dir)` (tự chạy migration), `close()`, `paths()` |
 | Dự án, nguồn | `project()`, `rename_project()`, `add_source(path)` (idempotent), `sources()` |
-| Ảnh | `upsert_photos(source, &[NewPhoto])` (một giao dịch; nhập lại giữ cờ/sao/nhãn), `photo(id)`, `list_photos(filter, page)`, `count_photos(filter)` |
+| Ảnh | `upsert_photos(source, &[NewPhoto])` (một giao dịch; nhập lại giữ cờ/sao/nhãn), `photo(id)`, `list_photos(filter, page)`, `photos(filter)` (không phân trang), `count_photos(filter)`; `PhotoFilter` lọc theo cờ (gồm hoặc trừ), sao, nhãn, nguồn, điểm, nhóm |
 | Cờ/sao/nhãn | `set_flag(ids, flag, source)` (AI không đè cờ người dùng), `set_rating(ids, 0..5)`, `set_color_label(ids, label)` |
-| Recipe | `recipe(id)`, `save_recipe(id, schema_version, engine_version, json, label)` (+1 mục lịch sử), `history(id)`, `history_recipe(id, seq)`, `unedited_photos()` (ảnh chưa có recipe, để đề xuất khôi phục sidecar) |
+| Recipe | `recipe(id)`, `recipes()` (mọi ảnh đã chỉnh), `save_recipe(id, schema_version, engine_version, json, label)` (+1 mục lịch sử), `save_recipes(&[NewRecipe], label, merge_within)` (cả lô trong một giao dịch, gộp mục lịch sử liền nhau cùng nhãn), `history(id)`, `history_recipe(id, seq)`, `unedited_photos()` (ảnh chưa có recipe, để đề xuất khôi phục sidecar) |
 | Thiết lập dự án | `setting::<T>(key)`, `set_setting(key, &value)`: khoá → JSON, tầng app định nghĩa khoá (vd. `sidecar.autoWrite`) |
-| Phân tích AI | `save_analyses(&[NewAnalysis])` (thêm/thay theo `(ảnh, kind, model_ref)`), `analyses(id)`, `analyses_of_kind(kind, model_ref)`, `photos_missing_analysis(keys)`, `analysis_progress(keys)`; kết quả hợp lệ khi `input_hash` = `file_hash` |
+| Phân tích AI | `save_analyses(&[NewAnalysis])` (thêm/thay theo `(ảnh, kind, model_ref)`), `analyses(id)`, `analyses_of_kind(kind, model_ref)`, `photos_missing_analysis(keys, filter)`, `analysis_progress(keys, filter)`; kết quả hợp lệ khi `input_hash` = `file_hash` |
 | AI Culling | `replace_culling(bursts, scores, scorer_ref)` (thay toàn bộ + áp cờ, một giao dịch; không đè quyết định của người dùng), `clear_ai_flags()`, `scores()`, `burst_photos(id)`; lọc lưới bằng `PhotoFilter { min_score, collapse_bursts }` |
-| Job (lưu trữ cho `pa-jobs`) | `enqueue_job(s)` (idempotent theo khoá), `claim_job(class, kinds)` (nguyên tử), `complete_job`, `fail_job(id, err, retry_at)`, `release_job`, `cancel_job`, `requeue_interrupted_jobs`, `job`, `list_jobs`, `job_counts`, `count_queued_jobs`, `prune_jobs` |
+| Smart Normalize | `scenes()` (cảnh kèm ảnh, theo thứ tự chụp), `replace_scenes(remove, put, recipes, label, merge_within)`: mọi thay đổi về cảnh cùng recipe của ảnh trong một giao dịch |
+| Job (lưu trữ cho `pa-jobs`) | `enqueue_job(s)` (idempotent theo khoá; `with_rerun_done` để chạy lại job đã xong), `claim_job(class, kinds)` (nguyên tử), `complete_job`, `fail_job(id, err, retry_at)`, `release_job`, `cancel_job`, `requeue_interrupted_jobs`, `job`, `list_jobs`, `job_counts`, `count_queued_jobs`, `prune_jobs` |
 | Nhóm job | `create_job_group(kind, meta, jobs)` (một giao dịch), `job_group`, `list_job_groups(kind)`, `set_job_group_paused` (job con không được nhận khi tạm dừng, bền qua lần mở app), `cancel_queued_in_group`, `group_job_ids`, `requeue_failed_in_group`, `job_group_counts` (theo trạng thái và `result.outcome`), `list_group_jobs`, `delete_job_group` |
 
 Mọi hàm là `async` (sqlx + tokio). `Catalog` rẻ để clone (chia sẻ pool 4 kết nối).
@@ -38,18 +39,21 @@ Mọi hàm là `async` (sqlx + tokio). `Catalog` rẻ để clone (chia sẻ poo
 | `migrations/0004_project_settings.sql` | bảng `project_setting` (khoá → giá trị JSON) |
 | `migrations/0005_analysis.sql` | bảng `analysis` (kết quả AI thô: JSON + khối nhị phân) |
 | `migrations/0006_culling.sql` | bảng `burst_group`, `quality_score`; `flag_source = ai` nghĩa là người dùng chưa quyết định |
+| `migrations/0007_scenes.sql` | bảng `scene`, `scene_photo` (Smart Normalize) |
 | `src/lib.rs` | public API, tài liệu tổng quan |
 | `src/catalog.rs` | `Catalog`, `CatalogPaths`, mở/tạo, dự án, thư mục nguồn |
 | `src/photos.rs` | nhập, liệt kê/lọc/đếm, cờ/sao/nhãn |
-| `src/recipes.rs` | recipe, lịch sử chỉnh, ảnh chưa có recipe |
+| `src/recipes.rs` | recipe, lưu theo lô, lịch sử chỉnh, ảnh chưa có recipe |
 | `src/settings.rs` | thiết lập theo dự án (`project_setting`) |
 | `src/analysis.rs` | kết quả phân tích AI (`analysis`), ảnh còn thiếu, tiến độ |
 | `src/culling.rs` | nhóm burst, điểm chất lượng, áp đề xuất vào cờ |
+| `src/scenes.rs` | cảnh của Smart Normalize, ghi cùng recipe trong một giao dịch |
 | `src/jobs.rs` | bảng `job` và `job_group`: thêm/nhận/kết thúc/huỷ job, nhóm job, phục hồi sau crash; kiểu `Job`, `NewJob`, `JobStatus`, `ResourceClass`, `JobGroup`, `JobGroupCounts` |
 | `src/model.rs` | kiểu domain (`Photo`, `NewPhoto`, `Flag`, `PhotoFilter`, `StoredRecipe`…), `Serialize` camelCase cho UI |
 | `src/error.rs` | `CatalogError` |
 | `tests/catalog.rs` | test trên SQLite thật trong thư mục tạm có dấu tiếng Việt |
 | `tests/culling.rs` | test culling: bất biến cờ người dùng, thu gọn nhóm, lọc điểm, nhập lại |
+| `tests/scenes.rs` | test cảnh: ghi/đọc, thay thế nguyên tử, chuyển ảnh giữa các cảnh, gộp lịch sử |
 | `tests/jobs.rs` | test bảng `job`: idempotent, ưu tiên, backoff, phục hồi sau crash |
 
 ## Quy ước schema
@@ -57,10 +61,9 @@ Mọi hàm là `async` (sqlx + tokio). `Catalog` rẻ để clone (chia sẻ poo
 - Thời gian: Unix ms; riêng `capture_time` là Unix giây theo giờ máy ảnh.
 - Enum lưu `TEXT` có `CHECK` (đọc được khi gỡ lỗi).
 - **Không sửa migration đã phát hành**; đổi schema bằng file mới `000N_*.sql`.
-- Phase sau thêm bảng: cụm cảnh (Phase 4).
 
 ```powershell
 cargo test -p pa-catalog
 ```
 
-**Phụ thuộc:** `sqlx` 0.9 (SQLite đóng gói sẵn, không cần cài), `serde`, `serde_json`, `thiserror`. **Được dùng bởi:** `pa-jobs`; (sắp tới) `pa-desktop`.
+**Phụ thuộc:** `sqlx` 0.9 (SQLite đóng gói sẵn, không cần cài), `serde`, `serde_json`, `thiserror`. **Được dùng bởi:** `pa-jobs`, `pa-desktop`.

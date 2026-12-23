@@ -89,6 +89,9 @@ pub struct NewJob {
     /// Khoá idempotent (01-architecture: `(photo_id, op, input_hash, model_version)` ghép
     /// thành chuỗi). `None` = luôn tạo job mới.
     pub idempotency_key: Option<String>,
+    /// Chạy lại cả khi job cùng khoá đã xong. Đặt khi tầng gọi đã kiểm tra và thấy kết quả không còn
+    /// (vd. file cache bị xoá). Mặc định `false`.
+    pub rerun_done: bool,
     /// Nhóm chứa job (`None` = job lẻ). [`Catalog::create_job_group`] tự đặt trường này.
     pub group_id: Option<JobGroupId>,
 }
@@ -103,6 +106,7 @@ impl NewJob {
             priority: 0,
             max_attempts: 3,
             idempotency_key: None,
+            rerun_done: false,
             group_id: None,
         }
     }
@@ -122,6 +126,12 @@ impl NewJob {
     /// Đặt khoá idempotent.
     pub fn with_idempotency_key(mut self, key: impl Into<String>) -> Self {
         self.idempotency_key = Some(key.into());
+        self
+    }
+
+    /// Chạy lại cả khi job cùng khoá đã xong (xem [`Self::rerun_done`]).
+    pub fn with_rerun_done(mut self) -> Self {
+        self.rerun_done = true;
         self
     }
 
@@ -343,7 +353,8 @@ impl Catalog {
     ///
     /// Có khoá idempotent: job cùng khoá đang chờ/chạy/xong thì giữ nguyên
     /// ([`EnqueueOutcome::Existing`]); đã `failed`/`cancelled` thì đặt lại về `queued` với
-    /// tham số mới ([`EnqueueOutcome::Requeued`]).
+    /// tham số mới ([`EnqueueOutcome::Requeued`]). Với [`NewJob::rerun_done`], job đã xong cũng
+    /// được đặt lại.
     pub async fn enqueue_job(&self, job: &NewJob) -> Result<Enqueued> {
         let mut tx = self.pool.begin().await?;
         let r = enqueue_in(&mut tx, job, now_ms()).await?;
@@ -745,7 +756,7 @@ async fn enqueue_in(conn: &mut SqliteConnection, job: &NewJob, now: i64) -> Resu
                     status = 'queued', attempts = 0, run_after = 0, progress = 0, error = NULL,
                     result = NULL, started_at = NULL, finished_at = NULL, updated_at = ?,
                     group_id = COALESCE(?, group_id)
-             WHERE idempotency_key = ? AND status IN ('failed', 'cancelled')
+             WHERE idempotency_key = ? AND (status IN ('failed', 'cancelled') OR (? AND status = 'done'))
              RETURNING id",
         )
         .bind(&job.kind)
@@ -756,6 +767,7 @@ async fn enqueue_in(conn: &mut SqliteConnection, job: &NewJob, now: i64) -> Resu
         .bind(now)
         .bind(job.group_id)
         .bind(&job.idempotency_key)
+        .bind(job.rerun_done)
         .fetch_optional(&mut *conn)
         .await?;
         match requeued {

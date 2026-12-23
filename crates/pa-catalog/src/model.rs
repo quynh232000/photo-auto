@@ -189,6 +189,8 @@ pub struct Photo {
 pub struct PhotoFilter {
     /// Chỉ ảnh có cờ này.
     pub flag: Option<Flag>,
+    /// Bỏ ảnh có cờ này, vd. `Reject` để lấy mọi ảnh còn dùng.
+    pub exclude_flag: Option<Flag>,
     /// Chỉ ảnh có số sao ≥ giá trị này.
     pub min_rating: Option<i64>,
     /// Chỉ ảnh có nhãn màu này.

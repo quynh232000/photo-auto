@@ -14,18 +14,25 @@
 //! và điểm màu giả ngẫu nhiên. Đầu vào được làm tròn về `f16` trước khi đưa cho CPU, đúng như
 //! texture `RGBA16F` phía GPU, để chỉ đo sai lệch của pipeline.
 //!
+//! Mask của Highlights / Shadows (bước 4) dựng một lần bằng `pa-color` rồi đưa cho cả hai bên, đúng
+//! như app: preview nhận mask từ Rust. Lưới mask ở đây ([`MASK_EDGE`]) nhỏ hơn ảnh để phép nội suy
+//! giữa các nút lưới cũng được so.
+//!
 //! Ngưỡng (ADR-03): ΔE2000 trung bình ≤ [`MAX_MEAN`] và P99 ≤ [`MAX_P99`] cho **từng** recipe.
 //!
 //! Định dạng thư mục:
-//! - `manifest.json`: kích thước ảnh và danh sách ca (`name`, `recipe`, `lut` tuỳ chọn)
+//! - `manifest.json`: kích thước ảnh, kích thước lưới mask và danh sách ca (`name`, `recipe`, `lut`
+//!   tuỳ chọn)
 //! - `input.f16`: `width × height × 4` số `u16` little-endian (RGBA half, hàng trên cùng trước)
+//! - `mask.f32`: `maskWidth × maskHeight × 2` số `f32` little-endian (hệ số `a, b`, hàng trên trước)
 //! - `lut-<tên>.json`: LUT sáng tạo `{ size, data }` (`data` phẳng `size³ × 3`, R chạy nhanh nhất)
 //! - `cpu/<ca>.rgb`: kết quả CPU sRGB 8-bit `width × height × 3`
 //! - `gpu/<ca>.rgba`: kết quả GPU sRGB 8-bit `width × height × 4` (do bước GPU ghi)
 //! - `report.json`: kết quả so sánh (do lệnh `compare` ghi)
 
 use pa_color::{
-    ColorPipeline, EditRecipe, HslBand, Lut3D, LutRef, SRGB_TO_REC2020, delta_e_srgb, mul_vec, srgb_to_linear,
+    ColorPipeline, EditRecipe, HslBand, Lut3D, LutRef, SRGB_TO_REC2020, ToneMask, delta_e_srgb, luminance_row, mul_vec,
+    srgb_to_linear,
 };
 use serde_json::{Value, json};
 use std::fs;
@@ -36,6 +43,8 @@ use std::process::ExitCode;
 const WIDTH: usize = 384;
 /// Chiều cao ảnh test (px).
 const HEIGHT: usize = 256;
+/// Cạnh dài lưới mask của ảnh test (điểm).
+const MASK_EDGE: usize = 96;
 /// Ngưỡng ΔE2000 trung bình của mỗi recipe (ADR-03).
 const MAX_MEAN: f32 = 0.5;
 /// Ngưỡng ΔE2000 bách phân vị 99 của mỗi recipe (ADR-03).
@@ -91,11 +100,18 @@ fn export(dir: &Path) -> Result<(), String> {
     }
     write(&dir.join("input.f16"), &half_bytes)?;
 
+    let luma = luminance_row(&[[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]);
+    let mask = ToneMask::build_with_edge(WIDTH, HEIGHT, MASK_EDGE, |x, y| {
+        let px = &input_f32[(y * WIDTH + x) * 3..][..3];
+        luma[0] * px[0] + luma[1] * px[1] + luma[2] * px[2]
+    });
+    write(&dir.join("mask.f32"), &mask.to_le_bytes())?;
+
     let mut manifest_cases = Vec::new();
     for case in cases() {
         let pipe = ColorPipeline::build(&case.recipe, case.lut.as_ref().map(|(_, l)| l));
         let mut out = vec![0u8; input_f32.len()];
-        pipe.process_rgb_buffer_u8(&input_f32, &mut out);
+        pipe.process_image_u8(WIDTH, &input_f32, &mask, &mut out);
         write(&dir.join("cpu").join(format!("{}.rgb", case.name)), &out)?;
 
         let lut_file = if let Some((lut_name, lut)) = &case.lut {
@@ -110,7 +126,11 @@ fn export(dir: &Path) -> Result<(), String> {
         manifest_cases.push(json!({ "name": case.name, "recipe": case.recipe, "lut": lut_file }));
     }
 
-    let manifest = json!({ "width": WIDTH, "height": HEIGHT, "cases": manifest_cases });
+    let manifest = json!({
+        "width": WIDTH, "height": HEIGHT,
+        "maskWidth": mask.width, "maskHeight": mask.height,
+        "cases": manifest_cases,
+    });
     let text = serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?;
     write(&dir.join("manifest.json"), text.as_bytes())?;
     println!(
@@ -219,6 +239,53 @@ fn cases() -> Vec<Case> {
     });
 
     let mut r = base();
+    r.basic.highlights = -80.0;
+    r.basic.shadows = 70.0;
+    list.push(Case {
+        name: "highlights-shadows",
+        recipe: r,
+        lut: None,
+    });
+
+    let mut r = base();
+    r.basic.whites = 60.0;
+    r.basic.blacks = -70.0;
+    list.push(Case {
+        name: "whites-blacks",
+        recipe: r,
+        lut: None,
+    });
+
+    let mut r = base();
+    r.basic.highlights = 60.0;
+    r.basic.shadows = -80.0;
+    r.basic.whites = -50.0;
+    r.basic.blacks = 100.0;
+    list.push(Case {
+        name: "zones-inverse",
+        recipe: r,
+        lut: None,
+    });
+
+    // Tổ hợp mạnh nhất, kèm WB, EV và lớp chuẩn hoá: nền sáng phải dịch theo EV hiệu dụng.
+    let mut r = base();
+    r.normalize.ev = 0.8;
+    r.normalize.temp = 5200.0;
+    r.normalize.strength = 0.5;
+    r.basic.exposure = 0.6;
+    r.basic.temp_offset = 900.0;
+    r.basic.contrast = 25.0;
+    r.basic.highlights = -100.0;
+    r.basic.shadows = 100.0;
+    r.basic.whites = 40.0;
+    r.basic.blacks = -40.0;
+    list.push(Case {
+        name: "zones-extreme",
+        recipe: r,
+        lut: None,
+    });
+
+    let mut r = base();
     r.tone_curve.points_rgb = vec![[0.0, 0.04], [0.25, 0.18], [0.5, 0.5], [0.75, 0.84], [1.0, 0.97]];
     r.tone_curve.parametric.h = -30.0;
     r.tone_curve.parametric.s = 25.0;
@@ -257,6 +324,10 @@ fn cases() -> Vec<Case> {
     r.basic.temp_offset = 600.0;
     r.basic.tint_offset = 8.0;
     r.basic.contrast = -12.0;
+    r.basic.highlights = -45.0;
+    r.basic.shadows = 30.0;
+    r.basic.whites = 10.0;
+    r.basic.blacks = -8.0;
     r.basic.vibrance = 15.0;
     r.basic.saturation = -10.0;
     r.tone_curve.points_rgb = vec![[0.0, 0.06], [0.3, 0.32], [0.7, 0.74], [1.0, 0.96]];

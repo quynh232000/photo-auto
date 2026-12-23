@@ -11,10 +11,16 @@ mod develop;
 mod export;
 mod frame_server;
 mod import;
+mod job_groups;
 mod luts;
+mod measure;
+mod normalize;
+#[cfg(test)]
+mod normalize_report;
 mod presets;
 mod project_settings;
 mod protocol;
+mod proxy;
 mod sidecar;
 mod state;
 
@@ -85,6 +91,17 @@ pub fn run() {
             commands::culling_clear,
             commands::culling_overview,
             commands::culling_burst,
+            commands::normalize_measure_start,
+            commands::normalize_measure_cancel,
+            commands::normalize_measure_progress,
+            commands::normalize_overview,
+            commands::normalize_scene,
+            commands::normalize_run,
+            commands::normalize_settings_set,
+            commands::normalize_scene_update,
+            commands::normalize_regroup,
+            commands::normalize_clear,
+            commands::normalize_apply_from_photo,
         ])
         .build(tauri::generate_context!())
         .expect("không khởi tạo được ứng dụng Tauri");

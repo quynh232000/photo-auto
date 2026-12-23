@@ -12,6 +12,7 @@
 //! - **LUT sáng tạo** (`lut_ref`, bước 10) tra trong kho LUT của dự án ([`crate::luts`]); ảnh
 //!   tham chiếu LUT không có trong dự án bị báo lỗi, không xuất sai màu so với preview.
 
+use crate::develop::source_error;
 use crate::luts::LutCache;
 use pa_catalog::{Catalog, DecodeSupport, JobGroup, JobGroupId, JobStatus, PhotoId};
 use pa_color::{EditRecipe, Lut3D};
@@ -224,7 +225,7 @@ pub fn run_export_photo(catalog: &Catalog, luts: &Mutex<LutCache>, ctx: &JobCont
             render_jpeg_to_file(jpeg_path, &recipe, creative_lut, &dest_path, &payload.profile)
         }
     };
-    rendered.map_err(|e| JobError::fatal(format!("{}: {e}", photo.source_path)))?;
+    rendered.map_err(|e| JobError::fatal(format!("{}: {}", photo.source_path, source_error(&e))))?;
     ctx.set_result(json!({ "outcome": "written", "path": dest_path }));
     Ok(())
 }

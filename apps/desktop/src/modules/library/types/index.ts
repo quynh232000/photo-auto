@@ -235,6 +235,6 @@ export interface PhotoAnalysis {
 export type JobEvent =
   | { type: "enqueued"; id: number; kind: string }
   | { type: "started"; id: number; kind: string; attempt: number }
-  | { type: "progress"; id: number; progress: number }
-  | { type: "ended"; id: number; status: string; error: string | null }
+  | { type: "progress"; id: number; kind: string; progress: number }
+  | { type: "ended"; id: number; kind: string; status: string; error: string | null }
   | { type: "queuePaused"; paused: boolean };

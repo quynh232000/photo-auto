@@ -149,6 +149,33 @@ export interface Lut3DData {
   data: Float32Array;
 }
 
+/**
+ * Mask luminance của Highlights / Shadows (bước 4) do `pa_color::ToneMask` tính sẵn một lần mỗi ảnh:
+ * hệ số guided filter `a, b` trên lưới thấp, nền sáng `= a · log2(Y) + b`.
+ */
+export interface ToneMaskData {
+  /** Số cột của lưới. */
+  width: number;
+  /** Số hàng của lưới. */
+  height: number;
+  /** `width * height * 2` số float xen kẽ `a, b`, hàng trên cùng trước. */
+  data: Float32Array;
+}
+
+/** Ảnh nguồn Rec.2020 tuyến tính để nạp lên GPU, hàng trên cùng trước. */
+export interface SourceImage {
+  /** Số cột (px). */
+  width: number;
+  /** Số hàng (px). */
+  height: number;
+  /**
+   * Điểm ảnh; định dạng suy từ kiểu mảng:
+   * - `Uint16Array`: RGBA16F, 4 số float16 mỗi điểm (ảnh làm việc của Develop);
+   * - `Uint32Array`: RGB9E5, 1 số mỗi điểm (ảnh đo 512 px của Smart Normalize).
+   */
+  data: Uint16Array | Uint32Array;
+}
+
 /** Tạo một `EditRecipe` mặc định (không chỉnh gì). */
 export function defaultRecipe(): EditRecipe {
   const zeroBand = (): HslBand => ({ h: 0, s: 0, l: 0 });

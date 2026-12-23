@@ -97,7 +97,7 @@ Jobs: dùng chung cho mọi context      Licensing: cấp Entitlement cho UI/Job
 | **Analysis** | photo_id, kind (`embedding`, `faces`, `pose`, `matting`, `skin_mask`…), model_ref, input_hash, payload / mask_ref, created_at | Analysis | khoá duy nhất (photo_id, kind, model_ref) |
 | **QualityScore** | photo_id, sharpness, subject_sharpness, eyes_closed_ratio, face_count, exposure_clip, blur_motion, overall, version | Culling | có thể tính lại khi đổi model |
 | **BurstGroup** | id, project_id, photo_ids (theo thứ tự thời gian), best_photo_id, similarity_threshold | Culling | một Photo thuộc tối đa 1 BurstGroup |
-| **SceneCluster** | id, project_id, photo_ids, estimated_ev, estimated_temp, estimated_tint, confidence, locked | Normalize | người dùng có thể tách/gộp cụm và khoá giá trị |
+| **SceneCluster** | id (nhỏ nhất trong các photo_id), photo_ids kèm EV/Temp/Tint máy tính cho từng ảnh, nguồn sáng (mired, tint), ev, confidence + lý do, user_ev / user_warmth / user_tint (phần người dùng chỉnh cho cả cụm), locked | Normalize | người dùng tách/gộp cụm, chỉnh và khoá; id đổi khi cụm bị chia lại |
 | **EditRecipe** (value object, gắn Photo) | schema_version, engine_version, normalize{}, basic{}, tone_curve{}, hsl{}, lut_ref?, preset_ref?, retouch_ops[], crop?, history_ptr | Develop | chi tiết JSON ở [05 §3](./05-pipeline-spec.md#3-editrecipe--schema) |
 | **EditHistory** | photo_id, seq, recipe_snapshot / diff, label, created_at | Develop | undo/redo, snapshot đặt tên |
 | **Preset** | id, name, version, params (tập con của EditRecipe), lut_file_hash?, source (`local` \| `studio` \| `store`) | Develop | áp preset = merge lên recipe, không đè `normalize` |
@@ -131,11 +131,11 @@ Jobs: dùng chung cho mọi context      Licensing: cấp Entitlement cho UI/Job
 - **Kết quả:** tập Pick để đưa vào Develop.
 
 ### W3. Áp màu thích ứng (Normalize + Preset)
-1. Người dùng chọn tập ảnh (mặc định: Pick) và một Preset.
+1. Người dùng mở màn Cảnh và bấm Cân. Tập ảnh là mọi ảnh trừ `Reject`.
 2. Gom cụm cảnh. Ước lượng EV/WB mục tiêu cho từng cụm (dựa trên vùng da nếu có mặt, nếu không thì theo thống kê toàn ảnh).
 3. Sinh `NormalizeAdjust` cho từng ảnh = giá trị cụm + chỉnh lệch nhỏ của từng ảnh.
-4. Merge Preset vào `EditRecipe` của từng ảnh.
-5. Người dùng duyệt theo cụm: chỉnh một ảnh đại diện → "áp cho cả cụm" (chỉ đè phần chênh lệch).
+4. Người dùng duyệt theo cụm, bắt đầu từ cụm "cần duyệt": chỉnh cả cụm bằng thanh trượt, hoặc chỉnh một ảnh ở Develop → "áp cho cả cảnh".
+5. Merge Preset vào `EditRecipe` của từng ảnh. Bước này độc lập với 2–4: làm trước hay sau đều ra cùng một recipe.
 - **Kết quả:** mọi ảnh có recipe hoàn chỉnh, sẵn sàng xuất.
 
 ### W4. Tinh chỉnh & đồng bộ
@@ -170,7 +170,7 @@ Jobs: dùng chung cho mọi context      Licensing: cấp Entitlement cho UI/Job
 4. Một Photo thuộc **tối đa một** BurstGroup và **tối đa một** SceneCluster.
 5. **Tính tất định:** cùng file gốc (`file_hash`) + `EditRecipe` + `engine_version` + cùng model version thì luôn ra cùng một ảnh xuất.
 6. Mọi Analysis và RetouchOp ghi lại `model_ref` (tên + version). Model đổi → Analysis cũ bị đánh dấu "cũ", **không** tự tính lại kết quả đã được người dùng duyệt.
-7. Áp Preset **không** ghi đè `normalize` và `crop`. Normalize chạy lại **không** ghi đè chỉnh tay `basic.exposure/temp_offset/tint_offset` (vì hai phần được lưu tách).
+7. Áp Preset **không** ghi đè `normalize` và `crop`. Normalize chạy lại **không** ghi đè chỉnh tay `basic.exposure/temp_offset/tint_offset` (vì hai phần được lưu tách). SceneCluster đã khoá không bị chạy lại đụng tới; người dùng chỉnh, tách hay gộp cụm thì cụm **tự khoá**.
 8. EditRecipe luôn có `schema_version`. App đọc được mọi version cũ (có migration), không bao giờ ghi recipe ở version cao hơn version mình hiểu.
 9. Ảnh `Reject` bị loại khỏi lô Normalize/Export mặc định. Người dùng có thể đưa vào lại.
 10. Tính năng gửi ảnh ra ngoài (Generative Fill) chỉ chạy khi có đồng ý rõ ràng cho từng phiên và chỉ gửi vùng cắt cần thiết.

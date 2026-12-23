@@ -9,16 +9,16 @@
 //! ```text
 //! cargo run -p pa-render --release --example export_bench -- <thư-mục-RAW>
 //!     [--max N] [--jobs 1,2,3] [--resize PX] [--tiff] [--out <thư-mục-ghi-ảnh>] [--csv <file>]
-//!     [--no-seq] [--sharpen screen|glossy|matte]
+//!     [--no-seq] [--sharpen screen|glossy|matte] [--zones]
 //! ```
+//!
+//! `--zones` thêm Highlights / Shadows / Whites / Blacks vào recipe, để đo riêng chi phí của bước 4
+//! (dựng mask + nhân hệ số từng điểm ảnh).
 //!
 //! Lượt thông lượng in thêm **mức dùng CPU** = thời gian CPU của tiến trình (user + kernel) /
 //! (thời gian thực × số luồng logic). Gần 100% nghĩa là CPU đã bão hoà: chạy thêm ảnh đồng thời
 //! hay chồng khâu không tăng được thông lượng, chỉ giảm khối lượng tính mới giúp được. Hiện chỉ
 //! đo được trên Windows.
-//!
-//! ```text
-//! ```
 //!
 //! Recipe dùng để đo là một preset cưới điển hình (WB, EV, curve, HSL, vibrance) để có
 //! chi phí nướng LUT 65³ như khi xuất thật. File xuất ghi vào `--out` (mặc định thư mục tạm)
@@ -51,6 +51,8 @@ struct Args {
     csv: Option<PathBuf>,
     /// Bỏ lượt tuần tự (chỉ đo thông lượng).
     no_seq: bool,
+    /// Bật bước 4 (Highlights / Shadows / Whites / Blacks) trong recipe đo.
+    zones: bool,
 }
 
 fn main() {
@@ -70,10 +72,10 @@ fn main() {
         std::process::exit(2);
     }
     fs::create_dir_all(&args.out).expect("tạo thư mục --out");
-    let recipe = bench_recipe();
+    let recipe = bench_recipe(args.zones);
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
     println!(
-        "export_bench: {} ảnh · {} luồng · {} · {}",
+        "export_bench: {} ảnh · {} luồng · {} · {}{}",
         files.len(),
         threads,
         match args.profile.format {
@@ -82,7 +84,8 @@ fn main() {
         },
         args.profile
             .max_long_edge
-            .map_or("full-size".to_owned(), |px| format!("cạnh dài {px}px"))
+            .map_or("full-size".to_owned(), |px| format!("cạnh dài {px}px")),
+        if args.zones { " · có bước 4" } else { "" }
     );
 
     if !args.no_seq {
@@ -163,6 +166,7 @@ fn sequential_pass(args: &Args, files: &[PathBuf], recipe: &EditRecipe) {
                 sum.demosaic += t.demosaic;
                 sum.color += t.color;
                 sum.color_build += t.color_build;
+                sum.tone_mask += t.tone_mask;
                 sum.resize += t.resize;
                 sum.sharpen += t.sharpen;
                 sum.encode += t.encode;
@@ -204,11 +208,12 @@ fn sequential_pass(args: &Args, files: &[PathBuf], recipe: &EditRecipe) {
         share(sum.encode)
     );
     println!(
-        "tốc độ khâu: demosaic {:.0} MP/s · color {:.0} MP/s (dựng pipeline {} / ảnh, phần điểm ảnh {:.0} MP/s) · tuần tự {:.2} ảnh/s",
+        "tốc độ khâu: demosaic {:.0} MP/s · color {:.0} MP/s (dựng pipeline {} + mask {} / ảnh, phần điểm ảnh {:.0} MP/s) · tuần tự {:.2} ảnh/s",
         sum_mp / sum.demosaic.as_secs_f64(),
         sum_mp / sum.color.as_secs_f64(),
         ms(sum.color_build / n),
-        sum_mp / (sum.color - sum.color_build).as_secs_f64(),
+        ms(sum.tone_mask / n),
+        sum_mp / (sum.color - sum.color_build - sum.tone_mask).as_secs_f64(),
         f64::from(n) / total.as_secs_f64()
     );
 
@@ -231,9 +236,16 @@ fn sequential_pass(args: &Args, files: &[PathBuf], recipe: &EditRecipe) {
     }
 }
 
-/// Recipe kiểu preset cưới (có curve + HSL để có chi phí nướng LUT như khi xuất thật).
-fn bench_recipe() -> EditRecipe {
+/// Recipe kiểu preset cưới (có curve + HSL để có chi phí nướng LUT như khi xuất thật); `zones` thêm
+/// bước 4.
+fn bench_recipe(zones: bool) -> EditRecipe {
     let mut r = EditRecipe::default();
+    if zones {
+        r.basic.highlights = -40.0;
+        r.basic.shadows = 30.0;
+        r.basic.whites = 10.0;
+        r.basic.blacks = -10.0;
+    }
     r.basic.exposure = 0.3;
     r.basic.temp_offset = 400.0;
     r.basic.contrast = -10.0;
@@ -284,6 +296,7 @@ fn parse_args() -> Result<Args, String> {
         out: std::env::temp_dir().join("pa-export-bench"),
         csv: None,
         no_seq: false,
+        zones: false,
     };
     while let Some(flag) = it.next() {
         let mut val = || it.next().ok_or(format!("thiếu giá trị cho {flag}"));
@@ -300,6 +313,7 @@ fn parse_args() -> Result<Args, String> {
             "--out" => args.out = PathBuf::from(val()?),
             "--csv" => args.csv = Some(PathBuf::from(val()?)),
             "--no-seq" => args.no_seq = true,
+            "--zones" => args.zones = true,
             "--sharpen" => {
                 let medium = match val()?.as_str() {
                     "screen" => SharpenMedium::Screen,

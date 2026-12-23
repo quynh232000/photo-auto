@@ -1,0 +1,282 @@
+//! Đo chất lượng Smart Normalize trên một dự án thật (chỉ biên dịch khi test).
+//!
+//! Đo ở **đầu mũi**, vùng mà thuật toán không dùng (nó lấy hai má và trán), nên đây không phải là tự
+//! chấm điểm trên chính số liệu đầu vào. Con số trả lời câu "ảnh trong cùng một cảnh có đều nhau
+//! không"; còn "có đúng gu không" thì chỉ người chụp trả lời được.
+//!
+//! Mũi bóng và nhỏ nên tự nó đã dao động so với má dù ánh sáng không đổi. Báo cáo in kèm mức dao động
+//! đó: độ lệch đo ở mũi không thể xuống thấp hơn, kể cả khi cân hoàn hảo.
+
+use crate::ai::KIND_FACES;
+use crate::normalize;
+use crate::proxy::{self, Proxy};
+use pa_ai::{Analyzer, Face};
+use pa_catalog::{Catalog, PhotoId};
+use pa_color::{ColorPipeline, EditRecipe, NormalizeAdjust, REC2020_TO_XYZ, mul_vec, srgb_to_lab, wb_exposure_matrix};
+use pa_normalize::{ImageView, measure_skin};
+use std::collections::HashMap;
+use std::path::Path;
+use std::time::Instant;
+
+/// Số ảnh có mặt ít nhất để tính độ lệch trong một cảnh.
+const MIN_PHOTOS: usize = 3;
+/// Các cách cân được so sánh, theo thứ tự của [`variants`].
+const VARIANTS: [&str; 4] = ["chưa cân", "chỉ cân sáng", "màu chung cả cảnh", "cân đầy đủ"];
+
+/// Một vùng da: màu Rec.2020 tuyến tính và trọng số theo diện tích mặt.
+type Patch = ([f32; 3], f32);
+
+/// Hai vùng da của mọi mặt trong một ảnh, cùng kết quả cân của ảnh.
+struct Photo {
+    nose: Vec<Patch>,
+    cheeks: Vec<Patch>,
+    adjust: NormalizeAdjust,
+}
+
+/// Da của một ảnh sau khi áp một recipe.
+#[derive(Clone, Copy)]
+struct Skin {
+    /// log₂ luminance tuyến tính (EV).
+    ev: f32,
+    /// CIELAB trên ảnh hiển thị.
+    lab: [f32; 3],
+}
+
+/// Luminance của một màu Rec.2020 tuyến tính.
+fn luminance(rgb: [f32; 3]) -> f32 {
+    REC2020_TO_XYZ[1].iter().zip(rgb).map(|(a, b)| a * b).sum()
+}
+
+/// Màu trung bình ở đầu mũi của một mặt. `None` khi mặt quá nhỏ hoặc nằm ngoài khung.
+fn nose(view: &ImageView<'_>, face: &Face) -> Option<[f32; 3]> {
+    let (w, h) = (view.width as f32, view.height as f32);
+    let radius = (0.1 * face.bbox[2] * w).max(1.0);
+    let (cx, cy) = (face.landmarks[4] * w, face.landmarks[5] * h);
+    let (mut sum, mut n) = ([0.0f32; 3], 0.0f32);
+    for (i, p) in view.rgb.iter().enumerate() {
+        let (dx, dy) = ((i % view.width) as f32 + 0.5 - cx, (i / view.width) as f32 + 0.5 - cy);
+        if dx * dx + dy * dy <= radius * radius {
+            sum = std::array::from_fn(|c| sum[c] + p[c]);
+            n += 1.0;
+        }
+    }
+    let mean = sum.map(|v| v / n);
+    (n >= 3.0 && mean.iter().all(|&v| v > 0.0)).then_some(mean)
+}
+
+/// Màu ở hai má và trán, đúng vùng thuật toán đo.
+fn cheeks(view: ImageView<'_>, face: &Face) -> Option<[f32; 3]> {
+    let sample = measure_skin(view, std::slice::from_ref(face)).into_iter().next()?;
+    let ratio = [sample.chroma[0].exp(), 1.0, sample.chroma[1].exp()];
+    Some(ratio.map(|v| v * sample.luminance / luminance(ratio)))
+}
+
+/// Da của ảnh sau khi áp `recipe`: trung bình các mặt theo diện tích mặt.
+fn skin_after(patches: &[Patch], recipe: &EditRecipe) -> Skin {
+    let wb = wb_exposure_matrix(recipe.effective_temp(), recipe.effective_tint(), recipe.effective_ev());
+    let pipeline = ColorPipeline::build(recipe, None);
+    let total: f32 = patches.iter().map(|&(_, weight)| weight).sum();
+    let mut out = Skin { ev: 0.0, lab: [0.0; 3] };
+    for &(rgb, weight) in patches {
+        let k = weight / total;
+        out.ev += k * luminance(mul_vec(&wb, rgb)).max(1e-6).log2();
+        let lab = srgb_to_lab(pipeline.process_pixel(rgb));
+        out.lab = std::array::from_fn(|c| out.lab[c] + k * lab[c]);
+    }
+    out
+}
+
+/// Recipe của bốn cách cân ([`VARIANTS`]) cho một ảnh.
+/// `shared` là nhiệt độ (K) và tint chung của cả cảnh.
+fn variants(adjust: &NormalizeAdjust, shared: (f32, f32)) -> [EditRecipe; 4] {
+    let plain = NormalizeAdjust::default();
+    let with = |ev: f32, temp: f32, tint: f32| EditRecipe {
+        normalize: NormalizeAdjust {
+            ev,
+            temp,
+            tint,
+            strength: 1.0,
+            ..plain.clone()
+        },
+        ..EditRecipe::default()
+    };
+    [
+        with(0.0, plain.temp, plain.tint),
+        with(adjust.ev, plain.temp, plain.tint),
+        with(adjust.ev, shared.0, shared.1),
+        with(adjust.ev, adjust.temp, adjust.tint),
+    ]
+}
+
+/// Phân vị `p` (0..1) của một dãy khác rỗng.
+fn quantile(mut v: Vec<f32>, p: f32) -> f32 {
+    v.sort_by(f32::total_cmp);
+    v[((v.len() - 1) as f32 * p).round() as usize]
+}
+
+/// Độ lệch của từng giá trị so với trung vị của cả dãy.
+fn deviations(values: &[f32]) -> Vec<f32> {
+    let center = quantile(values.to_vec(), 0.5);
+    values.iter().map(|v| (v - center).abs()).collect()
+}
+
+/// Độ lệch màu (khoảng cách trên mặt phẳng a*b*) của từng ảnh so với trung vị của cảnh.
+fn color_deviations(skins: &[Skin]) -> Vec<f32> {
+    let center = |c: usize| quantile(skins.iter().map(|s| s.lab[c]).collect(), 0.5);
+    let (a, b) = (center(1), center(2));
+    skins.iter().map(|s| (s.lab[1] - a).hypot(s.lab[2] - b)).collect()
+}
+
+/// `trung vị / P80 / P95` của một dãy.
+fn spread(values: &[f32]) -> String {
+    let q = |p| quantile(values.to_vec(), p);
+    format!("{:.3} / {:.3} / {:.3}", q(0.5), q(0.8), q(0.95))
+}
+
+/// Đọc hai vùng da của các ảnh trong một cảnh; ảnh không có mặt đủ lớn bị bỏ qua.
+async fn photos_of(cat: &Catalog, ids: &[PhotoId], faces: &HashMap<PhotoId, Vec<Face>>) -> Vec<Photo> {
+    let mut out = Vec::new();
+    for id in ids {
+        let photo = cat.photo(*id).await.expect("ảnh");
+        let Some(proxy) = Proxy::read(&proxy::path(&cat.paths().normalize, &photo.file_hash)) else {
+            continue;
+        };
+        let rgb = proxy.unpack();
+        let view = ImageView {
+            width: proxy.width as usize,
+            height: proxy.height as usize,
+            rgb: &rgb,
+        };
+        let (mut noses, mut cheek) = (Vec::new(), Vec::new());
+        for face in faces.get(id).into_iter().flatten() {
+            let weight = face.bbox[2] * face.bbox[3] * face.score;
+            // Chỉ lấy mặt đo được cả hai vùng, để so mũi với má trên cùng những mặt.
+            if let (Some(n), Some(c)) = (nose(&view, face), cheeks(view, face)) {
+                noses.push((n, weight));
+                cheek.push((c, weight));
+            }
+        }
+        if noses.is_empty() {
+            continue;
+        }
+        let stored = cat.recipe(*id).await.expect("recipe").expect("ảnh đã cân");
+        let recipe: EditRecipe = serde_json::from_value(stored.recipe).expect("JSON recipe");
+        out.push(Photo {
+            nose: noses,
+            cheeks: cheek,
+            adjust: recipe.normalize,
+        });
+    }
+    out
+}
+
+/// Cân dự án rồi in từng cảnh và độ đều của da trong cảnh, theo từng cách cân.
+///
+/// Mở catalog sẽ chạy migration và cân sẽ ghi recipe, nên **chỉ trỏ vào bản sao** đã đo và đã Phân
+/// tích AI: `PA_NORMALIZE_PROJECT=<bản sao> cargo test -p pa-desktop --lib normalize_report -- --ignored --nocapture`
+#[tokio::test]
+#[ignore = "cần PA_NORMALIZE_PROJECT trỏ tới bản sao một dự án đã đo và đã phân tích AI"]
+async fn report_on_project() {
+    let dir = std::env::var("PA_NORMALIZE_PROJECT").expect("PA_NORMALIZE_PROJECT");
+    let cat = Catalog::open(Path::new(&dir)).await.expect("catalog");
+    let t = Instant::now();
+    let summary = normalize::run(&cat).await.expect("cân");
+    println!("{summary:?} trong {:.0} ms", t.elapsed().as_secs_f64() * 1e3);
+
+    let mut faces: HashMap<PhotoId, Vec<Face>> = HashMap::new();
+    for row in cat
+        .analyses_of_kind(KIND_FACES, &Analyzer::faces_model_ref())
+        .await
+        .expect("khuôn mặt")
+    {
+        faces.insert(
+            row.photo_id,
+            serde_json::from_value(row.payload["faces"].clone()).expect("JSON khuôn mặt"),
+        );
+    }
+
+    let mut nose_ev: [Vec<f32>; 4] = Default::default();
+    let mut nose_color: [Vec<f32>; 4] = Default::default();
+    let mut cheek_ev: [Vec<f32>; 4] = Default::default();
+    let mut cheek_color: [Vec<f32>; 4] = Default::default();
+    let (mut floor_ev, mut floor_color) = (Vec::new(), Vec::new());
+    let mut lightness = Vec::new();
+    for scene in cat.scenes().await.expect("cảnh") {
+        let ids: Vec<PhotoId> = scene.photos.iter().map(|p| p.photo_id).collect();
+        let photos = photos_of(&cat, &ids, &faces).await;
+        println!(
+            "cảnh {:>4}: {:>3} ảnh ({:>2} có mặt), {:.0} K, tint {:+.0}, {:+.2} EV, độ tin {:.2} {}",
+            scene.id,
+            ids.len(),
+            photos.len(),
+            1e6 / scene.mired,
+            scene.tint,
+            scene.ev,
+            scene.confidence,
+            scene.detail["issues"]
+        );
+        if photos.len() < MIN_PHOTOS {
+            continue;
+        }
+        let median = |f: fn(&Photo) -> f32| quantile(photos.iter().map(f).collect(), 0.5);
+        let shared = (1e6 / median(|p| 1e6 / p.adjust.temp), median(|p| p.adjust.tint));
+        let recipes: Vec<[EditRecipe; 4]> = photos.iter().map(|p| variants(&p.adjust, shared)).collect();
+        for k in 0..VARIANTS.len() {
+            let skins = |patches: fn(&Photo) -> &[Patch]| -> Vec<Skin> {
+                photos
+                    .iter()
+                    .zip(&recipes)
+                    .map(|(p, r)| skin_after(patches(p), &r[k]))
+                    .collect()
+            };
+            let (nose, cheek) = (skins(|p| &p.nose), skins(|p| &p.cheeks));
+            let evs = |s: &[Skin]| s.iter().map(|s| s.ev).collect::<Vec<_>>();
+            nose_ev[k].extend(deviations(&evs(&nose)));
+            cheek_ev[k].extend(deviations(&evs(&cheek)));
+            nose_color[k].extend(color_deviations(&nose));
+            cheek_color[k].extend(color_deviations(&cheek));
+            if k == VARIANTS.len() - 1 {
+                let apart: Vec<Skin> = nose
+                    .iter()
+                    .zip(&cheek)
+                    .map(|(n, c)| Skin {
+                        ev: n.ev - c.ev,
+                        lab: std::array::from_fn(|i| n.lab[i] - c.lab[i]),
+                    })
+                    .collect();
+                floor_ev.extend(deviations(&evs(&apart)));
+                floor_color.extend(color_deviations(&apart));
+                lightness.extend(cheek.iter().map(|s| s.lab[0]));
+            }
+        }
+    }
+    println!(
+        "\nĐộ lệch quanh trung vị của cảnh (trung vị / P80 / P95), {} ảnh trong các cảnh có từ {MIN_PHOTOS} ảnh có mặt:",
+        floor_ev.len()
+    );
+    for (k, name) in VARIANTS.iter().enumerate() {
+        println!("{name}");
+        println!(
+            "    mũi:      sáng {} EV, màu {} ΔE ab",
+            spread(&nose_ev[k]),
+            spread(&nose_color[k])
+        );
+        println!(
+            "    má, trán: sáng {} EV, màu {} ΔE ab",
+            spread(&cheek_ev[k]),
+            spread(&cheek_color[k])
+        );
+    }
+    println!(
+        "mũi so với má (dao động của chính phép đo): sáng {} EV, màu {} ΔE ab",
+        spread(&floor_ev),
+        spread(&floor_color)
+    );
+    let q = |p| quantile(lightness.clone(), p);
+    println!(
+        "L* của má và trán sau khi cân: P10 {:.0}, trung vị {:.0}, P90 {:.0}",
+        q(0.1),
+        q(0.5),
+        q(0.9)
+    );
+}

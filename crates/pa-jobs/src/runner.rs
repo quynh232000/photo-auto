@@ -342,9 +342,10 @@ impl JobRunner {
         // Vẫn giữ khoá: task điều phối không thể nhận job này giữa chừng.
         let cancelled = self.inner.catalog.cancel_job(id).await?;
         drop(state);
-        if cancelled {
+        if cancelled && let Some(job) = self.inner.catalog.job(id).await? {
             self.inner.emit(JobEvent::Ended {
                 id,
+                kind: job.kind,
                 status: JobStatus::Cancelled,
                 error: None,
             });
@@ -574,6 +575,7 @@ async fn run_job(inner: Arc<Inner>, job: Job, flag: Arc<AtomicU8>) {
     };
     inner.emit(JobEvent::Ended {
         id: job.id,
+        kind: job.kind.clone(),
         status,
         error,
     });

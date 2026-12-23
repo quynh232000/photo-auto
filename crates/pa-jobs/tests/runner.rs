@@ -84,11 +84,14 @@ async fn runs_jobs_with_events_and_slot_limits() {
     while let Ok(ev) = rx.try_recv() {
         match ev {
             JobEvent::Started { .. } => started += 1,
-            JobEvent::Ended { status, .. } => {
-                assert_eq!(status, JobStatus::Done);
+            JobEvent::Ended { status, kind, .. } => {
+                assert_eq!((status, kind.as_str()), (JobStatus::Done, "work"));
                 ended += 1;
             }
-            JobEvent::Progress { .. } => progress += 1,
+            JobEvent::Progress { kind, .. } => {
+                assert_eq!(kind, "work");
+                progress += 1;
+            }
             _ => {}
         }
     }

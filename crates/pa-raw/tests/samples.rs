@@ -66,6 +66,8 @@ fn decodes_sample_files() {
         let wb = f.camera_color().as_shot_wb;
         assert!(wb.iter().all(|v| v.is_finite() && *v > 0.0), "{name}: WB {wb:?}");
 
+        assert_eq!(f.missing_bytes(), 0, "{name}: file lành bị coi là cụt");
+
         match f.preview(1024) {
             Ok(p) => {
                 let mut dec = jpeg_decoder::Decoder::new(p.jpeg.as_slice());
@@ -97,4 +99,50 @@ fn decodes_sample_files() {
             Err(e) => panic!("{name}: {e}"),
         }
     }
+}
+
+/// File bị cụt không bao giờ cho ra ảnh sai trong im lặng: hoặc báo lỗi, hoặc phần mất nằm ngoài dữ
+/// liệu cảm biến (Pentax PEF để ảnh nhúng ở cuối file) và kết quả y hệt file gốc. Mỗi đuôi file thử
+/// một mẫu, cắt còn 97% và 60%.
+#[test]
+fn truncated_files_never_decode_to_garbage() {
+    let Some(dir) = samples_dir() else {
+        eprintln!("bỏ qua: không có thư mục RAW mẫu (đặt PA_RAW_SAMPLES)");
+        return;
+    };
+    let mut files = Vec::new();
+    collect(&dir, 1, &mut files);
+    // Nằm trong thư mục build của cargo, không phải thư mục tạm của hệ thống.
+    let tmp = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("cụt-{}", std::process::id()));
+    std::fs::create_dir_all(&tmp).expect("thư mục tạm");
+    let mut seen = Vec::new();
+    for path in &files {
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        if seen.contains(&ext) {
+            continue;
+        }
+        let bytes = std::fs::read(path).expect("đọc RAW mẫu");
+        for keep in [97, 60] {
+            let cut = tmp.join(format!("{keep}.{ext}"));
+            std::fs::write(&cut, &bytes[..bytes.len() / 100 * keep]).expect("ghi file cụt");
+            // Vài định dạng không mở nổi khi cụt: cũng là một lỗi rõ ràng.
+            if let Ok(mut f) = RawFile::open(&cut) {
+                match f.unpack() {
+                    Err(e) => eprintln!("{ext} còn {keep}%: {e}"),
+                    Ok(cfa) => {
+                        let whole = RawFile::open(path).and_then(|mut f| f.unpack()).expect("file gốc");
+                        assert!(cfa.data == whole.data, "{ext} còn {keep}%: ảnh sai mà không báo lỗi");
+                        eprintln!("{ext} còn {keep}%: dữ liệu cảm biến còn đủ");
+                    }
+                }
+            }
+            std::fs::remove_file(&cut).expect("xoá file cụt");
+        }
+        seen.push(ext);
+    }
+    let _ = std::fs::remove_dir(&tmp);
 }

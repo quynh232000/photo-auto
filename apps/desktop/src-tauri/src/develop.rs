@@ -2,21 +2,25 @@
 //! Develop (05-pipeline-spec §1, ADR-12).
 //!
 //! Luồng:
-//! - RAW (`DecodeSupport::Full`): `pa-raw` unpack + `bin_cfa` → nhân WB as-shot → đổi sang
-//!   Rec.2020 tuyến tính (`pa-color`) → xoay theo EXIF → đóng gói RGBA16F.
-//! - JPEG (`DecodeSupport::PreviewOnly`): giải mã → sRGB sang tuyến tính → Rec.2020 → RGBA16F.
+//! - Giải mã file gốc bằng [`pa_render::WorkingImage`] ([`load_working_image`]): RAW gộp điểm với ảnh
+//!   `DecodeSupport::Full`, JPEG với `DecodeSupport::PreviewOnly`; rồi đóng gói thành RGBA16F.
 //! - Cache đĩa tại `<project>/cache/develop/<file_hash>.f16bin` (ghi nguyên tử `.tmp` → rename).
+//! - Mask Highlights / Shadows (bước 4) dựng từ chính khung ảnh ([`WorkingFrame::tone_mask`]),
+//!   không lưu đĩa vì chỉ mất vài chục ms.
 
-use image::ImageReader;
+use half::f16;
 use pa_catalog::{CatalogPaths, DecodeSupport, Photo};
-use pa_color::{SRGB_TO_REC2020, camera_to_rec2020, mul_vec, srgb_to_linear};
-use pa_raw::{Orientation, RawFile, bin_cfa};
+use pa_color::{ToneMask, luminance_row};
+use pa_raw::{RawError, RawFile};
+use pa_render::{RenderError, WorkingImage};
 use rayon::prelude::*;
-use std::io::Cursor;
 use std::path::Path;
 
 /// Định dạng header nhị phân của file cache `.f16bin` (magic 4 byte + width u32 + height u32).
-const CACHE_MAGIC: &[u8; 4] = b"PA16";
+///
+/// Đổi magic mỗi khi cách dựng ảnh làm việc làm đổi điểm ảnh, để cache cũ tự bị dựng lại.
+/// `PA16`: bản đầu; `PAW2`: có khôi phục vùng cháy.
+const CACHE_MAGIC: &[u8; 4] = b"PAW2";
 /// Số byte header của `.f16bin`.
 const HEADER_LEN: usize = 12;
 
@@ -29,6 +33,25 @@ pub struct WorkingFrame {
     pub height: u32,
     /// Dữ liệu pixel thô RGBA16F (`width * height * 8` byte, little-endian `u16`).
     pub rgba_f16: Vec<u8>,
+}
+
+impl WorkingFrame {
+    /// Điểm ảnh Rec.2020 tuyến tính tại `(x, y)`. Panic nếu ra ngoài ảnh.
+    #[inline]
+    pub fn pixel(&self, x: usize, y: usize) -> [f32; 3] {
+        let p = &self.rgba_f16[(y * self.width as usize + x) * 8..][..6];
+        std::array::from_fn(|c| f16::from_le_bytes([p[c * 2], p[c * 2 + 1]]).to_f32())
+    }
+
+    /// Mask Highlights / Shadows của ảnh này (05-pipeline-spec §2, bước 4), đúng mask mà bản xuất
+    /// dựng từ file gốc. Song song theo hàng, vài chục ms với ảnh làm việc 11 MP.
+    pub fn tone_mask(&self) -> ToneMask {
+        let luma = luminance_row(&[[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]);
+        ToneMask::build(self.width as usize, self.height as usize, |x, y| {
+            let [r, g, b] = self.pixel(x, y);
+            luma[0] * r + luma[1] * g + luma[2] * b
+        })
+    }
 }
 
 /// Chuyển `f32` sang IEEE 754 binary16 (`u16`), kẹp hữu hạn cho WebGL2 `RGBA16F`.
@@ -99,100 +122,58 @@ fn write_cache(path: &Path, frame: &WorkingFrame) {
     }
 }
 
-/// Ánh xạ toạ độ đích `(dx, dy)` về toạ độ nguồn `(sx, sy)` theo hướng EXIF.
-#[inline]
-fn map_oriented_coords(dx: usize, dy: usize, src_w: usize, src_h: usize, orientation: Orientation) -> (usize, usize) {
-    match orientation {
-        Orientation::Normal => (dx, dy),
-        Orientation::Rotate180 => (src_w - 1 - dx, src_h - 1 - dy),
-        Orientation::Rotate90Cw => (dy, src_h - 1 - dx),
-        Orientation::Rotate90Ccw => (src_w - 1 - dy, dx),
+/// Đóng gói cả ảnh làm việc thành RGBA16F (alpha = 1). Song song theo hàng.
+fn pack(img: &WorkingImage) -> WorkingFrame {
+    let mut rgba_f16 = vec![0u8; img.width * img.height * 8];
+    let one = f32_to_f16(1.0).to_le_bytes();
+    rgba_f16
+        .par_chunks_exact_mut(img.width * 8)
+        .enumerate()
+        .for_each(|(y, row)| {
+            for (x, out) in row.as_chunks_mut::<8>().0.iter_mut().enumerate() {
+                let rgb = img.pixel(x, y);
+                for (c, v) in rgb.into_iter().enumerate() {
+                    out[c * 2..c * 2 + 2].copy_from_slice(&f32_to_f16(v).to_le_bytes());
+                }
+                out[6..8].copy_from_slice(&one);
+            }
+        });
+    WorkingFrame {
+        width: img.width as u32,
+        height: img.height as u32,
+        rgba_f16,
     }
 }
 
-/// Tạo [`WorkingFrame`] từ file RAW bằng `pa-raw` + `pa-color`.
-fn build_from_raw(source_path: &Path) -> Result<WorkingFrame, String> {
-    let mut raw = RawFile::open(source_path).map_err(|e| format!("Không mở được RAW: {e}"))?;
-    let meta = raw.metadata();
-    let cam_color = raw.camera_color();
-    let cfa = raw.unpack().map_err(|e| format!("Không unpack được RAW: {e}"))?;
-    let rgb = bin_cfa(&cfa);
-
-    let wb = cam_color.as_shot_wb;
-    let to_rec2020 = camera_to_rec2020(&cam_color.cam_to_srgb);
-    let orientation = meta.orientation;
-
-    let (dst_w, dst_h) = if orientation.swaps_axes() {
-        (rgb.height, rgb.width)
-    } else {
-        (rgb.width, rgb.height)
-    };
-
-    let mut rgba_f16 = vec![0u8; dst_w * dst_h * 8];
-    let one_f16 = f32_to_f16(1.0).to_le_bytes();
-
-    rgba_f16
-        .par_chunks_exact_mut(dst_w * 8)
-        .enumerate()
-        .for_each(|(dy, row)| {
-            for dx in 0..dst_w {
-                let (sx, sy) = map_oriented_coords(dx, dy, rgb.width, rgb.height, orientation);
-                let idx = (sy * rgb.width + sx) * 3;
-                let wb_cam = [
-                    rgb.data[idx] * wb[0],
-                    rgb.data[idx + 1] * wb[1],
-                    rgb.data[idx + 2] * wb[2],
-                ];
-                let rec = mul_vec(&to_rec2020, wb_cam);
-                let out = &mut row[dx * 8..dx * 8 + 8];
-                out[0..2].copy_from_slice(&f32_to_f16(rec[0]).to_le_bytes());
-                out[2..4].copy_from_slice(&f32_to_f16(rec[1]).to_le_bytes());
-                out[4..6].copy_from_slice(&f32_to_f16(rec[2]).to_le_bytes());
-                out[6..8].copy_from_slice(&one_f16);
-            }
-        });
-
-    Ok(WorkingFrame {
-        width: dst_w as u32,
-        height: dst_h as u32,
-        rgba_f16,
-    })
+/// Giải mã ảnh làm việc của một [`Photo`] từ file gốc (chỉ đọc): RAW, hoặc JPEG đi kèm / JPEG gốc
+/// với ảnh chưa hỗ trợ develop.
+///
+/// # Errors
+/// Chuỗi lỗi hiển thị được (xem [`source_error`]) khi không mở hoặc không giải mã được file.
+pub fn load_working_image(photo: &Photo) -> Result<WorkingImage, String> {
+    let source = Path::new(&photo.source_path);
+    match photo.decode_support {
+        DecodeSupport::Full => {
+            let mut raw = RawFile::open(source).map_err(|e| source_error(&e.into()))?;
+            WorkingImage::from_raw(&mut raw).map_err(|e| source_error(&e))
+        }
+        DecodeSupport::PreviewOnly => {
+            let jpeg = photo.sidecar_jpeg_path.as_deref().map_or(source, Path::new);
+            WorkingImage::from_jpeg(jpeg).map_err(|e| source_error(&e))
+        }
+    }
 }
 
-/// Tạo [`WorkingFrame`] từ ảnh JPEG (chế độ `PreviewOnly`).
-fn build_from_jpeg(source_path: &Path) -> Result<WorkingFrame, String> {
-    let bytes = std::fs::read(source_path).map_err(|e| format!("Không đọc được ảnh: {e}"))?;
-    let img = ImageReader::new(Cursor::new(&bytes))
-        .with_guessed_format()
-        .map_err(|e| format!("Không nhận dạng được ảnh: {e}"))?
-        .decode()
-        .map_err(|e| format!("Không giải mã được ảnh: {e}"))?
-        .to_rgb8();
-
-    let (w, h) = img.dimensions();
-    let raw_pixels = img.as_raw();
-    let mut rgba_f16 = vec![0u8; (w as usize) * (h as usize) * 8];
-    let one_f16 = f32_to_f16(1.0).to_le_bytes();
-
-    rgba_f16.par_chunks_exact_mut(8).enumerate().for_each(|(px_idx, out)| {
-        let i = px_idx * 3;
-        let lin = [
-            srgb_to_linear(f32::from(raw_pixels[i]) / 255.0),
-            srgb_to_linear(f32::from(raw_pixels[i + 1]) / 255.0),
-            srgb_to_linear(f32::from(raw_pixels[i + 2]) / 255.0),
-        ];
-        let rec = mul_vec(&SRGB_TO_REC2020, lin);
-        out[0..2].copy_from_slice(&f32_to_f16(rec[0]).to_le_bytes());
-        out[2..4].copy_from_slice(&f32_to_f16(rec[1]).to_le_bytes());
-        out[4..6].copy_from_slice(&f32_to_f16(rec[2]).to_le_bytes());
-        out[6..8].copy_from_slice(&one_f16);
-    });
-
-    Ok(WorkingFrame {
-        width: w,
-        height: h,
-        rgba_f16,
-    })
+/// Lỗi đọc file gốc, viết cho người chụp ảnh. File bị cụt là lỗi duy nhất họ tự sửa được, nên nói rõ
+/// phải làm gì.
+pub fn source_error(e: &RenderError) -> String {
+    match e {
+        RenderError::Raw(RawError::Truncated { missing }) => {
+            let megabytes = format!("{:.1}", *missing as f64 / 1e6).replace('.', ",");
+            format!("file RAW bị cụt, thiếu {megabytes} MB ở cuối. Hãy chép lại từ thẻ nhớ hoặc bản sao lưu")
+        }
+        other => other.to_string(),
+    }
 }
 
 /// Lấy hoặc tạo [`WorkingFrame`] cho một [`Photo`], dùng cache đĩa `cache/develop/`.
@@ -202,15 +183,74 @@ pub fn prepare_working_frame(photo: &Photo, paths: &CatalogPaths) -> Result<Work
         return Ok(frame);
     }
 
-    let source_path = Path::new(&photo.source_path);
-    let frame = match photo.decode_support {
-        DecodeSupport::Full => build_from_raw(source_path)?,
-        DecodeSupport::PreviewOnly => {
-            let jpeg_path = photo.sidecar_jpeg_path.as_deref().map(Path::new).unwrap_or(source_path);
-            build_from_jpeg(jpeg_path)?
-        }
-    };
-
+    let frame = pack(&load_working_image(photo)?);
     write_cache(&cache_path, &frame);
     Ok(frame)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Khung ảnh từ hàm `(x, y) → RGB` Rec.2020 tuyến tính.
+    fn frame(width: u32, height: u32, f: impl Fn(u32, u32) -> [f32; 3]) -> WorkingFrame {
+        let mut rgba_f16 = Vec::new();
+        for y in 0..height {
+            for x in 0..width {
+                let [r, g, b] = f(x, y);
+                for v in [r, g, b, 1.0] {
+                    rgba_f16.extend_from_slice(&f32_to_f16(v).to_le_bytes());
+                }
+            }
+        }
+        WorkingFrame {
+            width,
+            height,
+            rgba_f16,
+        }
+    }
+
+    /// File chép dở được báo bằng lời người dùng hiểu; lỗi khác giữ nguyên nội dung.
+    #[test]
+    fn truncated_files_tell_the_user_what_to_do() {
+        let text = source_error(&RawError::Truncated { missing: 8_700_000 }.into());
+        assert!(text.contains("thiếu 8,7 MB") && text.contains("chép lại"), "{text}");
+        assert!(source_error(&RawError::Unpack("bad data".into()).into()).contains("bad data"));
+    }
+
+    /// Đọc lại điểm ảnh đúng vị trí, sai số f16.
+    #[test]
+    fn pixel_reads_back_what_was_packed() {
+        let f = frame(5, 3, |x, y| [x as f32 * 0.1, y as f32 * 0.25, 1.5]);
+        let [r, g, b] = f.pixel(4, 2);
+        assert!((r - 0.4).abs() < 1e-3 && (g - 0.5).abs() < 1e-3 && (b - 1.5).abs() < 1e-3);
+    }
+
+    /// Mask dựng từ khung f16 trùng với mask dựng từ luminance gốc.
+    #[test]
+    fn tone_mask_matches_the_source_luminance() {
+        let gray = |x: u32| if x < 40 { 0.02 } else { 0.8 };
+        let mask = frame(80, 40, |x, _| [gray(x); 3]).tone_mask();
+        let expected = ToneMask::build(80, 40, |x, _| gray(x as u32));
+        assert_eq!((mask.width, mask.height), (80, 40));
+        for (a, b) in mask.coeffs.iter().zip(&expected.coeffs) {
+            assert!((a[0] - b[0]).abs() < 1e-2 && (a[1] - b[1]).abs() < 1e-2, "{a:?} {b:?}");
+        }
+    }
+
+    /// Cache ghi ra đọc lại nguyên vẹn; cache của bản cũ (magic khác) bị bỏ qua.
+    #[test]
+    fn cache_roundtrip_and_old_format_is_ignored() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("ảnh.f16bin");
+        let f = frame(4, 2, |x, _| [x as f32; 3]);
+        write_cache(&path, &f);
+        let back = read_cache(&path).expect("đọc cache");
+        assert_eq!((back.width, back.height, &back.rgba_f16), (4, 2, &f.rgba_f16));
+
+        let mut bytes = std::fs::read(&path).expect("đọc");
+        bytes[..4].copy_from_slice(b"PA16");
+        std::fs::write(&path, bytes).expect("ghi");
+        assert!(read_cache(&path).is_none());
+    }
 }

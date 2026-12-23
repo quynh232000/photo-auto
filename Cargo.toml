@@ -33,3 +33,13 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.zune-jpeg]
 opt-level = 3
+# Các crate xử lý ảnh cũng vậy: giải mã và thu nhỏ một ảnh RAW 24 MP mất 650 ms khi không tối ưu,
+# 130 ms khi có (3 ảnh cùng lúc, i5-10300H).
+[profile.dev.package.pa-raw]
+opt-level = 3
+[profile.dev.package.pa-color]
+opt-level = 3
+[profile.dev.package.pa-render]
+opt-level = 3
+[profile.dev.package.pa-normalize]
+opt-level = 3

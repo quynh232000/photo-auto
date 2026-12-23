@@ -159,6 +159,7 @@ Vấn đề của "TPS + khoá hậu cảnh":
 **Hướng khác biệt khả thi:** (1) gộp culling + màu + retouch trong **một app local, mua một lần hoặc thuê bao giá VN**; (2) preset và chuẩn hoá tối ưu cho ảnh cưới Việt (đèn hỗn hợp, áo dài, tông da châu Á); (3) tích hợp giao ảnh với Framory; (4) giao diện và hỗ trợ tiếng Việt.
 
 > Cần khảo sát giá và tính năng hiện tại của đối thủ trước khi chốt mô hình giá. Bảng trên chỉ định hướng, không phải dữ liệu đã xác minh.
+> Cập nhật 2026-12-22: hiện trạng đối thủ mới hơn và các hướng khác biệt đề xuất ở [06-feature-ideas.md](./06-feature-ideas.md). Hướng (1) không còn riêng.
 
 ## 7. Liên hệ với Framory
 

@@ -35,6 +35,12 @@ async fn idempotent_enqueue() {
     let d = cat.enqueue_job(&job).await.unwrap();
     assert_eq!((d.outcome, d.status), (EnqueueOutcome::Existing, JobStatus::Done));
 
+    // Trừ khi tầng gọi nói rõ là kết quả không còn; job đang chờ thì vẫn không bị thêm lần nữa.
+    let again = job.clone().with_rerun_done();
+    let e = cat.enqueue_job(&again).await.unwrap();
+    assert_eq!((e.id, e.outcome), (a.id, EnqueueOutcome::Requeued));
+    assert_eq!(cat.enqueue_job(&again).await.unwrap().outcome, EnqueueOutcome::Existing);
+
     // Không có khoá: luôn tạo mới.
     let free = NewJob::new("scan", ResourceClass::Io, json!({}));
     let x = cat.enqueue_job(&free).await.unwrap();

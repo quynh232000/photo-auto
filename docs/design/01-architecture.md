@@ -51,6 +51,7 @@ Moc Studio là một **ứng dụng desktop local-first**. Mọi việc nặng (
 ### Rust core — `apps/desktop/src-tauri` + `crates/*` (thư viện trong tiến trình chính)
 - **Trách nhiệm:**
   - `pa-culling`: gom burst, chấm điểm, đề xuất Pick/Reject từ kết quả phân tích (tính toán thuần).
+  - `pa-normalize`: đo màu và da trên ảnh 512 px, chia cụm cảnh, tính EV/WB cho từng ảnh (tính toán thuần, ADR-07).
   - `pa-catalog`: SQLite catalog (dự án, ảnh, recipe, nhóm, điểm, job), migration.
   - `pa-raw`: FFI tới LibRaw: đọc EXIF, embedded JPEG, giải mã half-size/full-size.
   - `pa-color`: đặc tả toán màu + bản cài đặt CPU (SIMD) dùng cho xuất file và golden test.
@@ -91,7 +92,7 @@ Moc Studio là một **ứng dụng desktop local-first**. Mọi việc nặng (
   | `culling` | cụm burst, màn so sánh 2–4 tấm, điểm nét/mắt, tự Pick, phím tắt P/X/1–5 |
   | `develop` | canvas, thanh trượt, tone curve, HSL, histogram, trước/sau, copy/paste/sync cài đặt |
   | `presets` | thư viện preset (LUT + tham số), nhập `.cube`, preset của studio |
-  | `normalize` | xem và duyệt kết quả cụm cảnh, độ mạnh chuẩn hoá |
+  | `normalize` | màn Cảnh: xem và duyệt cụm cảnh, chỉnh / khoá / tách / gộp cụm, mục tiêu chung và độ mạnh chuẩn hoá |
   | `retouch` *(sau MVP)* | cọ mask, xoá vật thể, da, hình thể |
   | `export` | profile xuất, hàng đợi, đổi tên file, watermark (TBD) |
   | `jobs` | trung tâm tiến độ job nền, huỷ/tạm dừng |
@@ -102,6 +103,7 @@ Moc Studio là một **ứng dụng desktop local-first**. Mọi việc nặng (
 - **Ghép module (route layer):**
   - `/library` = library + jobs (badge)
   - `/cull/:projectId` = culling + library (filmstrip)
+  - `/normalize` = normalize
   - `/develop/:photoId` = develop + presets + normalize + library (filmstrip)
   - `/export` = export + jobs
 
@@ -115,6 +117,7 @@ Moc Studio là một **ứng dụng desktop local-first**. Mọi việc nặng (
   | `<catalog>/cache/thumbs` | thumbnail 320 px WebP | sinh lúc nhập |
   | `<catalog>/cache/previews` | preview 2048 px từ embedded JPEG | cho lưới/culling |
   | `<catalog>/cache/develop` | ảnh làm việc half-size, linear, f16 nén zstd | LRU, có ngân sách dung lượng (mặc định 20 GB) |
+  | `<catalog>/cache/normalize` | ảnh đo 512 px, linear, RGB9E5 | ~0,7 MB mỗi ảnh; xoá thì lần Cân sau đo lại |
   | `<catalog>/masks` | mask AI và mask cọ (PNG 8-bit / RLE) | tham chiếu từ EditRecipe theo hash |
   | `<catalog>/luts` | LUT sáng tạo `.cube`, tên file `<sha256>.cube` | chép vào lúc chọn LUT; `lut_ref.hash` = `sha256:<hex>`. Preview và xuất đều đọc từ đây, không phụ thuộc file gốc |
   | `<ảnh>.pa.json` cạnh ảnh gốc | bản sao EditRecipe | bật/tắt theo dự án (ADR-04). Ghi nguyên tử. Dùng khi khôi phục catalog |
@@ -226,8 +229,13 @@ Moc Studio là một **ứng dụng desktop local-first**. Mọi việc nặng (
 - **Why:** giảm kích thước và độ phức tạp khi build đa nền tảng.
 
 ### ADR-07 · Smart Normalize theo cụm cảnh
-- **Decision:** gom ảnh theo (khoảng thời gian EXIF + độ tương đồng màu + thông số phơi sáng) thành **cụm cảnh**. Ước lượng WB/EV cho cả cụm, sau đó chỉ tinh chỉnh từng ảnh trong biên độ nhỏ.
+- **Decision:** gom ảnh theo (khoảng thời gian EXIF + màu ánh sáng + thông số phơi sáng) thành **cụm cảnh**. Ước lượng WB/EV cho cả cụm, sau đó chỉ tinh chỉnh từng ảnh trong biên độ nhỏ.
 - **Why:** chuẩn hoá từng tấm riêng làm các ảnh liên tiếp lệch màu nhau ("nhấp nháy"). Album cưới cần đồng nhất theo cảnh.
+- **Cài đặt (2026-12-22):** `crates/pa-normalize` là tính toán thuần và tất định trên số đo đã lưu, không cần model riêng (dùng lại khuôn mặt và embedding của Phân tích AI, thiếu vẫn chạy). Chi tiết và hằng số ở [05 §5](./05-pipeline-spec.md#5-smart-normalize).
+- **Consequences:**
+  - Đo tách khỏi giải: mỗi RAW chỉ mở một lần; cân lại, đổi mục tiêu, tách hay gộp cụm mất ~0,1 s cho 350 ảnh, nên chạy ngay trong lệnh, không qua hàng đợi.
+  - Giá trị máy tính, phần người dùng chỉnh cho cả cụm và phần chỉnh tay từng ảnh được lưu riêng, nên chạy lại không cộng dồn và không xoá công của người dùng. Cụm người dùng đã đụng tới thì khoá.
+  - Phải giữ ảnh đo 512 px của mọi ảnh trên đĩa (~0,7 MB mỗi ảnh, ~2 GB cho 3.000 ảnh), đổi lại màn duyệt vẽ được cả lưới theo recipe mà không mở RAW.
 
 ### ADR-08 · Model pack tải theo nhu cầu
 - **Decision:** bộ cài chỉ chứa ONNX Runtime và các model culling nhỏ (< 30 MB). Model retouch (matting, LaMa, pose) là "gói" tải từ R2 khi bật tính năng, kiểm SHA-256, có version.
@@ -243,6 +251,7 @@ Moc Studio là một **ứng dụng desktop local-first**. Mọi việc nặng (
     | Windows | **WebView2 SharedBuffer** (`CreateSharedBuffer` + `PostSharedBufferToScript`, chỉ đọc). Rust giữ một pool buffer = các slot cache; decoder/render ghi thẳng vào slot, mỗi lần mở ảnh chỉ post | 25 ms (P95 30) |
     | macOS | chốt ở D5: đo `pa://` (WKURLSchemeHandler) và HTTP loopback, chọn cái nhanh hơn | — |
     | Dự phòng mọi nơi | HTTP loopback `127.0.0.1:<port ngẫu nhiên>/<token phiên>/<key>`, CORS chỉ cho origin của app | 91 ms (P95 126) |
+  - Ảnh đo 512 px của màn Cảnh (RGB9E5, ~0,7 MB) cũng đi kênh này dù nhỏ: màn hình tải hàng chục ảnh một lúc và cần dữ liệu thô cho GPU.
   - WebView2 Runtime phải có `ICoreWebView2_17` (SharedBuffer). Kiểm tra lúc khởi động; thiếu thì tự rơi về HTTP loopback.
 - **Why:** trên WebView2, mọi đường đi qua custom scheme (`pa://`, và cả `invoke` nhị phân vì IPC của Tauri cũng là custom scheme) **kẹt ở ~80 MB/s**, dù dữ liệu lấy từ RAM hay từ đĩa. Một khung 35 MB vì thế mất ~450 ms, gấp 3 ngân sách 150 ms. Upload `texSubImage2D` + vẽ chỉ tốn 16 ms. Số đo: [spikes/tauri-protocol](../../spikes/tauri-protocol/README.md).
 - **Alternatives considered:**

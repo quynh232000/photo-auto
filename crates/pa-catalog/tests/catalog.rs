@@ -221,8 +221,9 @@ async fn analyses_upsert_missing_and_progress() {
         .await
         .unwrap();
     let keys = [("faces", "yunet@1"), ("embedding", "clip@1")];
-    assert_eq!(cat.analysis_progress(&keys).await.unwrap(), (0, 2));
-    assert_eq!(cat.photos_missing_analysis(&keys).await.unwrap().len(), 2);
+    let all = PhotoFilter::default();
+    assert_eq!(cat.analysis_progress(&keys, &all).await.unwrap(), (0, 2));
+    assert_eq!(cat.photos_missing_analysis(&keys, &all).await.unwrap().len(), 2);
 
     let item = |photo: PhotoId, kind: &str, model: &str, hash: &str| NewAnalysis {
         photo_id: photo,
@@ -241,12 +242,21 @@ async fn analyses_upsert_missing_and_progress() {
     ])
     .await
     .unwrap();
-    assert_eq!(cat.analysis_progress(&keys).await.unwrap(), (1, 2));
+    assert_eq!(cat.analysis_progress(&keys, &all).await.unwrap(), (1, 2));
     assert_eq!(
-        cat.photos_missing_analysis(&keys).await.unwrap(),
+        cat.photos_missing_analysis(&keys, &all).await.unwrap(),
         [(ids[1], "hash-b".to_string())]
     );
     assert_eq!(cat.analyses_of_kind("embedding", "clip@1").await.unwrap().len(), 1);
+
+    // Ảnh bị loại không tính là còn thiếu khi bộ lọc bỏ nó.
+    cat.set_flag(&ids[1..], Flag::Reject, FlagSource::User).await.unwrap();
+    let kept = PhotoFilter {
+        exclude_flag: Some(Flag::Reject),
+        ..Default::default()
+    };
+    assert_eq!(cat.analysis_progress(&keys, &kept).await.unwrap(), (1, 1));
+    assert_eq!(cat.photos_missing_analysis(&keys, &kept).await.unwrap(), []);
 
     // Ghi lại thay hàng cũ (không thêm hàng); model khác là hàng riêng.
     let mut fixed = item(ids[1], "embedding", "clip@1", "hash-b");
@@ -254,7 +264,7 @@ async fn analyses_upsert_missing_and_progress() {
     cat.save_analyses(&[fixed, item(ids[1], "embedding", "clip@2", "hash-b")])
         .await
         .unwrap();
-    assert_eq!(cat.analysis_progress(&keys).await.unwrap(), (2, 2));
+    assert_eq!(cat.analysis_progress(&keys, &all).await.unwrap(), (2, 2));
     let b = cat.analyses(ids[1]).await.unwrap();
     assert_eq!(b.len(), 3);
     assert_eq!(b[0].payload, json!({ "n": 2 }));

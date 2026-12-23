@@ -3,7 +3,7 @@
 > Điểm vào của bộ tài liệu thiết kế. Chỉ thiết kế, chưa có code.
 > Tạo: 2026-12-09 · Trạng thái: **confirmed** (xác nhận 2026-12-12; trọng tâm hiện tại: công nghệ lõi Phase 0–4)
 > Nguồn: [photo_batch_editor.md](../photo_batch_editor.md) (bản ý tưởng gốc)
-> Mục lục: [Kiến trúc](./01-architecture.md) · [Domain](./02-domain.md) · [Kế hoạch](./03-planning.md) · [Phân tích bản gốc](./04-analysis.md) · [Đặc tả pipeline ảnh & AI](./05-pipeline-spec.md) · [Cài đặt môi trường dev](../guides/dev-setup.md) · [Báo cáo Phase 0](../reports/phase-0-report.md)
+> Mục lục: [Kiến trúc](./01-architecture.md) · [Domain](./02-domain.md) · [Kế hoạch](./03-planning.md) · [Phân tích bản gốc](./04-analysis.md) · [Đặc tả pipeline ảnh & AI](./05-pipeline-spec.md) · [Ý tưởng tính năng khác biệt](./06-feature-ideas.md) · [Cài đặt môi trường dev](../guides/dev-setup.md) · [Báo cáo Phase 0](../reports/phase-0-report.md)
 
 ## Context & scope
 
