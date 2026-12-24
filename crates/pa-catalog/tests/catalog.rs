@@ -179,6 +179,26 @@ async fn recipes_and_history() {
     ));
 }
 
+/// Đếm theo recipe hiện tại của từng ảnh, không tính các mốc lịch sử.
+#[tokio::test]
+async fn recipes_are_counted_by_engine() {
+    let (_tmp, dir) = project_dir();
+    let cat = Catalog::create(&dir, "p").await.unwrap();
+    assert!(cat.recipe_engines().await.unwrap().is_empty());
+
+    let src = cat.add_source(std::path::Path::new("E:/Ảnh")).await.unwrap();
+    let photos = ["a", "b", "c"].map(|name| photo(name, Some(1)));
+    let ids = cat.upsert_photos(src, &photos).await.unwrap();
+    for &id in &ids {
+        cat.save_recipe(id, 1, "1.0.0", &json!({}), "Cân").await.unwrap();
+    }
+    cat.save_recipe(ids[1], 1, "2.0.0", &json!({}), "Chuyển").await.unwrap();
+    assert_eq!(
+        cat.recipe_engines().await.unwrap(),
+        [("1.0.0".to_string(), 2), ("2.0.0".to_string(), 1)]
+    );
+}
+
 #[tokio::test]
 async fn unedited_photos_and_settings() {
     let (_tmp, dir) = project_dir();

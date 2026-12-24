@@ -12,7 +12,7 @@ import {
   type HslAdjust,
   normalizedTemp,
 } from "@photo-auto/gl-pipeline";
-import { useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { deepEqual } from "@/core/lib/deep-equal";
 import { SliderRow } from "@/core/ui";
 import { pickCubeLut } from "../api/develop.api";
@@ -20,28 +20,18 @@ import { toActiveLut, useSeedLutCache } from "../hooks/use-creative-lut-sync";
 import type { Size } from "../lib/crop-geometry";
 import { TEMPERATURE_SCALE } from "../lib/temperature";
 import { useDevelopStore } from "../store/develop.store";
+import type { DevelopPhoto } from "../types";
+import { BaseInfo } from "./base-info";
 import { CollapsibleSection } from "./collapsible-section";
 import { CropPanel } from "./crop-panel";
 import { HistogramChart } from "./histogram-chart";
 import { SceneSection } from "./scene-section";
-import { ToneCurveEditor } from "./tone-curve-editor";
-
-/** Thông số chụp tóm tắt hiển thị dưới histogram. */
-export interface ShotInfo {
-  /** ISO. */
-  iso: number | null;
-  /** Tiêu cự (mm). */
-  focalMm: number | null;
-  /** Khẩu độ (f-number). */
-  aperture: number | null;
-  /** Tốc độ màn trập (giây). */
-  shutterS: number | null;
-}
+import { ToneCurveEditor, type ToneCurveEditorProps } from "./tone-curve-editor";
 
 /** Thuộc tính của {@link DevelopControls}. */
 export interface DevelopControlsProps {
-  /** Thông số chụp của ảnh đang mở (`null` khi khung ảnh chưa tải xong). */
-  shot: ShotInfo | null;
+  /** Ảnh đang mở; `null` khi chưa đọc được danh sách ảnh. */
+  photo: DevelopPhoto | null;
   /** Kích thước ảnh làm việc (px, đã xoay theo EXIF); `null` khi chưa tải. */
   size: Size | null;
   /** Kích thước ảnh gốc cùng hướng (px), để hiện kích thước file xuất khi cắt. */
@@ -102,32 +92,35 @@ function formatShutter(s: number | null): string | null {
 const DEFAULTS = defaultRecipe();
 
 /** Panel phải chứa toàn bộ công cụ chỉnh màu của màn hình Develop. */
-export function DevelopControls({ shot, size, sourceSize, onApplyToScene }: DevelopControlsProps) {
+export function DevelopControls({ photo, size, sourceSize, onApplyToScene }: DevelopControlsProps) {
   const [hslField, setHslField] = useState<HslField>("h");
   const [curveMode, setCurveMode] = useState<CurveMode>("point");
   const [lutError, setLutError] = useState<string | null>(null);
-  const [commitNext, setCommitNext] = useState(false);
+  /** Thay đổi kế tiếp mở đầu một thao tác mới, nên phải ghi mốc Undo. */
+  const commitNext = useRef(false);
 
   const recipe = useDevelopStore((s) => s.recipe);
   const creativeLut = useDevelopStore((s) => s.creativeLut);
-  const histogram = useDevelopStore((s) => s.histogram);
   const updateRecipe = useDevelopStore((s) => s.updateRecipe);
   const setCreativeLut = useDevelopStore((s) => s.setCreativeLut);
   const creativeLutError = useDevelopStore((s) => s.creativeLutError);
   const seedLutCache = useSeedLutCache();
   const resetRecipe = useDevelopStore((s) => s.resetRecipe);
 
-  /** Áp một thay đổi từ thanh trượt; chỉ thao tác đầu tiên sau `onCommitStart` ghi mốc Undo. */
+  const startEdit = () => {
+    commitNext.current = true;
+  };
+  /** Áp một thay đổi từ thanh trượt; chỉ thay đổi đầu tiên sau `startEdit` ghi mốc Undo. */
   const applyEdit = (updater: (prev: EditRecipe) => EditRecipe, label: string) => {
-    updateRecipe(updater, label, commitNext);
-    if (commitNext) setCommitNext(false);
+    updateRecipe(updater, label, commitNext.current);
+    commitNext.current = false;
   };
 
   /** Tạo props chung cho một thanh trượt thuộc nhóm `basic`. */
   const basicSlider = (key: keyof BasicAdjust, label: string) => ({
     label,
     value: recipe.basic[key],
-    onCommitStart: () => setCommitNext(true),
+    onCommitStart: startEdit,
     onChange: (v: number) =>
       applyEdit((p) => ({ ...p, basic: { ...p.basic, [key]: v } }), `${label} ${v}`),
     onReset: () =>
@@ -177,26 +170,9 @@ export function DevelopControls({ shot, size, sourceSize, onApplyToScene }: Deve
   const hslModified = !deepEqual(recipe.hsl, DEFAULTS.hsl);
   const anyModified = basicModified || curveModified || hslModified || recipe.lut_ref !== null;
 
-  const shotParts = shot
-    ? [
-        shot.iso ? `ISO ${shot.iso}` : null,
-        shot.focalMm ? `${Math.round(shot.focalMm)} mm` : null,
-        shot.aperture ? `f/${Number(shot.aperture.toFixed(1))}` : null,
-        formatShutter(shot.shutterS),
-      ]
-    : [];
-
   return (
     <aside className="bg-panel flex w-[300px] shrink-0 flex-col border-l border-black/40">
-      {/* ── Histogram + thông số chụp (cố định ở đầu panel) ── */}
-      <div className="border-b border-neutral-800/70 px-3 pt-3 pb-2">
-        <HistogramChart data={histogram} />
-        <div className="mt-1.5 grid grid-cols-4 text-center text-[11px] text-neutral-500 tabular-nums">
-          {[0, 1, 2, 3].map((i) => (
-            <span key={i}>{shotParts[i] ?? "—"}</span>
-          ))}
-        </div>
-      </div>
+      <PhotoSummary photo={photo} />
 
       <div className="flex-1 overflow-y-auto">
         {/* ── Cắt & Xoay ── */}
@@ -205,7 +181,7 @@ export function DevelopControls({ shot, size, sourceSize, onApplyToScene }: Deve
         {/* ── Cân theo cảnh (chỉ khi ảnh thuộc một cảnh) ── */}
         <SceneSection
           recipe={recipe}
-          onCommitStart={() => setCommitNext(true)}
+          onCommitStart={startEdit}
           onEdit={applyEdit}
           onApplyToScene={onApplyToScene}
         />
@@ -243,7 +219,7 @@ export function DevelopControls({ shot, size, sourceSize, onApplyToScene }: Deve
             />
           </div>
 
-          <GroupLabel>Tông</GroupLabel>
+          <GroupLabel trailing={<BaseInfo photo={photo} />}>Tông</GroupLabel>
           <div className="flex flex-col gap-1.5">
             <SliderRow
               {...basicSlider("exposure", "Phơi sáng")}
@@ -303,9 +279,8 @@ export function DevelopControls({ shot, size, sourceSize, onApplyToScene }: Deve
             ]}
           />
           <div className="mt-2">
-            <ToneCurveEditor
+            <LiveToneCurve
               curve={recipe.tone_curve}
-              luma={histogram?.luma ?? null}
               onChange={(points, commit, label) =>
                 updateRecipe(
                   (p) => ({ ...p, tone_curve: { ...p.tone_curve, points_rgb: points } }),
@@ -328,7 +303,7 @@ export function DevelopControls({ shot, size, sourceSize, onApplyToScene }: Deve
                   value={recipe.tone_curve.parametric[key]}
                   min={-100}
                   max={100}
-                  onCommitStart={() => setCommitNext(true)}
+                  onCommitStart={startEdit}
                   onChange={(v) =>
                     applyEdit(
                       (p) => ({
@@ -382,7 +357,7 @@ export function DevelopControls({ shot, size, sourceSize, onApplyToScene }: Deve
                 min={-100}
                 max={100}
                 track={hslTrack(hslField, ch)}
-                onCommitStart={() => setCommitNext(true)}
+                onCommitStart={startEdit}
                 onChange={(v) =>
                   applyEdit(
                     (p) => ({
@@ -434,10 +409,10 @@ export function DevelopControls({ shot, size, sourceSize, onApplyToScene }: Deve
                 </button>
               )}
             </div>
-            {recipe.lut_ref && creativeLutError && (
+            {recipe.lut_ref && creativeLutError?.hash === recipe.lut_ref.hash && (
               <p className="text-[11px] text-amber-400/80">
-                Không nạp được LUT "{recipe.lut_ref.name}": {creativeLutError}. Ảnh xuất sẽ báo lỗi
-                cho tới khi chọn lại file .cube.
+                Không nạp được LUT "{recipe.lut_ref.name}": {creativeLutError.message}. Ảnh xuất sẽ
+                báo lỗi cho tới khi chọn lại file .cube.
               </p>
             )}
             {recipe.lut_ref && (
@@ -448,7 +423,7 @@ export function DevelopControls({ shot, size, sourceSize, onApplyToScene }: Deve
                 max={100}
                 origin={0}
                 display={`${Math.round(recipe.lut_ref.strength * 100)}%`}
-                onCommitStart={() => setCommitNext(true)}
+                onCommitStart={startEdit}
                 onChange={(v) =>
                   applyEdit(
                     (p) => ({
@@ -488,11 +463,42 @@ export function DevelopControls({ shot, size, sourceSize, onApplyToScene }: Deve
   );
 }
 
-/** Nhãn nhóm nhỏ bên trong một mục (ví dụ "Cân bằng trắng"). */
-function GroupLabel({ children }: { children: React.ReactNode }) {
+/**
+ * Histogram và thông số chụp, đứng yên ở đầu panel. Đọc histogram ở đây chứ không ở panel, để mỗi lần đếm xong
+ * không phải dựng lại mọi thanh trượt.
+ */
+function PhotoSummary({ photo }: { photo: DevelopPhoto | null }) {
+  const histogram = useDevelopStore((s) => s.histogram);
+  const shot = [
+    photo?.iso ? `ISO ${photo.iso}` : null,
+    photo?.focalMm ? `${Math.round(photo.focalMm)} mm` : null,
+    photo?.aperture ? `f/${Number(photo.aperture.toFixed(1))}` : null,
+    formatShutter(photo?.shutterS ?? null),
+  ];
   return (
-    <div className="mt-2 mb-0.5 text-[11px] font-medium text-neutral-500 first:mt-0">
-      {children}
+    <div className="border-b border-neutral-800/70 px-3 pt-3 pb-2">
+      <HistogramChart data={histogram} />
+      <div className="mt-1.5 grid grid-cols-4 text-center text-[11px] text-neutral-500 tabular-nums">
+        {[0, 1, 2, 3].map((i) => (
+          <span key={i}>{shot[i] ?? "—"}</span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** {@link ToneCurveEditor} trên nền histogram đang đếm, cùng lý do với {@link PhotoSummary}. */
+function LiveToneCurve(props: Omit<ToneCurveEditorProps, "luma">) {
+  const luma = useDevelopStore((s) => s.histogram?.luma ?? null);
+  return <ToneCurveEditor {...props} luma={luma} />;
+}
+
+/** Nhãn nhóm nhỏ bên trong một mục (ví dụ "Cân bằng trắng"), có thể kèm thông tin ở mép phải. */
+function GroupLabel({ children, trailing }: { children: ReactNode; trailing?: ReactNode }) {
+  return (
+    <div className="mt-2 mb-0.5 flex items-baseline justify-between gap-2 text-[11px] text-neutral-500 first:mt-0">
+      <span className="font-medium">{children}</span>
+      {trailing}
     </div>
   );
 }

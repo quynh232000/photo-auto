@@ -5,6 +5,7 @@
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { developKeys } from "@/modules/develop";
+import { engineKeys } from "@/modules/engine";
 import {
   clearNormalize,
   getMeasureProgress,
@@ -66,6 +67,8 @@ function useResultMutation<TArgs, TResult>(mutationFn: (args: TArgs) => Promise<
       // Recipe của nhiều ảnh vừa đổi: màn Chỉnh màu phải đọc lại chứ không dùng bản cũ.
       qc.removeQueries({ queryKey: developKeys.recipes() });
       qc.removeQueries({ queryKey: developKeys.histories() });
+      // Cân lại đưa các cảnh chưa khoá sang nền màu mới.
+      void qc.invalidateQueries({ queryKey: engineKeys.all });
       return qc.invalidateQueries({ queryKey: normalizeKeys.results() });
     },
   });

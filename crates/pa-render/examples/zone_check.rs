@@ -14,7 +14,7 @@
 //! ngoài repo: ảnh không được commit.
 
 use image::{ImageBuffer, ImageReader, Rgb, RgbImage, imageops};
-use pa_color::{ColorPipeline, EditRecipe, ToneMask, delta_e_srgb, luminance_row};
+use pa_color::{ColorPipeline, EditRecipe, NOMINAL_BASELINE_EV, ToneMask, delta_e_srgb, luminance_row};
 use pa_raw::RawFile;
 use pa_render::{ExportFormat, ExportProfile, WorkingImage, render_raw_to_file};
 use rayon::prelude::*;
@@ -108,7 +108,7 @@ fn check(path: &Path, dump: Option<&Path>) -> Result<Vec<[f32; 2]>, String> {
     let mut previews = Vec::new();
     for recipe in recipes() {
         let preview = working.render(&recipe);
-        render_raw_to_file(path, &recipe, None, &tmp, &profile).map_err(|e| e.to_string())?;
+        render_raw_to_file(path, &recipe, NOMINAL_BASELINE_EV, None, &tmp, &profile).map_err(|e| e.to_string())?;
         let export = read_tiff(&tmp)?;
         let (w, h) = fit(&preview, COMPARE_EDGE);
         let a = imageops::thumbnail(&preview, w, h);
@@ -165,7 +165,8 @@ impl Working {
 
     fn render(&self, recipe: &EditRecipe) -> RgbImage {
         let mut out = vec![0u8; self.rgb.len()];
-        ColorPipeline::build(recipe, None).process_image_u8(self.width, &self.rgb, &self.mask, &mut out);
+        let pipeline = ColorPipeline::build(recipe, NOMINAL_BASELINE_EV, None);
+        pipeline.process_image_u8(self.width, &self.rgb, &self.mask, &mut out);
         ImageBuffer::from_raw(self.width as u32, self.height as u32, out).expect("đúng kích thước")
     }
 }

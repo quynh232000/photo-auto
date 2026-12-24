@@ -84,8 +84,6 @@ export interface ScenePhoto {
   id: number;
   /** Đường dẫn file gốc. */
   sourcePath: string;
-  /** Mã băm file. */
-  fileHash: string;
   /** Cờ giữ/loại. */
   flag: "none" | "pick" | "reject";
 }
@@ -96,6 +94,8 @@ export interface ScenePhotoView {
   photo: ScenePhoto;
   /** Recipe hiện tại, đã gồm kết quả cân và phần chỉnh của cảnh. */
   recipe: EditRecipe;
+  /** Nền phơi sáng của ảnh (EV). */
+  baselineEv: number;
   /** URL ảnh đo 512 px (RGB9E5). */
   proxyUrl: string;
   /** URL mask Highlights / Shadows của ảnh đo (RG32F). */

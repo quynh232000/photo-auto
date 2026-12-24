@@ -10,7 +10,7 @@
  * Thao tác trực tiếp trên ảnh nằm ở {@link CropOverlay}.
  */
 import type { CropRect } from "@photo-auto/gl-pipeline";
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import { SliderRow } from "@/core/ui";
 import {
   ASPECTS,
@@ -73,7 +73,8 @@ export function CropPanel({ size, sourceSize }: CropPanelProps) {
 
   /** Vùng cắt lúc bắt đầu kéo thanh Căn thẳng (để khung nở lại khi xoay về). */
   const straightenBase = useRef<CropRect | null>(null);
-  const [commitNext, setCommitNext] = useState(false);
+  /** Thay đổi kế tiếp của thanh Căn thẳng mở đầu một thao tác mới, nên phải ghi mốc Undo. */
+  const commitNext = useRef(false);
 
   const crop = recipe.crop ?? fullCrop();
   const source = sourceSize ?? size;
@@ -178,7 +179,7 @@ export function CropPanel({ size, sourceSize }: CropPanelProps) {
             display={`${fine > 0 ? "+" : ""}${fine.toFixed(1)}°`}
             onCommitStart={() => {
               straightenBase.current = crop;
-              setCommitNext(true);
+              commitNext.current = true;
             }}
             onChange={(v) => {
               if (!size) return;
@@ -186,9 +187,9 @@ export function CropPanel({ size, sourceSize }: CropPanelProps) {
               setCrop(
                 rotateCrop(base, quarter * 90 + v, size),
                 `Căn thẳng ${v.toFixed(1)}°`,
-                commitNext,
+                commitNext.current,
               );
-              if (commitNext) setCommitNext(false);
+              commitNext.current = false;
             }}
             onReset={() => size && setCrop(rotateCrop(crop, quarter * 90, size), "Bỏ căn thẳng")}
           />

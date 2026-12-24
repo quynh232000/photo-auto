@@ -3,17 +3,17 @@
 //! Pipeline tuân theo thứ tự cố định:
 //! - Bước 0 (phần màu): khôi phục vùng cháy sáng trên camera RGB đã nhân WB as-shot
 //! - Bước 1: Camera RGB → Rec.2020 tuyến tính (`camera_to_rec2020`)
-//! - Bước 2–3: White Balance (Planck/Kim 2002 + Bradford CAT) + Exposure (`2^EV`)
+//! - Bước 2–3: White Balance (Planck/Kim 2002 + Bradford CAT) + Exposure (`2^EV`, gồm nền phơi sáng của ảnh)
 //! - Bước 4: Highlights / Shadows cục bộ (guided filter) + Whites / Blacks theo từng kênh
-//! - Bước 5: Contrast log2 quanh 0.18
-//! - Bước 6: Tone map Reinhard mở rộng (chạm 1.0 tại 16.0) → Rec.709 gamma 2.4
+//! - Bước 5–6: Contrast và tone map theo engine của recipe → Rec.709 gamma 2.4
 //! - Bước 7–10: Tone Curve (tham số + spline Fritsch–Carlson) + HSL 8 dải (OkLCh)
 //!   + Vibrance/Sat + Creative 3D LUT `.cube` — nướng thành LUT 3D 65³ tra nội suy tứ diện
 //! - Bước 12: Rec.709 gamma 2.4 → sRGB OETF từng đoạn
 //!
 //! | Module | Nội dung |
 //! |---|---|
-//! | `recipe` | [`EditRecipe`] (schema v1), `apply_preset` |
+//! | `recipe` | [`EditRecipe`] (schema v1), `apply_preset`, chuyển recipe engine cũ sang engine mới |
+//! | `tone` | bước 5–6: [`Engine`], [`ToneMap`] (hai thế hệ đường cong), nền phơi sáng mặc định |
 //! | `matrix` | ma trận không gian màu, WB Bradford + Exposure và phép ngược của WB ([`neutral_to_temp_tint`]) |
 //! | `highlight` | bước 0: [`HighlightRecovery`], vùng cháy ra trắng trung tính thay vì ám hồng |
 //! | `zones` | bước 4: [`ToneMask`] (mask luminance), [`LocalTone`] (Highlights / Shadows), Whites / Blacks |
@@ -35,6 +35,7 @@ mod oklch;
 mod pipeline;
 mod recipe;
 mod simd;
+mod tone;
 mod xmp;
 mod zones;
 
@@ -54,5 +55,6 @@ pub use recipe::{
     BasicAdjust, CropRect, ENGINE_VERSION, EditRecipe, HslAdjust, HslBand, LutRef, NormalizeAdjust, ParametricCurve,
     SCHEMA_VERSION, ToneCurve,
 };
+pub use tone::{Engine, NOMINAL_BASELINE_EV, ToneMap, engine_upgrade_offset, engine_upgrade_shift, film_exposure_for};
 pub use xmp::{ParsedXmpPreset, parse_xmp_file, parse_xmp_str};
 pub use zones::{GridColumn, LocalTone, MASK_EDGE, MaskBand, ToneMask, luminance_row};

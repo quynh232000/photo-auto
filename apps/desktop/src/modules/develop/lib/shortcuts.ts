@@ -1,7 +1,7 @@
 /**
  * @module modules/develop/lib/shortcuts
  * Mô tả phím tắt của màn Chỉnh màu và công cụ Cắt cho bảng phím tắt. Xử lý phím nằm ở
- * `components/develop-workspace` và `components/develop-canvas`.
+ * `components/develop-workspace`, `components/develop-canvas`, `hooks/use-crop-keys` và `core/ui/slider-row`.
  */
 import type { ShortcutScreen } from "@/core/lib/shortcuts";
 
@@ -29,6 +29,15 @@ export const DEVELOP_SHORTCUTS: ShortcutScreen = {
       ],
     },
     {
+      title: "Thanh trượt",
+      items: [
+        { keys: [["nhấp vào số"]], label: "Gõ giá trị" },
+        { keys: [["Tab"]], label: "Nhận số, sang thanh kế tiếp" },
+        { keys: [["↑"], ["↓"]], label: "Tăng, giảm một bước (giữ Shift: mười bước)" },
+        { keys: [["nhấp đúp"]], label: "Đặt lại về mặc định" },
+      ],
+    },
+    {
       title: "Xem",
       items: [
         { keys: [["←"], ["→"]], label: "Ảnh trước, ảnh sau" },
@@ -40,7 +49,7 @@ export const DEVELOP_SHORTCUTS: ShortcutScreen = {
         { keys: [["F6"]], label: "Dải ảnh dưới" },
         { keys: [["F7"]], label: "Bảng trái" },
         { keys: [["F8"]], label: "Bảng phải" },
-        { keys: [["Esc"]], label: "Về Thư viện" },
+        { keys: [["Esc"]], label: "Về màn trước" },
       ],
     },
   ],

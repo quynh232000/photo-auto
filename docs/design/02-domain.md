@@ -30,7 +30,8 @@
 | **Job** | Đơn vị công việc nền (nhập, phân tích, render, xuất) có trạng thái và tiến độ. |
 | **Model pack** | Bộ model ONNX có version, tải theo tính năng. |
 | **License / Thiết bị** (`License`, `Device`) | Quyền dùng sản phẩm và các máy đã kích hoạt. |
-| **Engine version** | Phiên bản thuật toán render. Cùng `EditRecipe` + cùng `engine_version` thì ra cùng pixel. |
+| **Engine version** | Phiên bản thuật toán render. Cùng `EditRecipe` + cùng `engine_version` thì ra cùng pixel. Trên giao diện gọi là **nền màu** ("nền màu cũ" = engine 1). |
+| **Nền phơi sáng** (`Baseline`) | Số EV cộng sẵn cho một Ảnh để Phơi sáng = 0 sáng bằng JPEG của máy. Đo một lần từ embedded preview, không phải chỉnh sửa nên không nằm trong EditRecipe. |
 
 ## Bounded contexts
 
@@ -168,7 +169,7 @@ Jobs: dùng chung cho mọi context      Licensing: cấp Entitlement cho UI/Job
 2. **Quyết định của người dùng luôn thắng AI:** cờ `flag_source = user` không bao giờ bị phân tích lại ghi đè. `user` gồm cả quyết định **bỏ cờ**; ảnh người dùng chưa đụng tới mang `ai`. Nhóm đã có Pick của người dùng thì AI không Pick thêm ảnh khác.
 3. Mỗi BurstGroup có **tối đa một** Pick do AI đề xuất. Người dùng có thể Pick nhiều tấm.
 4. Một Photo thuộc **tối đa một** BurstGroup và **tối đa một** SceneCluster.
-5. **Tính tất định:** cùng file gốc (`file_hash`) + `EditRecipe` + `engine_version` + cùng model version thì luôn ra cùng một ảnh xuất.
+5. **Tính tất định:** cùng file gốc (`file_hash`) + `EditRecipe` + `engine_version` + cùng model version thì luôn ra cùng một ảnh xuất. App không tự đổi `engine_version` của recipe đang có; người dùng chuyển cả dự án một lần, và quay lại được từng ảnh qua Lịch sử.
 6. Mọi Analysis và RetouchOp ghi lại `model_ref` (tên + version). Model đổi → Analysis cũ bị đánh dấu "cũ", **không** tự tính lại kết quả đã được người dùng duyệt.
 7. Áp Preset **không** ghi đè `normalize` và `crop`. Normalize chạy lại **không** ghi đè chỉnh tay `basic.exposure/temp_offset/tint_offset` (vì hai phần được lưu tách). SceneCluster đã khoá không bị chạy lại đụng tới; người dùng chỉnh, tách hay gộp cụm thì cụm **tự khoá**.
 8. EditRecipe luôn có `schema_version`. App đọc được mọi version cũ (có migration), không bao giờ ghi recipe ở version cao hơn version mình hiểu.

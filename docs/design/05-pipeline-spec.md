@@ -9,7 +9,7 @@
 RAW file (RO)
   ├─► [Nhập] EXIF + embedded JPEG ─► thumb 320px (WebP) + preview 2048px (JPEG)
   │                                     └─► [Analysis/Culling] (dùng preview 2048)
-  ├─► [Develop] LibRaw half-size demosaic ─► linear Rec.2020 f16 ─► cache zstd (LRU)
+  ├─► [Develop] LibRaw half-size demosaic ─► linear Rec.2020 f16 ─► cache đĩa (LRU)
   │                                     ├─► [Normalize] thống kê + vùng da (dùng ảnh này, thu nhỏ 512)
   │                                     └─► UI: float texture ─► GLSL pipeline ─► canvas
   └─► [Export] LibRaw full-size demosaic ─► pa-color CPU pipeline ─► RetouchOps
@@ -20,7 +20,7 @@ RAW file (RO)
 |---|---|---|---|
 | Thumbnail | cạnh dài 320 px | WebP q80, sRGB | lưới |
 | Preview | cạnh dài ≤ 2048 px | Chọn ảnh nhúng **JPEG nhỏ nhất đủ kích thước** trong danh sách ảnh nhúng (LibRaw `thumbs_list`); nếu file chỉ có ảnh nhúng lớn (vd. Fujifilm 4416 px, Pentax 7360 px) thì decode thu nhỏ theo DCT (libjpeg-turbo 1/2–1/8). Phải lọc theo định dạng (Canon 5D IV có ảnh nhúng không phải JPEG). Loupe 100% lấy từ ảnh làm việc. Theo spike D1, đa số máy có ảnh nhúng 1616–1620 px hoặc full-size | culling, loupe nhanh |
-| Ảnh làm việc | Bayer: gộp 2×2 → ½ cạnh (45 MP → ~11 MP); X-Trans: siêu điểm 3×3 → ⅓ cạnh (40 MP → ~4,5 MP) | RGBA f16 tuyến tính Rec.2020, nén zstd | develop, normalize (ADR-12) |
+| Ảnh làm việc | Bayer: gộp 2×2 → ½ cạnh (45 MP → ~11 MP); X-Trans: siêu điểm 3×3 → ⅓ cạnh (40 MP → ~4,5 MP) | RGBA f16 tuyến tính Rec.2020, không nén (~48 MB với máy 24 MP). File cache tên `<file_hash>`; ảnh nguồn JPEG ở engine 2 thêm đuôi `-film` vì cách đọc khác (§2, bước 3) | develop, normalize (ADR-12) |
 | Ảnh đo | cạnh dài 512 px, thu từ ảnh làm việc | RGB9E5 tuyến tính Rec.2020, ~0,7 MB | normalize: đo da, vẽ lưới ảnh theo cảnh (§5) |
 | Mask tông (bước 4) | lưới cạnh dài 512, không theo số pixel ảnh nguồn | hệ số guided filter `[a, b]`, RG32F | Highlights / Shadows ở preview và export |
 | Full-size | gốc | f32 trong RAM, xử lý theo dải (strip) | export |
@@ -34,10 +34,10 @@ Thứ tự **cố định**. Preview (GLSL) và export (Rust) đều phải theo
 | 0 | Unpack + black/white level + demosaic | camera RGB tuyến tính | `demosaic` | LibRaw (OpenMP) **chỉ** `unpack`; phần còn lại tự viết (ADR-12). Nhân WB as-shot **trước** demosaic. Ảnh làm việc: gộp 2×2 / 3×3. Full-size: MHC (nhanh), thuật toán chất lượng cao (RCD/DHT, Phase 2) cho file xuất; Markesteijn cho X-Trans (Phase 2). Khôi phục vùng cháy: xem dưới bảng |
 | 1 | Camera → XYZ → **Rec.2020 tuyến tính** | scene-linear | `camera_profile` | ma trận LibRaw hoặc profile riêng theo dòng máy |
 | 2 | **White balance** | scene-linear | `normalize.temp/tint` + `basic.temp_offset/tint_offset` | dùng Bradford CAT. Temp/Tint quy đổi qua quỹ tích Planck |
-| 3 | **Exposure** | scene-linear | `normalize.ev` + `basic.exposure` | nhân 2^EV |
+| 3 | **Exposure** | scene-linear | `normalize.ev` + `basic.exposure` | nhân `2^EV`, `EV = nền phơi sáng + normalize.ev × strength + exposure`. Nền đo theo từng ảnh, xem dưới bảng (engine 1: không có nền) |
 | 4 | Highlights / Shadows, rồi Whites / Blacks | scene-linear | `basic.*` | Highlights / Shadows chỉnh **cục bộ** theo mask luminance (guided filter, giữ biên nên không có quầng sáng). Whites / Blacks là phép **toàn ảnh** theo từng kênh. Công thức: xem dưới bảng |
-| 5 | Contrast | log2 quanh mức xám trung tính 0.18 | `basic.contrast` | |
-| 6 | **Tone mapping** → display-referred | scene → display | `tone_map` (cố định v1) | đường cong filmic có shoulder mềm, không cắt cứng |
+| 5 | Contrast | số mũ của đường cong bước 6 | `basic.contrast` | ghim hai đầu đen, trắng và xám 0,18 |
+| 6 | **Tone mapping** → display-referred | scene → display | cố định theo `engine_version` | đường cong có vai mềm, trắng = mức cảm biến bão hoà. Công thức: xem dưới bảng |
 | 7 | Tone Curve (tham số + điểm) | display Rec.709 gamma 2.4 | `tone_curve` | spline đơn điệu (Fritsch–Carlson) để không bị đảo tông |
 | 8 | HSL (8 dải: đỏ, cam, vàng, lục, lam ngọc, lam, tím, hồng) | OkLCh | `hsl` | trọng số dải mượt (raised cosine) |
 | 9 | Vibrance / Saturation | OkLCh | `basic.vibrance/saturation` | vibrance bảo vệ tông da |
@@ -58,9 +58,47 @@ Thứ tự **cố định**. Preview (GLSL) và export (Rust) đều phải theo
 - **Mask:** `L = log2(max(Y, 2⁻¹⁴))` với `Y` là luminance Rec.2020 trước WB người dùng, lấy trung bình **tuyến tính** trong từng ô của lưới cạnh dài 512 rồi mới lấy log2. Guided filter tự dẫn trên lưới: bán kính `0,025 × cạnh dài`, `ε = 0,5 EV²`, cho hệ số `[a, b]`. Mask dựng trên ảnh **chưa cắt**, chỉ phụ thuộc ảnh nên tính một lần; Rust tính cho cả preview lẫn export, GPU nhận sẵn.
 - **Nền sáng của điểm ảnh** (EV so với xám 0,18): `x = a·log2(Y) + b + EV − log2(0,18)`. Đổi Exposure chỉ là cộng hằng số, không lọc lại.
 - **Highlights / Shadows:** nhân sáng `2^Δ`, `Δ = 1,25·h·S(−0,5; 3,0; x) + 2,0·s·(1 − S(−4,5; 0,5; x))`, với `h`, `s` là thanh trượt / 100 và `S` là smoothstep. `x + Δ(x)` luôn tăng nên không đảo tông.
-- **Whites / Blacks** (sau Highlights / Shadows, từng kênh `v`): Whites nhân `2^(1,25·w·S(0,5; 3,5; log2(v/0,18)))`. Blacks > 0 cộng `0,008·k·(1 − S(0; 0,09; v))`; Blacks < 0 trừ tối đa `0,015·|k|` theo chân mềm `1 − e^(−v/c)` để vùng tối chìm dần, không bị cắt cứng.
+- **Whites / Blacks** (sau Highlights / Shadows, từng kênh `v`): Whites nhân `2^(1,25·w·S(0,5; 3,5; log2(v/0,18)))`. Blacks > 0 cộng `0,023·k·(1 − S(0; 0,09; v))` (engine 1: 0,008; đường cong mới dốc hơn ở vùng tối nên phải cộng nhiều hơn để đen hiện cùng mức ~22/255); Blacks < 0 trừ tối đa `0,015·|k|` theo chân mềm `1 − e^(−v/c)` để vùng tối chìm dần, không bị cắt cứng.
 - **Khác bản thiết kế đầu:** trước đây cả bốn thanh trượt dùng mask. Whites / Blacks đổi thành phép toàn ảnh vì đó là nghĩa của hai thanh này trong Lightroom (đặt điểm trắng, điểm đen), cần để preset `.xmp` nhập vào cho kết quả gần giống.
 - Hằng số trên là v1, đã xem trên ảnh thật ở ±100 (không thấy quầng sáng), chưa hiệu chỉnh với photographer. Đổi thì phải đổi cả `zones.rs`, `shaders.ts` và `math.ts`.
+
+**Nền phơi sáng (bước 3, engine 2, cài đặt 2026-12-24, `pa-render/src/baseline.rs`):** số EV cộng sẵn để Phơi sáng = 0 ra sáng bằng JPEG mà chính máy ảnh dựng từ cùng file. Máy ảnh luôn chụp tối hơn ảnh nó hiện để chừa vùng sáng, mỗi dòng máy chừa một kiểu.
+- **Đo trên từng ảnh**, không tra bảng theo dòng máy: cùng một máy còn đổi theo ISO mở rộng và chế độ chừa sáng, và máy mới ra vẫn đúng mà không phải cập nhật app. Thu ảnh làm việc và JPEG nhúng về cùng một lưới 96 ô, dựng ảnh làm việc bằng đường cong bước 6, rồi tìm EV trong −1,5..4,5 cho độ chênh luma nhỏ nhất (mỗi ô chặn ở 40/255). Làm tròn 0,01 EV.
+- **Không đo được** (JPEG cắt khung khác, ảnh gần đen hoặc cháy hết, độ chênh trung bình còn trên 24/255) thì dùng **1,2 EV**. Ghép đúng ảnh cho độ chênh dưới 19, ghép nhầm ảnh cho trung vị 30.
+- **Lưu một lần, giữ mãi** trong bảng `analysis` (`kind = baseline`, `base-look@1`): mọi con số phơi sáng trong recipe cộng thêm vào nó. Phép đo là một phần của engine 2, đổi hằng số là phải tăng `engine_version`.
+- **Ảnh nguồn JPEG:** gỡ đường cong bước 6 ở nền 1,2 EV khi đọc file, nên recipe mặc định ra lại đúng ảnh JPEG đó. Engine 1 vẫn đọc như cũ (sRGB → tuyến tính).
+
+  Nền đo được và độ chênh luma còn lại (0–255) trên 24 file mẫu, chạy lại bằng `cargo run -p pa-render --release --example base_look`:
+
+  | Máy | Nền (EV) | Chênh | Máy | Nền (EV) | Chênh |
+  |---|---|---|---|---|---|
+  | Canon 5D IV | 1,87 | 7,8 | Nikon D850 | 1,16 | 4,6 |
+  | Canon R5 | 1,63 | 3,9 | Nikon Z6 II | 1,30 | 18,8 |
+  | Canon R6 | 1,53 | 3,4 | Nikon Z7 II | 1,30 | 8,3–8,7 |
+  | Canon R6 II | 1,91 | 7,0 | OM System OM-1 | 1,26 | 6,6 |
+  | Fujifilm X-T4 | 0,89–0,90 | 10,4 | Panasonic S5 | 0,77 | 7,7 |
+  | Fujifilm X-T5 | 1,15 | 6,3 | Pentax K-1 II | 0,49 | 5,4 |
+  | Leica Q2 | 0,73 | 6,9 | Sony A7 IV | 1,08 | 6,3–6,8 |
+  | Sony A7R III | 1,21 | 3,7–4,0 | Sony A7R V | 1,05 | 3,2–3,3 |
+
+  Trên 313 ảnh cưới (Sony A7 III): nền trung vị 1,16 EV, độ lệch chuẩn 0,03, hai tấm liền nhau lệch nhau nhiều nhất 0,023 EV; độ chênh luma so với JPEG của máy còn 3,3 (engine 1: 15,2).
+
+**Bước 5–6, tone map (engine 2, `pa-color/src/tone.rs`):** tính cho từng kênh Rec.2020 `x` đã nhân phơi sáng:
+
+```text
+c = 1,6 · 2^(contrast / 160)
+W = max(2^EV, 1,2)              // EV gồm cả nền: mức cảm biến bão hoà sau khi nhân phơi sáng
+w = W^c,  g = 0,18^c
+knee = 0,82 · g · w / (0,18 · w − g)
+gain = (w + knee) / w
+y = gain · x^c / (x^c + knee)
+```
+
+- `0,18 → 0,18` và `W → 1` ở mọi mức phơi sáng và tương phản. Tăng Phơi sáng không cắt thêm vùng sáng nào mà cảm biến còn ghi được; Contrast kéo hết cỡ cũng không cháy sáng hay bệt đen.
+- `W` không xuống dưới 1,2: giảm Phơi sáng mạnh thì vùng cháy thành xám.
+- `c = 1,6` cho sai số nhỏ nhất so với JPEG của máy trên hai bộ ảnh ở trên.
+- **Engine 1** (recipe `1.x`): Contrast là `0,18·(x/0,18)^(1 + contrast/200)`, tone map là Reinhard mở rộng `x(1 + x/256)/(1 + x)`, không có nền phơi sáng. Giữ nguyên để recipe cũ ra đúng hình cũ.
+- Preview chạy cùng công thức ở `packages/gl-pipeline` (`math.ts`, `shaders.ts`).
 
 **Các phép hình học (thực hiện trước bước 4, trên dữ liệu tuyến tính):** Inpaint (cache) → BodyReshape (warp + composite) → Crop/Rotate. Lý do: thao tác cục bộ theo mask cần chạy trước thay đổi tông để blend đúng vật lý.
 
@@ -73,7 +111,6 @@ Thứ tự **cố định**. Preview (GLSL) và export (Rust) đều phải theo
 **Ngưỡng tương đương (ADR-03):** golden set ≥ 40 ảnh × ≥ 12 recipe. So sánh **ở cùng độ phân giải**: bản CPU render từ cùng ảnh làm việc half-size với bản GLSL (không so preview half-res với file xuất full-size). Bài kiểm tra full-size và half-size riêng chỉ để xác nhận phép cục bộ không phụ thuộc độ phân giải (ngưỡng nới hơn, TBD ở Phase 0).
 
 **Công thức chờ chốt (TBD):**
-- tham số đường cong filmic bước 6;
 - xấp xỉ quỹ tích Planck dùng để đổi Temp/Tint (bước 2);
 - tâm và độ rộng 8 dải HSL trong OkLCh (bước 8).
 
@@ -84,11 +121,11 @@ Spike D3 đã dùng **giá trị tạm v0** cho các mục trên, liệt kê tro
 ```jsonc
 {
   "schema_version": 1,
-  "engine_version": "1.0.0",
+  "engine_version": "2.0.0",
   "camera_profile": "auto",                 // "auto" | id profile riêng
   "normalize": {                            // do Smart Normalize sinh, tách khỏi chỉnh tay
     "ev": 0.35, "temp": 5200, "tint": 6,
-    "scene_cluster_id": "sc_12", "strength": 1.0, "model_ref": "normalize-stat@1"
+    "scene_cluster_id": "sc_12", "strength": 1.0, "model_ref": "normalize-stat@2"
   },
   "basic": {                                // chỉnh tay / preset (tương đối so với normalize)
     "exposure": 0.0, "temp_offset": 0, "tint_offset": 0,
@@ -108,11 +145,20 @@ Spike D3 đã dùng **giá trị tạm v0** cho các mục trên, liệt kê tro
 }
 ```
 
-**`normalize`:** `ev` theo stop; `temp` neo ở **6500 = WB lúc chụp** (lớn hơn là ấm hơn), `tint` cộng thêm vào WB lúc chụp. `strength` nhân vào cả ba. Giá trị cuối của ảnh là `normalize` cộng `basic`.
+**`normalize`:** `ev` theo stop, tính từ nền phơi sáng của ảnh (engine 2); `temp` neo ở **6500 = WB lúc chụp** (lớn hơn là ấm hơn), `tint` cộng thêm vào WB lúc chụp. `strength` nhân vào cả ba. Giá trị cuối của ảnh là `normalize` cộng `basic`.
 
 **Quy tắc merge Preset → Recipe:** Preset chỉ chứa `basic` (trừ `exposure`, `temp_offset`, `tint_offset`, trừ khi preset được đánh dấu `include_wb_exposure`), `tone_curve`, `hsl`, `lut_ref`. Không bao giờ đụng tới `normalize`, `crop`, `retouch_ops`.
 
-**Migration:** mỗi lần tăng `schema_version` có một hàm `migrate_vN_to_vN+1` thuần, có test. `engine_version` tăng major khi thuật toán làm đổi pixel. Recipe cũ vẫn render bằng nhánh tương thích (hoặc cảnh báo "kết quả có thể khác bản cũ").
+**Migration:** mỗi lần tăng `schema_version` có một hàm `migrate_vN_to_vN+1` thuần, có test. `engine_version` tăng major khi thuật toán làm đổi pixel. Recipe cũ vẫn render bằng nhánh tương thích, ra đúng từng điểm ảnh như trước.
+
+**Hai thế hệ engine:** `1.x` không có nền phơi sáng; `2.x` có nền phơi sáng và đường cong mới (§2, bước 3, 5, 6 và mức nâng của Blacks). Các bước khác giống nhau. Recipe mới tạo mang `2.0.0`. App không bao giờ tự đổi engine của một recipe đang có.
+
+**Chuyển dự án sang engine 2** (`apps/desktop/src-tauri/src/engine.rs`): người dùng bấm nút trên dải nhắc, cả dự án chuyển trong một giao dịch, mỗi ảnh thêm một mục lịch sử để quay lại được.
+- Ảnh đã cân: `normalize.ev` đổi sao cho da người giữ nguyên độ sáng.
+- Ảnh có chỉnh Phơi sáng tay: con số đổi theo đường cong mới để chủ thể sáng như cũ (vd. +1,05 thành khoảng +0,62).
+- Ảnh chưa chỉnh sáng: sáng bằng JPEG của máy. Ảnh cân dưới 100% nằm giữa JPEG và mức cân.
+- Phần chỉnh của cụm cảnh cũng quy đổi; cụm đã khoá vẫn khoá.
+- Tương phản và màu theo đường cong mới, nên ảnh trong và đậm hơn dù da sáng như cũ.
 
 ## 4. AI Culling
 
@@ -154,7 +200,7 @@ overall = w1·norm(face_sharpness hoặc global_sharpness)
 
 ## 5. Smart Normalize
 
-Bản đang chạy: phép đo `color-stat@1`, bộ giải `normalize-stat@1` (`crates/pa-normalize`), nối vào app ở `apps/desktop/src-tauri/src/{measure,proxy,normalize}.rs`. Số đo chất lượng: [báo cáo Phase 4](../reports/phase-4-normalize.md). Hằng số dưới đây hiệu chỉnh trên **một** job cưới.
+Bản đang chạy: phép đo `color-stat@1`, bộ giải `normalize-stat@2` (`crates/pa-normalize`; `@1` là bản cho engine 1), nối vào app ở `apps/desktop/src-tauri/src/{measure,proxy,normalize}.rs`. Số đo chất lượng: [báo cáo Phase 4](../reports/phase-4-normalize.md). Hằng số dưới đây hiệu chỉnh trên **một** job cưới.
 
 **Phép đo**, một lần cho mỗi ảnh, trên bản thu nhỏ **512 px** của ảnh làm việc (Rec.2020 tuyến tính, chưa áp recipe), lưu vào bảng `analysis`; cân lại không phải mở RAW.
 - **Độ sáng:** luminance trung vị có trọng số tâm khung (σ 0,25 cạnh ảnh), phân vị 1–99%, phần điểm cháy (kênh > 0,98).
@@ -179,7 +225,7 @@ Bản đang chạy: phép đo `color-stat@1`, bộ giải `normalize-stat@1` (`c
    | WB lúc chụp; riêng tint thêm quỹ tích Planck | 60 | 12 và 14 | thiếu bằng chứng thì gần như giữ WB lúc chụp |
 
    Người dùng cộng thêm độ ấm chung cho cả buổi. Màu da chuẩn cho da châu Á, đổi theo thị trường là việc về sau.
-2. **EV:** đưa da về **L\* 67** trên ảnh hiển thị (đổi ngược qua tone map: luminance tuyến tính ≈ 0,59), người dùng chỉnh được 55–78. Mặt lớn và rõ có trọng số cao hơn. Ảnh không có mặt suy từ độ sáng giữa khung: `0,68·log2(0,18/Y) + b`, `b` lấy theo các ảnh có mặt của chính job đó (thiếu thì 1,4), không đẩy P99 quá 4,0 tuyến tính; độ tin chỉ 0,15. Độ dốc < 1 giữ cảnh tối vẫn hơi tối.
+2. **EV:** đưa da về **L\* 67** trên ảnh hiển thị (đổi ngược qua tone map của engine 2), rồi trừ nền phơi sáng của từng ảnh vì pipeline đã cộng sẵn; người dùng chỉnh được 55–78. Mặt lớn và rõ có trọng số cao hơn. Ảnh không có mặt suy từ độ sáng giữa khung: `0,68·log2(0,18/Y) + b`, `b` lấy theo các ảnh có mặt của chính job đó (dưới số tối thiểu thì theo độ sáng JPEG của máy, tức nền phơi sáng), không nâng P99 quá L\* 92 (phần chặn này không bao giờ làm ảnh tối hơn JPEG của máy, để cửa sổ cháy sáng không kéo tối cả phòng); độ tin chỉ 0,15. Độ dốc < 1 giữ cảnh tối vẫn hơi tối.
 3. **Từng ảnh** = giá trị cụm + phần lệch riêng, kẹp ±0,5 EV, ±10 mired (≈ ±300 K quanh 5500 K), ±8 tint. Phần lệch được **làm mượt theo các ảnh giống nó và chụp gần nó** (σ 25 s, cosine embedding) rồi co lại (0,7 cho EV, 0,5 cho màu) trước khi kẹp. Nếu chỉ kẹp từng ảnh, hai tấm gần như trùng nhau vẫn nhấp nháy tới 1 EV (P80 0,34); có làm mượt thì P80 còn 0,145.
 4. **Độ tin** của cụm là tích các hệ số phạt; mỗi hệ số kèm một lý do cho người duyệt. Dưới 0,5 là "cần duyệt".
 
@@ -204,6 +250,7 @@ Mỗi lần người dùng chỉnh lại `basic.exposure/temp_offset` sau normal
 - Ba phần tách nhau: giá trị **máy tính** của từng ảnh (`scene_photo`), phần **người dùng chỉnh cho cả cụm** (`scene.user_*`), và `recipe.normalize` = tổng của hai phần. Cân lại hay đổi mục tiêu không bao giờ cộng dồn.
 - **Cân lại** chia lại mọi cụm chưa khoá và bỏ phần chỉnh của chúng. **Đổi mục tiêu** (độ sáng da, độ ấm) giữ nguyên thành viên và phần chỉnh, chỉ tính lại giá trị. Chỉnh, tách hay gộp cụm bằng tay thì cụm tự khoá; cụm đã khoá không bị hai thao tác trên đụng tới.
 - **"Áp cho cả cảnh"** từ Chỉnh màu: phần Phơi sáng, Nhiệt độ, Tint chỉnh tay của ảnh chuyển thành phần chỉnh của cụm sao cho chính ảnh đó trông không đổi.
+- **Dự án của engine 1:** Cân lại chuyển các cảnh được giải lại và ảnh của chúng sang engine 2; cụm đã khoá và ảnh của nó ở lại engine cũ cho tới khi người dùng chuyển cả dự án (§3).
 - Ảnh `Reject` không được cân. Ảnh mới bỏ cờ loại được báo để cân lại.
 
 ## 6. Retouch da & Inpainting (Phase 6)

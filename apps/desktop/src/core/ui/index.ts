@@ -11,6 +11,6 @@ export { Page, type PageProps } from "./page";
 export { PanelCard, type PanelCardProps } from "./panel-card";
 export { ProgressBar, type ProgressBarProps } from "./progress-bar";
 export { Segmented, type SegmentedProps } from "./segmented";
-export { SliderRow, type SliderRowProps } from "./slider-row";
+export { PERCENT, SliderRow, type SliderRowProps, type SliderUnit } from "./slider-row";
 export { TileSizeSlider, type TileSizeSliderProps } from "./tile-size-slider";
 export { useVirtualGrid, type VirtualGrid, type VirtualGridOptions } from "./use-virtual-grid";

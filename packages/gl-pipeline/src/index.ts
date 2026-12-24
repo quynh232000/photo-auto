@@ -8,6 +8,9 @@ export {
   BAKED_LUT_SIZE,
   CURVE_SAMPLES,
   computeWbExposureMat3ColMajor,
+  type Engine,
+  engineOf,
+  NOMINAL_BASELINE_EV,
   normalizedTemp,
   sampleToneCurve1024,
 } from "./math";
@@ -17,6 +20,7 @@ export {
   type CropRect,
   defaultRecipe,
   type EditRecipe,
+  ENGINE_VERSION,
   type HslAdjust,
   type HslBand,
   type Lut3DData,

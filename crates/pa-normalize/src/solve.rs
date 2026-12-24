@@ -53,8 +53,9 @@ const LIGHT_OUTLIER: f32 = 30.0;
 const METERED_ADVANTAGE: f32 = 0.8;
 /// Sai số nguồn sáng (mired) lớn hơn mức này nghĩa là gần như không có bằng chứng màu nào.
 const NO_EVIDENCE_SIGMA: f32 = 30.0;
-/// EV chuẩn hoá nằm trong khoảng này; vượt quá thường là ảnh chụp hỏng, để người dùng tự quyết.
-const EV_RANGE: (f32, f32) = (-4.0, 5.0);
+/// EV chuẩn hoá (so với ảnh máy tự dựng) nằm trong khoảng này; vượt quá thường là ảnh chụp hỏng, để người
+/// dùng tự quyết.
+const EV_RANGE: (f32, f32) = (-4.0, 3.0);
 
 /// Nguồn sáng của cảnh và các con số dùng để đánh giá độ tin.
 struct SceneLight {
@@ -241,7 +242,8 @@ pub(crate) fn solve_scene(photos: &[&PhotoInput], cues: &[&Cues], target: &Norma
         })
         .collect();
 
-    // Lượng sáng cần bù, tính trên ảnh đã chỉnh WB (chỉnh WB làm đổi luminance của da vài phần trăm).
+    // Tổng EV cần có, tính trên ảnh đã chỉnh WB (chỉnh WB làm đổi luminance của da vài phần trăm). Mức sáng
+    // chung của cảnh và phần làm mượt tính trên tổng này; cuối cùng mới trừ nền phơi sáng của từng ảnh.
     let need: Vec<f32> = photos
         .iter()
         .zip(cues)
@@ -274,9 +276,10 @@ pub(crate) fn solve_scene(photos: &[&PhotoInput], cues: &[&Cues], target: &Norma
     let evs: Vec<f32> = smooth(&kernel, &residual, &weights, ev_center, EV_OUTLIER)
         .into_iter()
         .zip(&base)
-        .map(|((v, trust), base)| {
+        .zip(photos)
+        .map(|(((v, trust), base), photo)| {
             let own = (EV_SHRINK * trust * (v - ev_center)).clamp(-EV_LIMIT, EV_LIMIT);
-            let ev = ev_center + own + base;
+            let ev = ev_center + own + base - photo.baseline_ev;
             out_of_range |= !(EV_RANGE.0..=EV_RANGE.1).contains(&ev);
             ev.clamp(EV_RANGE.0, EV_RANGE.1)
         })
@@ -342,6 +345,7 @@ mod tests {
     use crate::cues::gather;
     use crate::ev100;
     use crate::testutil::{photo, skin_under};
+    use pa_color::{ColorPipeline, EditRecipe, NormalizeAdjust, srgb_to_lab};
 
     fn light(mired: f32, tint: f32) -> LightSource {
         LightSource { mired, tint }
@@ -365,12 +369,31 @@ mod tests {
         p
     }
 
-    /// Luminance của da sau khi áp kết quả.
-    fn shown(p: &PhotoInput, a: &PhotoAdjust) -> f32 {
+    /// Màu da của ảnh trong ảnh làm việc.
+    fn skin(p: &PhotoInput) -> [f32; 3] {
         let s = &p.skin[0];
         let color = [s.chroma[0].exp(), 1.0, s.chroma[1].exp()];
-        let k = s.luminance / luminance(color);
-        luminance(mul_vec(&wb_exposure_matrix(a.temp, a.tint, a.ev), color.map(|v| v * k)))
+        color.map(|v| v * s.luminance / luminance(color))
+    }
+
+    /// Luminance của da sau khi áp kết quả (trước tone map).
+    fn shown(p: &PhotoInput, a: &PhotoAdjust) -> f32 {
+        let ev = p.baseline_ev + a.ev;
+        luminance(mul_vec(&wb_exposure_matrix(a.temp, a.tint, ev), skin(p)))
+    }
+
+    /// Độ sáng L* của da trên ảnh ra, qua đúng pipeline màu của app.
+    fn lightness(p: &PhotoInput, a: &PhotoAdjust) -> f32 {
+        let recipe = EditRecipe {
+            normalize: NormalizeAdjust {
+                ev: a.ev,
+                temp: a.temp,
+                tint: a.tint,
+                ..NormalizeAdjust::default()
+            },
+            ..EditRecipe::default()
+        };
+        srgb_to_lab(ColorPipeline::build(&recipe, p.baseline_ev, None).process_pixel(skin(p)))[0]
     }
 
     /// Cảnh đồng nhất: da ra đúng mức mục tiêu, vật xám ra trung tính, độ tin cao.
@@ -379,16 +402,30 @@ mod tests {
         let l = light(230.0, 3.0);
         let photos: Vec<_> = (0..10).map(|i| portrait(i, i * 6, l, 0.12)).collect();
         let s = solve(&photos);
-        let goal = NormalizeTarget::default().skin_luminance();
         assert!(
             (s.light.mired - 230.0).abs() < 6.0 && (s.light.tint - 3.0).abs() < 4.0,
             "{:?}",
             s.light
         );
         for (p, a) in photos.iter().zip(&s.photos) {
-            assert!((shown(p, a) / goal).log2().abs() < 0.03, "{a:?}");
+            assert!((lightness(p, a) - 67.0).abs() < 1.0, "{a:?}");
         }
         assert!(s.confidence >= 0.99 && s.issues.is_empty(), "{:?}", s.issues);
+    }
+
+    /// Hai ảnh giống hệt nhau trên cảm biến ra sáng như nhau dù máy dựng JPEG sáng tối khác nhau (bật tắt chế
+    /// độ chừa sáng): phần EV của recipe bù đúng phần chênh của nền phơi sáng.
+    #[test]
+    fn the_baseline_of_each_photo_is_accounted_for() {
+        let l = light(200.0, 0.0);
+        let mut photos: Vec<_> = (0..8).map(|i| portrait(i, i * 3, l, 0.12)).collect();
+        for p in photos.iter_mut().skip(4) {
+            p.baseline_ev += 0.8;
+        }
+        let s = solve(&photos);
+        let (a, b) = (s.photos[0], s.photos[7]);
+        assert!((a.ev - b.ev - 0.8).abs() < 0.02, "{a:?} {b:?}");
+        assert!((lightness(&photos[0], &a) - lightness(&photos[7], &b)).abs() < 0.5);
     }
 
     /// Một tấm chụp thiếu sáng 1 stop vì đổi thông số được bù đủ 1 EV; độ sáng da sau chuẩn hoá đều.

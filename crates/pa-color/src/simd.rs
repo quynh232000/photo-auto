@@ -334,18 +334,22 @@ mod tests {
         for rgb in &mut swap.data {
             rgb.swap(0, 2);
         }
-        let pipe = ColorPipeline::build(&busy_recipe(), Some(&swap));
-        let cam = [[1.8, -0.6, -0.2], [-0.2, 1.5, -0.3], [0.05, -0.5, 1.45]];
-        let fused = pipe.fused_input_matrix(&camera_to_rec2020(&cam));
         let src = inputs();
-        let mut batch = src.clone();
-        pipe.process_batch_with_matrix(&fused, &mut batch);
-        for (i, (s, b)) in src.iter().zip(&batch).enumerate() {
-            let want = pipe.process_with_matrix(&fused, *s);
-            assert!(
-                want.iter().zip(b).all(|(w, g)| w.to_bits() == g.to_bits()),
-                "điểm {i} {s:?}: vô hướng {want:?}, lô {b:?}"
-            );
+        for engine in ["1.0.0", "2.0.0"] {
+            let mut recipe = busy_recipe();
+            recipe.engine_version = engine.to_owned();
+            let pipe = ColorPipeline::build(&recipe, 1.2, Some(&swap));
+            let cam = [[1.8, -0.6, -0.2], [-0.2, 1.5, -0.3], [0.05, -0.5, 1.45]];
+            let fused = pipe.fused_input_matrix(&camera_to_rec2020(&cam));
+            let mut batch = src.clone();
+            pipe.process_batch_with_matrix(&fused, &mut batch);
+            for (i, (s, b)) in src.iter().zip(&batch).enumerate() {
+                let want = pipe.process_with_matrix(&fused, *s);
+                assert!(
+                    want.iter().zip(b).all(|(w, g)| w.to_bits() == g.to_bits()),
+                    "engine {engine}, điểm {i} {s:?}: vô hướng {want:?}, lô {b:?}"
+                );
+            }
         }
     }
 
@@ -356,7 +360,7 @@ mod tests {
         if !std::arch::is_x86_feature_detected!("avx2") {
             return;
         }
-        let pipe = ColorPipeline::build(&EditRecipe::default(), None);
+        let pipe = ColorPipeline::build(&EditRecipe::default(), 1.2, None);
         let fused = pipe.fused_input_matrix(&crate::SRGB_TO_REC2020);
         let mut px = vec![[f32::NAN, 0.5, 0.5]; 9];
         pipe.process_batch_with_matrix(&fused, &mut px);

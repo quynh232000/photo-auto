@@ -36,12 +36,12 @@ export type TileStatus =
 
 /** Ảnh của một ô. */
 export interface TileSource {
-  /** Khoá nhận dạng ảnh trong bộ nhớ đệm (mã băm file). */
-  key: string;
-  /** URL ảnh đo `RGB9E5`. */
+  /** URL ảnh đo `RGB9E5`; mỗi cách đọc file gốc có một URL riêng. */
   url: string;
   /** URL mask Highlights / Shadows `RG32F`. */
   maskUrl: string;
+  /** Nền phơi sáng của ảnh (EV), xem `SourceImage.baselineEv` của `@photo-auto/gl-pipeline`. */
+  baselineEv: number;
 }
 
 /** Một ô đã gắn vào renderer. */
@@ -77,6 +77,9 @@ interface Slot {
   width: number;
   height: number;
 }
+
+/** Khoá nhận dạng ảnh trong bộ nhớ đệm. */
+const keyOf = ({ url, baselineEv }: TileSource) => `${url} ${baselineEv}`;
 
 /** Mảng nhị phân từ `FrameServer`; `null` khi máy chủ không có dữ liệu này. */
 async function fetchArray(
@@ -169,10 +172,11 @@ export class TileRenderer {
 
   /** Ảnh trong bộ nhớ đệm, đánh dấu là vừa dùng; chưa có thì bắt đầu tải. */
   private acquire(source: TileSource): Entry {
-    const known = this.entries.get(source.key);
+    const key = keyOf(source);
+    const known = this.entries.get(key);
     if (known) {
-      this.entries.delete(source.key);
-      this.entries.set(source.key, known);
+      this.entries.delete(key);
+      this.entries.set(key, known);
       return known;
     }
     const entry: Entry = {
@@ -183,7 +187,7 @@ export class TileRenderer {
       abort: new AbortController(),
       slots: new Set(),
     };
-    this.entries.set(source.key, entry);
+    this.entries.set(key, entry);
     void this.fill(entry);
     return entry;
   }
@@ -191,13 +195,15 @@ export class TileRenderer {
   /** Tải ảnh đo rồi đưa lên GPU. */
   private async fill(entry: Entry): Promise<void> {
     const { signal } = entry.abort;
+    const { url, baselineEv } = entry.source;
     let status: TileStatus = "missing";
     try {
-      const image = await fetchArray(entry.source.url, signal);
+      const image = await fetchArray(url, signal);
       if (signal.aborted) return;
       if (image) {
         const { width, height, buffer } = image;
-        entry.gpu = this.open().createImage({ width, height, data: new Uint32Array(buffer) });
+        const data = new Uint32Array(buffer);
+        entry.gpu = this.open().createImage({ width, height, baselineEv, data });
         status = "ready";
       }
     } catch {
@@ -242,7 +248,8 @@ export class TileRenderer {
     entry.abort.abort();
     if (entry.gpu) this.pipeline?.deleteImage(entry.gpu);
     entry.gpu = null;
-    if (this.entries.get(entry.source.key) === entry) this.entries.delete(entry.source.key);
+    const key = keyOf(entry.source);
+    if (this.entries.get(key) === entry) this.entries.delete(key);
   }
 
   /** Bỏ các ảnh rồi tải lại từ đầu những ảnh đang có ô hiện; ô vẽ lại theo recipe gần nhất của nó. */

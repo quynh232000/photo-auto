@@ -123,7 +123,7 @@ export interface CropRect {
 export interface EditRecipe {
   /** Phiên bản schema (hiện tại = 1). */
   schema_version: number;
-  /** Phiên bản engine màu. */
+  /** Phiên bản engine màu mà recipe được chỉnh trên đó (xem `engineOf`). */
   engine_version: string;
   /** Profile máy ảnh (`"auto"` hoặc định danh riêng). */
   camera_profile: string;
@@ -174,14 +174,22 @@ export interface SourceImage {
    * - `Uint32Array`: RGB9E5, 1 số mỗi điểm (ảnh đo 512 px của Smart Normalize).
    */
   data: Uint16Array | Uint32Array;
+  /**
+   * Nền phơi sáng của ảnh (EV): lượng để ảnh chưa chỉnh gì sáng bằng JPEG của máy, do Rust đo.
+   * Recipe engine 1 bỏ qua.
+   */
+  baselineEv: number;
 }
 
-/** Tạo một `EditRecipe` mặc định (không chỉnh gì). */
+/** Phiên bản engine màu hiện tại, ghi vào recipe mới (khớp `pa_color::ENGINE_VERSION`). */
+export const ENGINE_VERSION = "2.0.0";
+
+/** Tạo một `EditRecipe` mặc định (không chỉnh gì) ở engine hiện tại. */
 export function defaultRecipe(): EditRecipe {
   const zeroBand = (): HslBand => ({ h: 0, s: 0, l: 0 });
   return {
     schema_version: 1,
-    engine_version: "1.0.0",
+    engine_version: ENGINE_VERSION,
     camera_profile: "auto",
     normalize: {
       ev: 0,

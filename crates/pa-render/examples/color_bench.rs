@@ -13,7 +13,7 @@
 //! - `rot90 dải`: xoay 90°, đi theo cột đích trong từng dải 16 hàng (cách `render.rs` đang làm);
 //! - `lut65` / `lut33` / `lut17`: chỉ nội suy tứ diện trên đầu vào thật (đầu ra của lượt `full`).
 
-use pa_color::{ColorPipeline, EditRecipe, HslBand, Lut3D, camera_to_rec2020};
+use pa_color::{ColorPipeline, EditRecipe, HslBand, Lut3D, NOMINAL_BASELINE_EV, camera_to_rec2020};
 use pa_raw::{Orientation, RawFile};
 use pa_render::demosaic_cfa;
 use rayon::prelude::*;
@@ -39,8 +39,9 @@ fn main() {
     files.truncate(max);
 
     let recipe = bench_recipe();
-    let lut33 = resample(&ColorPipeline::build(&recipe, None), 33);
-    let lut17 = resample(&ColorPipeline::build(&recipe, None), 17);
+    let build = || ColorPipeline::build(&recipe, NOMINAL_BASELINE_EV, None);
+    let lut33 = resample(&build(), 33);
+    let lut17 = resample(&build(), 17);
     println!(
         "color_bench: {} ảnh · {} luồng (MP/s, cao hơn là tốt)",
         files.len(),
@@ -61,7 +62,7 @@ fn main() {
         let (w, h) = (img.width, img.height);
         let mp = (w * h) as f64 / 1e6;
 
-        let pipeline = ColorPipeline::build(&recipe, None);
+        let pipeline = build();
         let fused = pipeline.fused_input_matrix(&camera_to_rec2020(&cam.cam_to_srgb));
         let mut out = vec![0.0f32; w * h * 3];
 

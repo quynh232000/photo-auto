@@ -36,6 +36,7 @@ pub use measure::{ColorStats, ImageView, PERCENTILES, SkinSample, measure_color,
 pub use target::NormalizeTarget;
 
 use cues::Cues;
+use pa_color::Engine;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
@@ -45,7 +46,20 @@ use std::collections::BTreeMap;
 pub const COLOR_STAT_REF: &str = "color-stat@1";
 
 /// Phiên bản bộ giải, ghi vào `normalize.model_ref` của recipe. Tăng khi kết quả đổi.
-pub const SOLVER_REF: &str = "normalize-stat@1";
+///
+/// `@1` tính cho engine màu 1; `@2` tính cho engine 2, EV của nó cộng thêm vào nền phơi sáng của ảnh. Hai loại
+/// giá trị không dùng lẫn được.
+pub const SOLVER_REF: &str = "normalize-stat@2";
+
+/// Engine màu mà các giá trị do bộ giải `solver_ref` tính ra dành cho. Bản lạ (app mới hơn ghi) coi như engine
+/// mới nhất.
+pub fn solver_engine(solver_ref: &str) -> Engine {
+    if solver_ref == "normalize-stat@1" {
+        Engine::V1
+    } else {
+        Engine::V2
+    }
+}
 
 /// Cạnh dài của ảnh đo (px). Các ngưỡng của crate được hiệu chỉnh ở cỡ này.
 pub const MEASURE_EDGE: usize = 512;
@@ -72,6 +86,9 @@ pub struct PhotoInput {
     pub path: String,
     /// Kết quả của [`ev100`].
     pub ev100: Option<f32>,
+    /// Nền phơi sáng của ảnh (EV, 05 §2 bước 3): pipeline đã cộng sẵn, bộ giải trừ ra khỏi kết quả. Cũng cho
+    /// biết máy dựng ảnh sáng cỡ nào, dùng khi cả job không có mặt người.
+    pub baseline_ev: f32,
     /// Kết quả của [`measure_color`].
     pub color: ColorStats,
     /// Kết quả của [`measure_skin`]; rỗng khi ảnh không có mặt hoặc chưa phân tích AI.
@@ -83,7 +100,7 @@ pub struct PhotoInput {
 /// Giá trị chuẩn hoá của một ảnh, đúng nghĩa của `recipe.normalize` (05 §3).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct PhotoAdjust {
-    /// Bù phơi sáng (EV).
+    /// Bù phơi sáng (EV) so với ảnh máy tự dựng, tức là chưa kể nền phơi sáng.
     pub ev: f32,
     /// Nhiệt độ màu của recipe (Kelvin; 6500 = giữ WB lúc chụp).
     pub temp: f32,
@@ -272,6 +289,7 @@ pub(crate) mod testutil {
             capture_time: Some(1_700_000_000 + time),
             path: format!("D:/ảnh/A7_{id:05}.ARW"),
             ev100: ev100(2.8, 1.0 / 200.0, 800.0),
+            baseline_ev: 1.16,
             color: ColorStats {
                 white,
                 center,
@@ -305,6 +323,13 @@ mod tests {
         mired: 200.0,
         tint: 0.0,
     };
+
+    #[test]
+    fn solver_versions_map_to_engines() {
+        assert_eq!(solver_engine("normalize-stat@1"), Engine::V1);
+        assert_eq!(solver_engine(SOLVER_REF), Engine::V2);
+        assert_eq!(solver_engine("normalize-net@7"), Engine::V2);
+    }
 
     #[test]
     fn ev100_needs_every_setting() {

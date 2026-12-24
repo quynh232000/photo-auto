@@ -1,19 +1,20 @@
 //! Kênh truyền khung ảnh lớn (`FrameTransport`, ADR-09) qua HTTP loopback có token phiên.
 //!
 //! Phục vụ trực tiếp mảng byte `RGBA16F` của `WorkingImage` cho WebGL2 từ `127.0.0.1:<port>`
-//! (tránh nút cổ chai ~80 MB/s của `pa://` và `invoke` trên WebView2). Giữ tối đa 4 khung
-//! gần nhất trong RAM (LRU) để chuyển qua lại giữa các ảnh gần như tức thì.
+//! (tránh nút cổ chai ~80 MB/s của `pa://` và `invoke` trên WebView2). Giữ các khung gần nhất
+//! trong RAM (LRU, [`MAX_CACHED_BYTES`]) để chuyển qua lại giữa các ảnh gần như tức thì.
 //!
 //! | Đường dẫn | Nội dung | Lấy từ |
 //! |---|---|---|
-//! | `/frame/<photo_id>` | ảnh làm việc `RGBA16F` | RAM |
-//! | `/mask/<photo_id>` | mask Highlights / Shadows của ảnh đó, `RG32F` (05-pipeline-spec §2, bước 4) | RAM |
-//! | `/proxy/<file_hash>` | ảnh đo 512 px `RGB9E5` ([`crate::proxy`]) | đĩa |
-//! | `/proxy-mask/<file_hash>` | mask của ảnh đo, `RG32F` | dựng lúc hỏi |
+//! | `/frame/<tên>` | ảnh làm việc `RGBA16F` | RAM |
+//! | `/mask/<tên>` | mask Highlights / Shadows của ảnh đó, `RG32F` (05-pipeline-spec §2, bước 4) | RAM |
+//! | `/proxy/<tên>` | ảnh đo 512 px `RGB9E5` ([`crate::proxy`]) | đĩa |
+//! | `/proxy-mask/<tên>` | mask của ảnh đo, `RG32F` | dựng lúc hỏi |
 //!
-//! Mọi phản hồi có `X-Frame-Width` và `X-Frame-Height` (số cột, số hàng).
+//! `<tên>` là [`crate::develop::cache_name`]. Mọi phản hồi có `X-Frame-Width` và `X-Frame-Height` (số cột, số
+//! hàng).
 
-use crate::develop::WorkingFrame;
+use crate::develop::{FILM_SUFFIX, WorkingFrame};
 use crate::proxy::{self, Proxy};
 use pa_color::{ToneMask, luminance_row};
 use serde::Serialize;
@@ -26,8 +27,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
-/// Số khung ảnh làm việc giữ tối đa trong RAM cùng lúc (~140 MB ở 45 MP).
-const MAX_CACHED_FRAMES: usize = 4;
+/// Tổng dung lượng khung ảnh giữ trong RAM: 8 ảnh 24 MP (~48 MB mỗi ảnh) hoặc 4 ảnh 45 MP (~90 MB).
+const MAX_CACHED_BYTES: usize = 400 << 20;
+/// Dù ảnh lớn tới đâu cũng giữ từng này khung: ảnh đang xem và hai ảnh kề nó, được nạp sẵn.
+const MIN_CACHED_FRAMES: usize = 3;
 
 /// Một ảnh đang được phục vụ: khung ảnh làm việc và mask của nó, ở dạng byte gửi thẳng.
 struct Served {
@@ -75,29 +78,31 @@ struct Store {
     proxies: Option<PathBuf>,
 }
 
-/// Bộ đệm LRU nhỏ trong RAM.
+/// Bộ đệm LRU trong RAM, khung dùng gần nhất nằm cuối.
 #[derive(Default)]
 struct FrameCache {
-    entries: VecDeque<(i64, Arc<Served>)>,
+    entries: VecDeque<(String, Arc<Served>)>,
 }
 
 impl FrameCache {
-    fn insert(&mut self, photo_id: i64, frame: Arc<Served>) {
-        if let Some(pos) = self.entries.iter().position(|(id, _)| *id == photo_id) {
-            self.entries.remove(pos);
+    /// Thêm hoặc thay khung `name`, rồi bỏ các khung lâu không dùng cho tới khi vừa `max_bytes`.
+    fn insert(&mut self, name: String, frame: Arc<Served>, max_bytes: usize) {
+        self.entries.retain(|(n, _)| *n != name);
+        self.entries.push_back((name, frame));
+        let size = |(_, f): &(String, Arc<Served>)| f.frame.rgba_f16.len() + f.mask_rg32f.len();
+        let mut total: usize = self.entries.iter().map(size).sum();
+        while total > max_bytes && self.entries.len() > MIN_CACHED_FRAMES {
+            total -= self.entries.pop_front().map_or(0, |e| size(&e));
         }
-        if self.entries.len() >= MAX_CACHED_FRAMES {
-            self.entries.pop_front();
-        }
-        self.entries.push_back((photo_id, frame));
     }
 
-    fn get(&self, photo_id: i64) -> Option<Arc<Served>> {
-        self.entries
-            .iter()
-            .rev()
-            .find(|(id, _)| *id == photo_id)
-            .map(|(_, f)| Arc::clone(f))
+    /// Lấy khung `name` và đánh dấu là vừa dùng.
+    fn get(&mut self, name: &str) -> Option<Arc<Served>> {
+        let at = self.entries.iter().position(|(n, _)| n == name)?;
+        let entry = self.entries.remove(at)?;
+        let frame = Arc::clone(&entry.1);
+        self.entries.push_back(entry);
+        Some(frame)
     }
 }
 
@@ -146,37 +151,40 @@ impl FrameServer {
         Ok(Self { port, token, store })
     }
 
-    /// Đưa khung ảnh và mask của nó vào cache RAM, trả kích thước cùng URL tải.
-    pub fn put(&self, photo_id: i64, frame: WorkingFrame, mask: &ToneMask) -> FrameLinks {
+    /// Đưa khung ảnh tên `name` và mask của nó vào cache RAM, trả kích thước cùng URL tải.
+    pub fn put(&self, name: &str, frame: WorkingFrame, mask: &ToneMask) -> FrameLinks {
         let served = Served {
             frame,
             mask_width: mask.width as u32,
             mask_height: mask.height as u32,
             mask_rg32f: mask.to_le_bytes(),
         };
-        let links = self.links_for(photo_id, &served);
+        let links = self.links_for(name, &served);
         if let Ok(mut guard) = self.store.write() {
-            guard.frames.insert(photo_id, Arc::new(served));
+            guard
+                .frames
+                .insert(name.to_string(), Arc::new(served), MAX_CACHED_BYTES);
         }
         links
     }
 
-    /// Kích thước và URL của ảnh `photo_id` nếu đã có trong RAM.
-    pub fn links(&self, photo_id: i64) -> Option<FrameLinks> {
-        let served = self.store.read().ok()?.frames.get(photo_id)?;
-        Some(self.links_for(photo_id, &served))
+    /// Kích thước và URL của khung ảnh `name` nếu còn trong RAM. Khung được tính là vừa dùng, nên không bị bỏ
+    /// ngay trước khi UI kịp tải.
+    pub fn links(&self, name: &str) -> Option<FrameLinks> {
+        let served = self.store.write().ok()?.frames.get(name)?;
+        Some(self.links_for(name, &served))
     }
 
-    /// URL ảnh đo của file có băm `file_hash`, đọc từ thư mục `dir` của dự án đang mở. Không kiểm tra
+    /// URL ảnh đo tên `name`, đọc từ thư mục `dir` của dự án đang mở. Không kiểm tra
     /// file có tồn tại hay không: chưa có thì URL trả 404.
-    pub fn proxy_links(&self, dir: &Path, file_hash: &str) -> ProxyLinks {
+    pub fn proxy_links(&self, dir: &Path, name: &str) -> ProxyLinks {
         let current = self.store.read().is_ok_and(|s| s.proxies.as_deref() == Some(dir));
         if !current && let Ok(mut guard) = self.store.write() {
             guard.proxies = Some(dir.to_path_buf());
         }
         ProxyLinks {
-            proxy_url: self.url("proxy", file_hash),
-            proxy_mask_url: self.url("proxy-mask", file_hash),
+            proxy_url: self.url("proxy", name),
+            proxy_mask_url: self.url("proxy-mask", name),
         }
     }
 
@@ -187,15 +195,15 @@ impl FrameServer {
         }
     }
 
-    fn url(&self, kind: &str, id: impl std::fmt::Display) -> String {
-        format!("http://127.0.0.1:{}/{kind}/{id}?token={}", self.port, self.token)
+    fn url(&self, kind: &str, name: &str) -> String {
+        format!("http://127.0.0.1:{}/{kind}/{name}?token={}", self.port, self.token)
     }
 
-    fn links_for(&self, photo_id: i64, served: &Served) -> FrameLinks {
+    fn links_for(&self, name: &str, served: &Served) -> FrameLinks {
         let link = |kind: &str, width: u32, height: u32| ArrayLink {
             width,
             height,
-            url: self.url(kind, photo_id),
+            url: self.url(kind, name),
         };
         FrameLinks {
             frame: link("frame", served.frame.width, served.frame.height),
@@ -234,16 +242,23 @@ enum Refusal {
     NotFound,
 }
 
-/// Tìm dữ liệu cho đường dẫn `/<loại>/<id>`.
+/// `name` có đúng dạng của [`crate::develop::cache_name`] không: chuỗi hex, có thể kèm đuôi [`FILM_SUFFIX`].
+/// `name` thành tên file nên không được phép chứa `..` hay dấu phân cách.
+fn is_cache_name(name: &str) -> bool {
+    let hash = name.strip_suffix(FILM_SUFFIX).unwrap_or(name);
+    !hash.is_empty() && hash.len() <= 64 && hash.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Tìm dữ liệu cho đường dẫn `/<loại>/<tên>`.
 async fn find(path: &str, store: &RwLock<Store>) -> Result<Payload, Refusal> {
-    let (kind, id) = path
+    let (kind, name) = path
         .strip_prefix('/')
         .and_then(|p| p.split_once('/'))
+        .filter(|(_, name)| is_cache_name(name))
         .ok_or(Refusal::BadPath)?;
     match kind {
         "frame" | "mask" => {
-            let photo_id: i64 = id.parse().map_err(|_| Refusal::BadPath)?;
-            let served = store.read().ok().and_then(|s| s.frames.get(photo_id));
+            let served = store.write().ok().and_then(|mut s| s.frames.get(name));
             let served = served.ok_or(Refusal::NotFound)?;
             Ok(if kind == "mask" {
                 Payload::Mask(served)
@@ -252,12 +267,8 @@ async fn find(path: &str, store: &RwLock<Store>) -> Result<Payload, Refusal> {
             })
         }
         "proxy" | "proxy-mask" => {
-            // Chỉ nhận chuỗi hex: `id` thành tên file, không được phép chứa `..` hay dấu phân cách.
-            if id.is_empty() || id.len() > 64 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
-                return Err(Refusal::BadPath);
-            }
             let dir = store.read().ok().and_then(|s| s.proxies.clone());
-            let file = proxy::path(&dir.ok_or(Refusal::NotFound)?, id);
+            let file = proxy::path(&dir.ok_or(Refusal::NotFound)?, name);
             let mask = kind == "proxy-mask";
             tokio::task::spawn_blocking(move || load_proxy(&file, mask))
                 .await
@@ -421,6 +432,36 @@ mod tests {
         assert!(get(&links.proxy_url).await.0.contains("404"));
     }
 
+    /// Khung ảnh lớn: giữ theo dung lượng, bỏ khung lâu không dùng nhất nhưng luôn còn ba khung.
+    #[test]
+    fn frames_are_evicted_by_size_and_use() {
+        let frame = |bytes: usize| {
+            Arc::new(Served {
+                frame: WorkingFrame {
+                    width: 1,
+                    height: 1,
+                    rgba_f16: vec![0; bytes],
+                },
+                mask_width: 0,
+                mask_height: 0,
+                mask_rg32f: Vec::new(),
+            })
+        };
+        let names = |c: &FrameCache| c.entries.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>();
+        let mut cache = FrameCache::default();
+        for name in ["a", "b", "c", "d"] {
+            cache.insert(name.into(), frame(10), 40);
+        }
+        assert!(cache.get("a").is_some());
+        cache.insert("e".into(), frame(10), 40);
+        assert_eq!(names(&cache), ["c", "d", "a", "e"], "b lâu không dùng nhất");
+        cache.insert("e".into(), frame(25), 40);
+        assert_eq!(names(&cache), ["d", "a", "e"]);
+        cache.insert("f".into(), frame(500), 40);
+        assert_eq!(names(&cache), ["a", "e", "f"], "không bỏ quá mức tối thiểu");
+        assert!(cache.get("b").is_none());
+    }
+
     /// Token sai, và tên file không phải hex (`..`, dấu phân cách), bị từ chối trước khi chạm đĩa.
     #[tokio::test]
     async fn refuses_bad_tokens_and_paths() {
@@ -428,11 +469,12 @@ mod tests {
         let server = FrameServer::start().await.expect("máy chủ");
         let good = server.proxy_links(dir.path(), "00ab12").proxy_url;
         assert!(get(&format!("{good}x")).await.0.contains("403"));
-        for bad in ["..%2Fcatalog", "../catalog", "a/b", "", "xyz"] {
+        for bad in ["..%2Fcatalog", "../catalog", "a/b", "", "xyz", "-film", "../a-film"] {
             let url = good.replace("00ab12", bad);
             assert!(get(&url).await.0.contains("400"), "{bad}");
         }
         assert!(get(&good.replace("/proxy/", "/other/")).await.0.contains("400"));
-        assert!(get(&good.replace("/proxy/00ab12", "/frame/7")).await.0.contains("404"));
+        assert!(get(&good.replace("/proxy/", "/frame/")).await.0.contains("404"));
+        assert!(get(&good.replace("00ab12", "00ab12-film")).await.0.contains("404"));
     }
 }

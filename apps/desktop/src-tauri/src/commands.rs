@@ -4,8 +4,10 @@
 //! Ảnh lớn không đi qua lệnh (ADR-09).
 
 use crate::ai::{self, AiStatus, AnalysisProgress, AnalysisStarted, PhotoAnalysisView};
+use crate::baseline;
 use crate::culling::{self, BurstView, CullingOverview, CullingSummary};
 use crate::develop;
+use crate::engine::{self, EngineStatus};
 use crate::export::{self, ExportBatchReport};
 use crate::frame_server::{ArrayLink, FrameLinks};
 use crate::import;
@@ -21,9 +23,9 @@ use pa_catalog::{
     ColorLabel, Flag, FlagSource, HistoryEntry, JobCounts, JobGroupId, Page, Photo, PhotoFilter, PhotoId, Source,
     SourceId, StoredRecipe,
 };
-use pa_color::{ENGINE_VERSION, EditRecipe, Lut3D, SCHEMA_VERSION};
+use pa_color::{EditRecipe, Engine, Lut3D, SCHEMA_VERSION};
 use pa_render::ExportProfile;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
@@ -259,6 +261,8 @@ pub async fn jobs_counts(state: State<'_, AppState>) -> Result<JobCounts, String
 pub struct FrameDescriptor {
     /// Thông tin ảnh tương ứng từ catalog.
     pub photo: Photo,
+    /// Nền phơi sáng của ảnh (EV), đưa vào pipeline màu cùng recipe.
+    pub baseline_ev: f32,
     /// Ảnh làm việc `RGBA16F` (đã xoay): kích thước px và URL.
     #[serde(flatten)]
     pub frame: ArrayLink,
@@ -268,9 +272,10 @@ pub struct FrameDescriptor {
 
 impl FrameDescriptor {
     /// Ghép thông tin ảnh với các URL của `FrameServer`.
-    fn new(photo: Photo, links: FrameLinks) -> Self {
+    fn new(photo: Photo, baseline_ev: f32, links: FrameLinks) -> Self {
         Self {
             photo,
+            baseline_ev,
             frame: links.frame,
             mask: links.mask,
         }
@@ -291,28 +296,47 @@ pub struct LoadedCubeLut {
     pub data: Vec<f32>,
 }
 
-/// Chuẩn bị ảnh làm việc (`WorkingImage` RGBA16F) cho `photo_id` và trả URL tải từ `FrameServer`.
+/// Chuẩn bị ảnh làm việc (`WorkingImage` RGBA16F) cho `photo_id` và trả URL tải từ `FrameServer`, kèm nền phơi
+/// sáng của ảnh (đo và lưu ở lần mở đầu).
+///
+/// `engine_version`: của recipe sắp vẽ. Chỉ ảnh nguồn JPEG cần tới nó ([`develop::cache_name`]).
 #[tauri::command]
-pub async fn develop_prepare_frame(state: State<'_, AppState>, photo_id: PhotoId) -> Result<FrameDescriptor, String> {
+pub async fn develop_prepare_frame(
+    state: State<'_, AppState>,
+    photo_id: PhotoId,
+    engine_version: String,
+) -> Result<FrameDescriptor, String> {
     let catalog = state.catalog().await?;
     let photo = catalog.photo(photo_id).await.map_err(|e| e.to_string())?;
     let server = state.frame_server().await?;
-
-    if let Some(links) = server.links(photo_id.0) {
-        return Ok(FrameDescriptor::new(photo, links));
+    let engine = Engine::of(&engine_version);
+    let name = develop::cache_name(&photo, engine);
+    let known = baseline::of_photo(&catalog, &photo).await?;
+    if let (Some(ev), Some(links)) = (known, server.links(&name)) {
+        return Ok(FrameDescriptor::new(photo, ev, links));
     }
 
     let paths = catalog.paths().clone();
-    let photo_for_work = photo.clone();
-    let (frame, mask) = tokio::task::spawn_blocking(move || {
-        let frame = develop::prepare_working_frame(&photo_for_work, &paths)?;
+    let work = photo.clone();
+    let (frame, mask, measured) = tokio::task::spawn_blocking(move || {
+        let frame = develop::prepare_working_frame(&work, &paths, engine)?;
         let mask = frame.tone_mask();
-        Ok::<_, String>((frame, mask))
+        let measured = known
+            .is_none()
+            .then(|| baseline::measure(&work, &paths, &baseline::shrink(&frame)));
+        Ok::<_, String>((frame, mask, measured))
     })
     .await
     .map_err(|e| e.to_string())??;
-
-    Ok(FrameDescriptor::new(photo, server.put(photo_id.0, frame, &mask)))
+    let ev = match (known, measured) {
+        (Some(ev), _) => ev,
+        (None, Some(b)) => {
+            let saved = baseline::remember(&catalog, &[(photo.clone(), b)]).await?;
+            saved.get(&photo).unwrap_or(b.ev)
+        }
+        (None, None) => unreachable!("chưa biết nền thì luôn đo"),
+    };
+    Ok(FrameDescriptor::new(photo, ev, server.put(&name, frame, &mask)))
 }
 
 /// Lấy recipe đã lưu của một ảnh (`None` nếu chưa chỉnh).
@@ -324,6 +348,9 @@ pub async fn develop_get_recipe(state: State<'_, AppState>, photo_id: PhotoId) -
 
 /// Lưu recipe chỉnh sửa và ghi thêm một mục lịch sử vào `pa-catalog`; ghi lại sidecar nếu dự án
 /// bật tự ghi (lỗi sidecar chỉ log, không làm hỏng việc lưu).
+///
+/// # Errors
+/// Recipe không đọc được, ảnh không tồn tại, hoặc lỗi catalog.
 #[tauri::command]
 pub async fn develop_save_recipe(
     state: State<'_, AppState>,
@@ -332,12 +359,28 @@ pub async fn develop_save_recipe(
     label: String,
 ) -> Result<i64, String> {
     let catalog = state.catalog().await?;
+    // Recipe giữ engine của chính nó: ảnh của dự án cũ chỉnh tiếp vẫn vẽ bằng engine cũ.
+    let engine = EditRecipe::deserialize(&recipe)
+        .map_err(|e| e.to_string())?
+        .engine_version;
     let seq = catalog
-        .save_recipe(photo_id, i64::from(SCHEMA_VERSION), ENGINE_VERSION, &recipe, &label)
+        .save_recipe(photo_id, i64::from(SCHEMA_VERSION), &engine, &recipe, &label)
         .await
         .map_err(|e| e.to_string())?;
     sidecar::auto_write(&catalog, &[photo_id]).await;
     Ok(seq)
+}
+
+/// Số ảnh trong dự án còn dùng nền màu cũ (engine 1), để UI mời chuyển.
+#[tauri::command]
+pub async fn engine_status(state: State<'_, AppState>) -> Result<EngineStatus, String> {
+    engine::status(&state.catalog().await?).await
+}
+
+/// Chuyển cả dự án sang nền màu mới (xem [`engine`]). Trả số ảnh đã đổi.
+#[tauri::command]
+pub async fn engine_upgrade(state: State<'_, AppState>) -> Result<usize, String> {
+    engine::upgrade(&state.catalog().await?).await
 }
 
 /// Danh sách mục lịch sử chỉnh của một ảnh (cũ → mới).

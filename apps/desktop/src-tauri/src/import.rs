@@ -223,7 +223,7 @@ fn write_atomic(dest: &Path, bytes: &[u8]) -> std::io::Result<()> {
 }
 
 /// Xoay ảnh theo hướng EXIF đọc từ LibRaw (vì JPEG nhúng đôi khi không mang thẻ xoay).
-fn apply_orientation(img: image::DynamicImage, orientation: Orientation) -> image::DynamicImage {
+pub(crate) fn apply_orientation(img: image::DynamicImage, orientation: Orientation) -> image::DynamicImage {
     match orientation {
         Orientation::Normal => img,
         Orientation::Rotate180 => img.rotate180(),

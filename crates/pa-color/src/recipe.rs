@@ -3,13 +3,15 @@
 //! Mọi kiểu đều `Serialize`/`Deserialize` theo `snake_case` khớp tài liệu 05 §3 để lưu
 //! trực tiếp vào bảng `recipe` của `pa-catalog` và file sidecar `.pa.json`.
 
+use crate::tone::{Engine, engine_upgrade_offset, engine_upgrade_shift};
 use serde::{Deserialize, Serialize};
 
 /// Phiên bản schema recipe hiện tại.
 pub const SCHEMA_VERSION: u32 = 1;
 
-/// Phiên bản engine màu hiện tại (tăng major khi công thức làm đổi pixel).
-pub const ENGINE_VERSION: &str = "1.0.0";
+/// Phiên bản engine màu hiện tại (tăng major khi công thức làm đổi pixel). Recipe mới nhận bản này; recipe
+/// đã lưu giữ bản cũ và vẫn vẽ như lúc lưu (xem [`Engine`]).
+pub const ENGINE_VERSION: &str = "2.0.0";
 
 /// Lớp chuẩn hoá tự động theo cụm cảnh (Phase 4), tách riêng khỏi chỉnh tay.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -215,7 +217,7 @@ impl Default for CropRect {
 pub struct EditRecipe {
     /// Phiên bản schema (hiện tại = 1).
     pub schema_version: u32,
-    /// Phiên bản engine màu (hiện tại = `"1.0.0"`).
+    /// Phiên bản engine màu mà các con số trong recipe được chỉnh trên đó (xem [`EditRecipe::engine`]).
     pub engine_version: String,
     /// Profile máy ảnh (`"auto"` hoặc định danh profile riêng).
     pub camera_profile: String,
@@ -262,13 +264,62 @@ impl EditRecipe {
         (norm_tint + self.basic.tint_offset).clamp(-150.0, 150.0)
     }
 
-    /// Phơi sáng hiệu dụng (EV) sau khi cộng lớp chuẩn hoá và chỉnh tay.
+    /// Phơi sáng hiệu dụng (EV) sau khi cộng lớp chuẩn hoá và chỉnh tay, chưa gồm nền phơi sáng.
     pub fn effective_ev(&self) -> f32 {
         self.normalize.ev * self.normalize.strength + self.basic.exposure
     }
 
+    /// Engine màu của recipe này.
+    pub fn engine(&self) -> Engine {
+        Engine::of(&self.engine_version)
+    }
+
+    /// Tổng EV nhân vào ảnh làm việc: phơi sáng của recipe cộng **nền phơi sáng** `baseline_ev` của ảnh.
+    ///
+    /// Nền là lượng EV để ảnh chưa chỉnh gì sáng bằng JPEG của máy, đo riêng cho từng file. Recipe engine 1
+    /// không có khái niệm này nên `baseline_ev` bị bỏ qua.
+    pub fn exposure_with_baseline(&self, baseline_ev: f32) -> f32 {
+        match self.engine() {
+            Engine::V1 => self.effective_ev(),
+            Engine::V2 => baseline_ev + self.effective_ev(),
+        }
+    }
+
+    /// Chuyển recipe engine 1 sang engine hiện tại; recipe đã ở engine mới thì không đổi.
+    ///
+    /// - `baseline_ev`: nền phơi sáng của ảnh.
+    /// - `display`: mức sáng hiển thị (tuyến tính 0..1) của chủ thể, thường là da, khi ảnh được cân đủ; với ảnh
+    ///   chưa cân là mức mà phơi sáng chỉnh tay nhắm tới.
+    ///
+    /// Phần cân được quy đổi để chủ thể vẫn ở mức `display`. Ảnh có chỉnh tay phơi sáng thì chủ thể hiện ra
+    /// **đúng như cũ**, nên con số chỉnh tay cũng đổi theo đường cong mới ([`engine_upgrade_offset`]).
+    ///
+    /// Phần còn lại đi theo nghĩa mới của thang phơi sáng, trong đó 0 là "sáng như JPEG của máy": ảnh chưa
+    /// chỉnh phơi sáng lần nào thì sáng bằng JPEG; ảnh cân ở độ mạnh dưới 1 mà không chỉnh tay thì nằm giữa
+    /// JPEG và mức cân. Các thanh trượt khác giữ nguyên số.
+    pub fn upgrade_engine(&mut self, baseline_ev: f32, display: f32) {
+        if self.engine() != Engine::V1 {
+            return;
+        }
+        self.engine_version = ENGINE_VERSION.to_string();
+        let tidy = |v: f32| (v * 100.0).round() / 100.0;
+        let old_ev = self.effective_ev();
+        let balanced = self.normalize.ev != 0.0 || self.normalize.scene_cluster_id.is_some();
+        // Phơi sáng (EV) đưa chủ thể tới mức `display`, và ảnh đang lệch khỏi đó bao nhiêu.
+        let on_target = if balanced { self.normalize.ev } else { old_ev };
+        let offset = old_ev - on_target;
+        let new_on_target = on_target + engine_upgrade_shift(baseline_ev, display);
+        if balanced {
+            self.normalize.ev = tidy(new_on_target);
+        }
+        if self.basic.exposure != 0.0 {
+            let new_ev = new_on_target + engine_upgrade_offset(offset, display);
+            self.basic.exposure = tidy(new_ev - self.normalize.ev * self.normalize.strength);
+        }
+    }
+
     /// Áp một preset lên recipe hiện tại theo quy tắc 05 §3:
-    /// không đụng `normalize` và `crop`; giữ `exposure`/`temp_offset`/`tint_offset`
+    /// không đụng `engine_version`, `normalize` và `crop`; giữ `exposure`/`temp_offset`/`tint_offset`
     /// trừ khi `include_wb_exposure = true`.
     pub fn apply_preset(&mut self, preset: &EditRecipe, include_wb_exposure: bool) {
         let prev_exp = self.basic.exposure;
@@ -284,5 +335,89 @@ impl EditRecipe {
         self.tone_curve = preset.tone_curve.clone();
         self.hsl = preset.hsl.clone();
         self.lut_ref = preset.lut_ref.clone();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tone::ToneMap;
+
+    /// Recipe engine 1 với phơi sáng cân sẵn và phơi sáng chỉnh tay cho trước.
+    fn old(normalize: f32, exposure: f32) -> EditRecipe {
+        let mut r = EditRecipe {
+            engine_version: "1.0.0".to_owned(),
+            ..EditRecipe::default()
+        };
+        r.normalize.ev = normalize;
+        r.basic.exposure = exposure;
+        r
+    }
+
+    #[test]
+    fn baseline_counts_only_from_engine_two() {
+        assert_eq!(old(0.5, 0.25).exposure_with_baseline(1.2), 0.75);
+        let mut new = EditRecipe::default();
+        new.basic.exposure = 0.25;
+        assert!((new.exposure_with_baseline(1.2) - 1.45).abs() < 1e-6);
+    }
+
+    /// Sau khi chuyển engine, chủ thể hiện ra sáng như cũ, dù ảnh đang được chỉnh lệch khỏi mức cân.
+    #[test]
+    fn upgrade_keeps_the_brightness_of_the_subject() {
+        let display = 0.366;
+        for (normalize, strength, exposure, baseline) in [
+            (2.3, 1.0, 0.0, 1.16),
+            (2.3, 1.0, 1.05, 1.16),
+            (2.3, 1.0, -0.7, 1.16),
+            (0.0, 1.0, 1.8, 0.23),
+            (3.9, 1.0, 0.0, 1.9),
+            (2.4, 0.5, 0.6, 1.2),
+            (2.4, 0.0, 1.5, 1.2),
+        ] {
+            let mut before = old(normalize, exposure);
+            before.normalize.strength = strength;
+            let mut after = before.clone();
+            after.upgrade_engine(baseline, display);
+            assert_eq!(after.engine(), Engine::V2);
+            // Giá trị cảm biến của chủ thể: ở mức `display` khi cân đủ, hoặc khi chỉnh tay nếu chưa cân.
+            let on_target = if normalize == 0.0 { exposure } else { normalize };
+            let old_map = ToneMap::reinhard(0.0);
+            let sensor = old_map.inverse(display) / on_target.exp2();
+            let was = old_map.eval(sensor * before.effective_ev().exp2());
+            let ev = after.exposure_with_baseline(baseline);
+            let shown = ToneMap::film(ev, 0.0).eval(sensor * ev.exp2());
+            assert!(
+                (shown - was).abs() < 0.02,
+                "{normalize} {strength} {exposure}: {was} → {shown}"
+            );
+        }
+    }
+
+    #[test]
+    fn upgrade_leaves_untouched_exposure_and_new_recipes_alone() {
+        let mut plain = old(0.0, 0.0);
+        plain.basic.contrast = 12.0;
+        plain.upgrade_engine(1.2, 0.366);
+        let mut wanted = EditRecipe::default();
+        wanted.basic.contrast = 12.0;
+        assert_eq!(plain, wanted, "ảnh chưa chỉnh phơi sáng nhận nền mới");
+
+        // Cân ở độ mạnh 0,6, không chỉnh tay: độ mạnh giữ nguyên, không tự sinh ra phơi sáng chỉnh tay.
+        let mut soft = old(2.3, 0.0);
+        soft.normalize.strength = 0.6;
+        soft.upgrade_engine(1.2, 0.366);
+        assert_eq!((soft.normalize.strength, soft.basic.exposure), (0.6, 0.0));
+        // Ảnh thuộc một cảnh có lượng cân đúng bằng 0 vẫn là ảnh đã cân.
+        let mut zero = old(0.0, 0.0);
+        zero.normalize.scene_cluster_id = Some("sc_1".to_owned());
+        zero.upgrade_engine(1.2, 0.366);
+        assert!(zero.normalize.ev < -1.5, "{}", zero.normalize.ev);
+
+        let mut new = EditRecipe::default();
+        new.basic.exposure = 0.7;
+        let same = new.clone();
+        new.upgrade_engine(1.2, 0.366);
+        assert_eq!(new, same);
     }
 }

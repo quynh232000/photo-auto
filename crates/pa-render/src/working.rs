@@ -3,7 +3,8 @@
 //!
 //! - RAW: `unpack` → gộp điểm CFA (½ cạnh với Bayer, ⅓ với X-Trans) → WB as-shot → khôi phục vùng
 //!   cháy → Rec.2020.
-//! - JPEG: giải mã → sRGB sang tuyến tính → Rec.2020, giữ nguyên cỡ.
+//! - JPEG: giải mã → sRGB sang tuyến tính → Rec.2020 → gỡ tone map của máy ảnh ([`JpegDecode`]), giữ
+//!   nguyên cỡ.
 //!
 //! Điểm ảnh được tính lúc đọc ([`WorkingImage::pixel`]), nên mỗi nơi dùng chỉ trả tiền cho thứ mình
 //! cần: màn Develop đóng gói cả ảnh thành RGBA16F, Smart Normalize chỉ lấy bản thu nhỏ
@@ -11,7 +12,10 @@
 
 use crate::error::Result;
 use image::{ImageReader, RgbImage};
-use pa_color::{HighlightRecovery, Mat3, SRGB_TO_REC2020, camera_to_rec2020, mul_vec, srgb_to_linear};
+use pa_color::{
+    Engine, HighlightRecovery, Mat3, NOMINAL_BASELINE_EV, SRGB_TO_REC2020, ToneMap, camera_to_rec2020, mul_vec,
+    srgb_to_linear,
+};
 use pa_raw::{CameraRgb, Orientation, RawFile, bin_cfa};
 use rayon::prelude::*;
 use std::path::Path;
@@ -37,8 +41,50 @@ enum Pixels {
         to_rec2020: Mat3,
         orientation: Orientation,
     },
-    /// Ảnh sRGB 8-bit và bảng đổi 256 mức sang tuyến tính.
-    Srgb8 { img: RgbImage, to_linear: Box<[f32; 256]> },
+    /// Ảnh sRGB 8-bit và cách đổi nó sang scene-linear.
+    Srgb8 { img: RgbImage, decode: Box<JpegDecode> },
+}
+
+/// Đổi điểm ảnh sRGB 8-bit của một JPEG sang Rec.2020 tuyến tính, theo thế hệ engine của recipe.
+///
+/// JPEG đã qua tone map của máy ảnh. Engine 2 gỡ nó bằng phép ngược của chính đường cong trong pipeline (nền
+/// phơi sáng [`NOMINAL_BASELINE_EV`]), nên recipe mặc định trả lại đúng JPEG gốc và các thanh chỉnh làm việc
+/// như với RAW. Engine 1 coi JPEG như ảnh scene-linear; giữ nguyên để recipe cũ ra ảnh như cũ.
+#[derive(Debug, Clone)]
+pub(crate) struct JpegDecode {
+    /// sRGB 8-bit → tuyến tính.
+    to_linear: [f32; 256],
+    /// Đường cong phải gỡ và hệ số bỏ nền phơi sáng; `None` với engine 1.
+    undo: Option<(ToneMap, f32)>,
+}
+
+impl JpegDecode {
+    /// Bảng và đường cong cho recipe thuộc `engine`.
+    pub(crate) fn new(engine: Engine) -> Self {
+        Self {
+            to_linear: std::array::from_fn(|v| srgb_to_linear(v as f32 / 255.0)),
+            undo: match engine {
+                Engine::V1 => None,
+                Engine::V2 => Some((ToneMap::film(NOMINAL_BASELINE_EV, 0.0), (-NOMINAL_BASELINE_EV).exp2())),
+            },
+        }
+    }
+
+    /// Màu sRGB **tuyến tính** của một điểm ảnh, còn nguyên tone map của máy.
+    #[inline]
+    pub(crate) fn linear_srgb(&self, rgb: [u8; 3]) -> [f32; 3] {
+        rgb.map(|v| self.to_linear[usize::from(v)])
+    }
+
+    /// Màu Rec.2020 tuyến tính đưa vào pipeline (chưa cộng nền phơi sáng). Hot path.
+    #[inline]
+    pub(crate) fn scene(&self, rgb: [u8; 3]) -> [f32; 3] {
+        let shown = mul_vec(&SRGB_TO_REC2020, self.linear_srgb(rgb));
+        match &self.undo {
+            Some((map, gain)) => shown.map(|v| map.inverse(v) * gain),
+            None => shown,
+        }
+    }
 }
 
 /// Ảnh Rec.2020 tuyến tính thu nhỏ, `f32`.
@@ -80,18 +126,19 @@ impl WorkingImage {
         })
     }
 
-    /// Giải mã một file JPEG (ảnh không có RAW, hoặc RAW của máy chưa hỗ trợ).
+    /// Giải mã một file JPEG (ảnh không có RAW, hoặc RAW của máy chưa hỗ trợ) cho recipe thuộc `engine`:
+    /// hai thế hệ engine đọc JPEG khác nhau. Nền phơi sáng của ảnh là [`NOMINAL_BASELINE_EV`].
     ///
     /// # Errors
     /// [`crate::RenderError::Io`] / [`crate::RenderError::Image`] khi không đọc hoặc giải mã được.
-    pub fn from_jpeg(path: &Path) -> Result<Self> {
+    pub fn from_jpeg(path: &Path, engine: Engine) -> Result<Self> {
         let img = ImageReader::open(path)?.with_guessed_format()?.decode()?.to_rgb8();
         Ok(Self {
             width: img.width() as usize,
             height: img.height() as usize,
             pixels: Pixels::Srgb8 {
                 img,
-                to_linear: Box::new(std::array::from_fn(|v| srgb_to_linear(v as f32 / 255.0))),
+                decode: Box::new(JpegDecode::new(engine)),
             },
         })
     }
@@ -113,10 +160,7 @@ impl WorkingImage {
                 let camera = std::array::from_fn(|c| rgb.data[i + c] * wb[c]);
                 mul_vec(to_rec2020, recovery.apply(camera))
             }
-            Pixels::Srgb8 { img, to_linear } => {
-                let p = img.get_pixel(x as u32, y as u32).0;
-                mul_vec(&SRGB_TO_REC2020, p.map(|v| to_linear[usize::from(v)]))
-            }
+            Pixels::Srgb8 { img, decode } => decode.scene(img.get_pixel(x as u32, y as u32).0),
         }
     }
 
@@ -127,8 +171,19 @@ impl WorkingImage {
     /// # Panics
     /// Khi `edge` bằng 0.
     pub fn downscale(&self, edge: usize) -> LinearImage {
+        LinearImage::shrink(self.width, self.height, edge, |x, y| self.pixel(x, y))
+    }
+}
+
+impl LinearImage {
+    /// Thu nhỏ ảnh `width × height` mà điểm ảnh đọc bằng `pixel(x, y)` (Rec.2020 tuyến tính), theo cách của
+    /// [`WorkingImage::downscale`]. Dùng cho ảnh làm việc đã đóng gói trong cache.
+    ///
+    /// # Panics
+    /// Khi `edge` bằng 0.
+    pub fn shrink(width: usize, height: usize, edge: usize, pixel: impl Fn(usize, usize) -> [f32; 3] + Sync) -> Self {
         assert!(edge > 0, "cạnh dài phải khác 0");
-        let long = self.width.max(self.height);
+        let long = width.max(height);
         let side = |v: usize| {
             if long <= edge {
                 v
@@ -136,31 +191,47 @@ impl WorkingImage {
                 ((v * edge + long / 2) / long).max(1)
             }
         };
-        let (width, height) = (side(self.width), side(self.height));
-        let mut rgb = vec![[0.0f32; 3]; width * height];
-        rgb.par_chunks_exact_mut(width).enumerate().for_each(|(y, row)| {
-            let rows = cell(y, height, self.height);
-            for (x, out) in row.iter_mut().enumerate() {
-                let cols = cell(x, width, self.width);
-                let n = (rows.len() * cols.len()) as f32;
-                for sy in rows.clone() {
-                    for sx in cols.clone() {
-                        let p = self.pixel(sx, sy);
-                        for c in 0..3 {
-                            out[c] += p[c];
-                        }
-                    }
-                }
-                *out = out.map(|v| v / n);
-            }
-        });
-        LinearImage { width, height, rgb }
+        let small = (side(width), side(height));
+        Self {
+            width: small.0,
+            height: small.1,
+            rgb: average_cells((width, height), small, pixel),
+        }
     }
 }
 
-/// Khoảng chỉ số nguồn mà ô đích `i` phủ, khi chia `src` điểm thành `dst` ô (`dst ≤ src`).
+/// Chia ảnh `src` (rộng, cao; px) thành lưới `dst` ô và lấy trung bình mọi điểm trong từng ô, theo hàng.
+/// `pixel(x, y)` đọc điểm nguồn, phải ở miền tuyến tính. Song song theo hàng.
+pub(crate) fn average_cells(
+    src: (usize, usize),
+    dst: (usize, usize),
+    pixel: impl Fn(usize, usize) -> [f32; 3] + Sync,
+) -> Vec<[f32; 3]> {
+    let mut out = vec![[0.0f32; 3]; dst.0 * dst.1];
+    out.par_chunks_exact_mut(dst.0).enumerate().for_each(|(y, row)| {
+        let rows = cell(y, dst.1, src.1);
+        for (x, out) in row.iter_mut().enumerate() {
+            let cols = cell(x, dst.0, src.0);
+            let n = (rows.len() * cols.len()) as f32;
+            for sy in rows.clone() {
+                for sx in cols.clone() {
+                    let p = pixel(sx, sy);
+                    for c in 0..3 {
+                        out[c] += p[c];
+                    }
+                }
+            }
+            *out = out.map(|v| v / n);
+        }
+    });
+    out
+}
+
+/// Khoảng chỉ số nguồn mà ô đích `i` phủ, khi chia `src` điểm thành `dst` ô. Luôn có ít nhất một điểm, kể cả
+/// khi nguồn nhỏ hơn lưới.
 fn cell(i: usize, dst: usize, src: usize) -> std::ops::Range<usize> {
-    i * src / dst..(i + 1) * src / dst
+    let start = i * src / dst;
+    start..((i + 1) * src / dst).max(start + 1)
 }
 
 /// Ánh xạ toạ độ hiển thị `(dx, dy)` về toạ độ cảm biến theo hướng EXIF. `src_w`, `src_h` là kích
@@ -236,7 +307,8 @@ mod tests {
         assert_eq!(same.rgb[6 + 5], img.pixel(5, 1));
     }
 
-    /// JPEG xám trung tính ra Rec.2020 trung tính với độ sáng tuyến tính đúng.
+    /// JPEG xám trung tính ra Rec.2020 trung tính: engine 1 giữ nguyên độ sáng tuyến tính, engine 2 gỡ tone
+    /// map nên cộng lại nền phơi sáng rồi qua đường cong thì ra đúng mức cũ.
     #[test]
     fn jpeg_is_decoded_to_linear() {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -244,11 +316,40 @@ mod tests {
         RgbImage::from_pixel(32, 16, image::Rgb([128; 3]))
             .save(&path)
             .expect("ghi JPEG");
-        let img = WorkingImage::from_jpeg(&path).expect("đọc JPEG");
-        assert_eq!((img.width, img.height), (32, 16));
-        let expected = srgb_to_linear(128.0 / 255.0);
-        for v in img.pixel(10, 10) {
-            assert!((v - expected).abs() < 5e-3, "{v} ≠ {expected}");
+        let shown = srgb_to_linear(128.0 / 255.0);
+        let film = ToneMap::film(NOMINAL_BASELINE_EV, 0.0);
+        for (engine, expected) in [
+            (Engine::V1, shown),
+            (Engine::V2, film.inverse(shown) / NOMINAL_BASELINE_EV.exp2()),
+        ] {
+            let img = WorkingImage::from_jpeg(&path, engine).expect("đọc JPEG");
+            assert_eq!((img.width, img.height), (32, 16));
+            for v in img.pixel(10, 10) {
+                assert!((v - expected).abs() < 5e-3, "{engine:?}: {v} ≠ {expected}");
+            }
+        }
+    }
+
+    /// Ảnh nguồn JPEG qua recipe mặc định trả lại đúng JPEG đó, từ đen tới trắng và cả màu đậm.
+    #[test]
+    fn a_default_recipe_returns_the_source_jpeg() {
+        let decode = JpegDecode::new(Engine::V2);
+        let pipeline = pa_color::ColorPipeline::build(&pa_color::EditRecipe::default(), NOMINAL_BASELINE_EV, None);
+        for rgb in [
+            [0u8; 3],
+            [3, 3, 3],
+            [118; 3],
+            [250; 3],
+            [255; 3],
+            [220, 30, 30],
+            [20, 90, 230],
+            [255, 214, 170],
+            [40, 200, 60],
+        ] {
+            let out = pipeline.process_pixel(decode.scene(rgb)).map(|v| v * 255.0);
+            for (a, b) in out.iter().zip(rgb) {
+                assert!((a - f32::from(b)).abs() <= 1.5, "{rgb:?} → {out:?}");
+            }
         }
     }
 }

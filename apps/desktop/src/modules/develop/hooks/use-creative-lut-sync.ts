@@ -67,7 +67,7 @@ export function useCreativeLutSync(): void {
       setCreativeLutError(null);
     } else if (query.error) {
       setCreativeLut(null);
-      setCreativeLutError(query.error instanceof Error ? query.error.message : String(query.error));
+      setCreativeLutError({ hash, message: query.error.message });
     }
   }, [hash, loadedHash, query.data, query.error, setCreativeLut, setCreativeLutError]);
 }

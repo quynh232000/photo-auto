@@ -1,6 +1,6 @@
 //! Mục tiêu của Smart Normalize (02-domain: `NormalizeTarget`): da sáng cỡ nào, ấm cỡ nào.
 
-use pa_color::{REC2020_TO_XYZ, SRGB_TO_REC2020, mul_vec};
+use pa_color::{NOMINAL_BASELINE_EV, REC2020_TO_XYZ, SRGB_TO_REC2020, ToneMap, mul_vec};
 use serde::{Deserialize, Serialize};
 
 /// Mục tiêu do người dùng chọn cho cả dự án.
@@ -31,12 +31,22 @@ const SKIN_LAB: [f32; 3] = [62.0, 12.0, 17.0];
 const LIGHTNESS_RANGE: (f32, f32) = (40.0, 85.0);
 
 impl NormalizeTarget {
-    /// Luminance tuyến tính trước tone map (0,18 = xám giữa) mà bước 6 đưa ra đúng
-    /// `skin_lightness`, tính với màu da chuẩn.
-    pub(crate) fn skin_luminance(&self) -> f32 {
+    /// Luminance hiển thị (tuyến tính 0..1) của da ở `skin_lightness`: mức sáng cần giữ khi đổi engine màu.
+    pub fn skin_display(&self) -> f32 {
+        let l = self.skin_lightness.clamp(LIGHTNESS_RANGE.0, LIGHTNESS_RANGE.1);
+        ((l + 16.0) / 116.0).powi(3)
+    }
+
+    /// Tổng EV (gồm cả nền phơi sáng của ảnh) để da có luminance `skin` (> 0, tuyến tính, đo trên ảnh làm
+    /// việc) hiện ra đúng `skin_lightness` sau pipeline engine 2, tính với màu da chuẩn.
+    pub(crate) fn exposure_for_skin(&self, skin: f32) -> f32 {
         let l = self.skin_lightness.clamp(LIGHTNESS_RANGE.0, LIGHTNESS_RANGE.1);
         let shown = mul_vec(&SRGB_TO_REC2020, lab_to_linear_srgb([l, 12.0, 16.0]));
-        luminance(shown.map(inverse_tone_map))
+        // Đường cong phụ thuộc rất yếu vào tổng EV (qua điểm trắng) nên lặp vài lần là hội tụ.
+        (0..4).fold(NOMINAL_BASELINE_EV, |ev, _| {
+            let film = ToneMap::film(ev, 0.0);
+            (luminance(shown.map(|v| film.inverse(v))) / skin).log2()
+        })
     }
 }
 
@@ -50,13 +60,6 @@ pub(crate) fn skin_reference() -> [f32; 3] {
 pub(crate) fn luminance(rgb: [f32; 3]) -> f32 {
     let y = REC2020_TO_XYZ[1];
     y[0] * rgb[0] + y[1] * rgb[1] + y[2] * rgb[2]
-}
-
-/// Ngược của tone map bước 6 (`c(1 + c/256) / (1 + c)`, Reinhard mở rộng với điểm trắng 16) cho một
-/// kênh `y` ∈ [0, 1].
-fn inverse_tone_map(y: f32) -> f32 {
-    let (a, b) = (1.0 / 256.0, 1.0 - y);
-    ((b * b + 4.0 * a * y).sqrt() - b) / (2.0 * a)
 }
 
 /// CIELAB (D65) → sRGB tuyến tính.
@@ -85,21 +88,36 @@ fn lab_to_linear_srgb([l, a, b]: [f32; 3]) -> [f32; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pa_color::{ColorPipeline, EditRecipe, srgb_to_lab};
+    use pa_color::{ColorPipeline, EditRecipe, NormalizeAdjust, film_exposure_for, srgb_to_lab};
 
-    /// Da ở mức sáng tính ra, đi qua đúng pipeline màu của app, hiện ra với L* đã đặt. Test này đỏ
-    /// nghĩa là tone map đã đổi mà công thức ngược ở đây chưa đổi theo.
+    fn target(skin_lightness: f32) -> NormalizeTarget {
+        NormalizeTarget {
+            skin_lightness,
+            ..NormalizeTarget::default()
+        }
+    }
+
+    /// Da ở mọi mức sáng, cộng EV tính ra rồi đi qua đúng pipeline màu của app, hiện ra với L* đã đặt, dù
+    /// nền phơi sáng của ảnh là bao nhiêu. Test này đỏ nghĩa là tone map đã đổi mà công thức ngược ở đây
+    /// chưa đổi theo.
     #[test]
     fn target_matches_the_real_pipeline() {
-        let pipeline = ColorPipeline::build(&EditRecipe::default(), None);
-        for lightness in [60.0f32, 67.0, 74.0] {
-            let target = NormalizeTarget {
-                skin_lightness: lightness,
-                ..NormalizeTarget::default()
+        let skin = skin_reference();
+        for (lightness, dark, baseline) in [
+            (60.0f32, 0.1f32, 1.2f32),
+            (67.0, 1.0, 1.2),
+            (67.0, 0.05, 0.5),
+            (74.0, 0.3, 1.9),
+        ] {
+            let seen = skin.map(|v| v * dark);
+            let recipe = EditRecipe {
+                normalize: NormalizeAdjust {
+                    ev: target(lightness).exposure_for_skin(luminance(seen)) - baseline,
+                    ..NormalizeAdjust::default()
+                },
+                ..EditRecipe::default()
             };
-            let skin = skin_reference();
-            let gain = target.skin_luminance() / luminance(skin);
-            let shown = pipeline.process_pixel(skin.map(|v| v * gain));
+            let shown = ColorPipeline::build(&recipe, baseline, None).process_pixel(seen);
             let l = srgb_to_lab(shown)[0];
             assert!((l - lightness).abs() < 1.0, "mục tiêu {lightness}, ra {l}");
         }
@@ -107,16 +125,12 @@ mod tests {
 
     #[test]
     fn brighter_target_needs_more_light() {
-        let y = |skin_lightness| {
-            NormalizeTarget {
-                skin_lightness,
-                ..NormalizeTarget::default()
-            }
-            .skin_luminance()
-        };
-        assert!(y(60.0) < y(67.0) && y(67.0) < y(75.0));
-        // Mặc định: sáng hơn xám giữa khoảng 1,7 EV.
-        assert!(((y(67.0) / 0.18).log2() - 1.72).abs() < 0.05, "{}", y(67.0));
+        let ev = |lightness| target(lightness).exposure_for_skin(0.18);
+        assert!(ev(60.0) < ev(67.0) && ev(67.0) < ev(75.0));
+        // Tính theo màu da hay theo xám cùng độ sáng chỉ lệch nhau rất ít.
+        let gray = target(67.0).skin_display();
+        assert!((gray - 0.366).abs() < 1e-3, "{gray}");
+        assert!((ev(67.0) - film_exposure_for(0.18, gray)).abs() < 0.03, "{}", ev(67.0));
     }
 
     #[test]

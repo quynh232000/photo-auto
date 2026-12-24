@@ -3,7 +3,7 @@
  * Panel phải của màn Cảnh: chỉnh cảnh đang xem (phơi sáng, ấm / lạnh, tint, khoá, gộp) và mục tiêu
  * chung của cả buổi chụp. Kéo thanh trượt thì ảnh đổi ngay; giá trị được ghi khi thả tay.
  */
-import { Button, Icon, SliderRow } from "@/core/ui";
+import { Button, Icon, PERCENT, SliderRow } from "@/core/ui";
 import type { SceneActions } from "../hooks/use-normalize";
 import { count, ISSUE_TEXT, needsReview, signed, timeRange } from "../lib/labels";
 import { useNormalizeStore } from "../store/normalize.store";
@@ -75,7 +75,6 @@ function CurrentScene({
   };
   const slider = (key: keyof SceneOffsets) => ({
     value: shown[key],
-    blurOnRelease: true,
     onChange: (v: number) => dragScene(scene.id, { [key]: v }),
     onCommitEnd: () => void commit(),
     onReset: () => set({ [key]: 0 }),
@@ -194,7 +193,6 @@ function ProjectTarget({ settings, actions }: Pick<ScenePanelProps, "settings" |
   const slider = (key: keyof NormalizeSettings) => ({
     value: shown[key],
     origin: DEFAULT_SETTINGS[key],
-    blurOnRelease: true,
     onChange: (v: number) => dragSettings({ [key]: v }),
     onCommitEnd: () => void commit(),
     onReset: () => {
@@ -235,6 +233,7 @@ function ProjectTarget({ settings, actions }: Pick<ScenePanelProps, "settings" |
           min={0}
           max={1}
           step={0.01}
+          unit={PERCENT}
           display={`${Math.round(shown.strength * 100)}%`}
         />
       </div>

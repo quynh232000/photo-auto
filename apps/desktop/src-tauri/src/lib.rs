@@ -5,9 +5,11 @@
 //! `pa://` và kênh khung ảnh (ADR-09).
 
 mod ai;
+mod baseline;
 mod commands;
 mod culling;
 mod develop;
+mod engine;
 mod export;
 mod frame_server;
 mod import;
@@ -64,6 +66,8 @@ pub fn run() {
             commands::develop_prepare_frame,
             commands::develop_get_recipe,
             commands::develop_save_recipe,
+            commands::engine_status,
+            commands::engine_upgrade,
             commands::develop_history,
             commands::develop_load_history,
             commands::develop_pick_cube_lut,

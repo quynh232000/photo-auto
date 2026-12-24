@@ -10,8 +10,11 @@
  *   trên Windows, Chrome ở nơi khác; đổi bằng `PA_GOLDEN_BROWSER` (`msedge`, `chrome`, `chromium`)
  *   hoặc trỏ thẳng file chạy bằng `PA_GOLDEN_BROWSER_PATH`.
  * - `PA_GOLDEN_SWIFTSHADER=1`: ép WebGL chạy phần mềm (SwiftShader), giống máy CI không có GPU.
- * - Mỗi ca render thêm lần nữa từ bản RGB9E5 của cùng ảnh (`createImage`, đường của lưới cảnh) và phải
- *   trùng với bản RGBA16F tới sai số lượng tử; nhờ vậy ngưỡng ΔE của ADR-03 phủ cả hai đường.
+ * - Mỗi ca render thêm lần nữa từ bản RGB9E5 của cùng ảnh (đường của lưới cảnh) và phải trùng với bản
+ *   RGBA16F tới sai số lượng tử; nhờ vậy ngưỡng ΔE của ADR-03 phủ cả hai đường.
+ * - Ảnh nạp theo dải (`createImageSmoothly`, đường của màn Chỉnh màu) phải ra đúng hình của ảnh nạp một lần.
+ * - Kiểm tra đường ảnh xem trước (`createImageFromDisplay`): vẽ với recipe mặc định phải ra lại đúng ảnh
+ *   nguồn, ở vài mức nền phơi sáng.
  * - Đọc điểm ảnh bằng `readPixels` ngay sau `render()` (cùng tác vụ, không cần
  *   `preserveDrawingBuffer`) rồi lật hàng để hàng trên cùng đứng trước, khớp với CPU.
  *
@@ -25,6 +28,8 @@ import { chromium } from "playwright-core";
 
 /** Chênh lệch trung bình tối đa giữa hai đường nạp ảnh (đơn vị 1/255). */
 const MAX_FORMAT_DIFF = 0.5;
+/** Chênh lệch lớn nhất cho phép giữa ảnh xem trước và chính nó sau khi qua pipeline (đơn vị 1/255). */
+const MAX_PREVIEW_DIFF = 2;
 
 const here = dirname(fileURLToPath(import.meta.url));
 const dir = process.argv[2];
@@ -107,15 +112,17 @@ try {
         height: mask.height,
         data: new Float32Array(decode(mask.b64)),
       };
-      const small = pipeline.createImage({ width, height, data: toRgb9e5(half) }, toneMask);
-      const reload = () => pipeline.uploadWorkingImageF16(width, height, half, toneMask);
+      const packed = toRgb9e5(half);
       window.__golden = {
         pipeline,
         gl: canvas.getContext("webgl2"),
         width,
         height,
-        small,
-        reload,
+        /** Ảnh test ở hai định dạng, cùng một nền phơi sáng. */
+        images: (baselineEv) =>
+          [half, packed].map((data) =>
+            pipeline.createImage({ width, height, data, baselineEv }, toneMask),
+          ),
       };
       const gl = window.__golden.gl;
       const dbg = gl.getExtension("WEBGL_debug_renderer_info");
@@ -137,21 +144,19 @@ try {
   for (const c of manifest.cases) {
     const lut = c.lut ? JSON.parse(await readFile(join(dir, c.lut), "utf8")) : null;
     const { b64, formatDiff } = await page.evaluate(
-      ({ recipe, lut }) => {
-        const { pipeline, gl, width, height, small, reload } = window.__golden;
+      ({ recipe, baselineEv, lut }) => {
+        const { pipeline, gl, width, height, images } = window.__golden;
         pipeline.uploadCreativeLut(
           lut ? { size: lut.size, data: new Float32Array(lut.data) } : null,
         );
-        const draw = () => {
+        const [px, packed] = images(baselineEv).map((image) => {
+          pipeline.bindImage(image);
           pipeline.render(recipe);
-          const px = new Uint8Array(width * height * 4);
-          gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, px);
-          return px;
-        };
-        pipeline.bindImage(small);
-        const packed = draw();
-        reload();
-        const px = draw();
+          const out = new Uint8Array(width * height * 4);
+          gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, out);
+          pipeline.deleteImage(image);
+          return out;
+        });
         const formatDiff = px.reduce((sum, v, i) => sum + Math.abs(v - packed[i]), 0) / px.length;
         // readPixels trả hàng dưới cùng trước: lật lại cho hàng trên cùng đứng trước.
         const out = new Uint8Array(px.length);
@@ -165,7 +170,7 @@ try {
         }
         return { b64: btoa(s), formatDiff };
       },
-      { recipe: c.recipe, lut },
+      { recipe: c.recipe, baselineEv: c.baselineEv, lut },
     );
     worst = Math.max(worst, formatDiff);
     if (formatDiff > MAX_FORMAT_DIFF) {
@@ -173,7 +178,67 @@ try {
     }
     await writeFile(join(dir, "gpu", `${c.name}.rgba`), Buffer.from(b64, "base64"));
   }
+  // Nạp theo dải: ảnh đủ lớn để phải chia nhiều dải, dải cuối thiếu hàng, mỗi hàng một màu riêng.
+  const stripDiff = await page.evaluate(async () => {
+    const { pipeline, gl, width, height } = window.__golden;
+    const image = { width: 1024, height: 1700, baselineEv: 1.2 };
+    const data = new Uint16Array(image.width * image.height * 4);
+    for (let i = 0; i < data.length; i++) {
+      const y = Math.floor(i / (image.width * 4));
+      data[i] = i % 4 === 3 ? 0x3c00 : 0x3000 + ((y * 37 + i * 11) % 0x0c00);
+    }
+    const shot = (gpu) => {
+      pipeline.bindImage(gpu);
+      pipeline.render(window.GlPipeline.defaultRecipe());
+      const px = new Uint8Array(width * height * 4);
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      pipeline.deleteImage(gpu);
+      return px;
+    };
+    pipeline.uploadCreativeLut(null);
+    const whole = shot(pipeline.createImage({ ...image, data }));
+    const { signal } = new AbortController();
+    const strips = shot(await pipeline.createImageSmoothly({ ...image, data }, null, signal));
+    if (whole.every((v) => v === whole[0])) throw new Error("Ảnh thử không có chi tiết");
+    return whole.reduce((worst, v, i) => Math.max(worst, Math.abs(v - strips[i])), 0);
+  });
+  if (stripDiff !== 0) throw new Error(`Ảnh nạp theo dải lệch ${stripDiff}/255`);
+  // Ảnh xem trước: màu ngẫu nhiên phủ cả khối sRGB, kèm dải xám đủ 256 mức.
+  const previewDiff = await page.evaluate(async () => {
+    const { pipeline, gl, width, height } = window.__golden;
+    const { data } = new ImageData(width, height);
+    let state = 1;
+    for (let i = 0; i < data.length; i++) {
+      state = (state * 1103515245 + 12345) & 0x7fffffff;
+      const gray = Math.min(255, (i >> 2) % width);
+      data[i] = i % 4 === 3 ? 255 : i < width * 4 * 8 ? gray : state >> 16;
+    }
+    const source = await createImageBitmap(new ImageData(data, width, height), {
+      colorSpaceConversion: "none",
+    });
+    pipeline.uploadCreativeLut(null);
+    let worst = 0;
+    for (const baselineEv of [0.23, 1.2, 1.9]) {
+      const image = pipeline.createImageFromDisplay(source, baselineEv);
+      pipeline.bindImage(image);
+      pipeline.render(window.GlPipeline.defaultRecipe());
+      const px = new Uint8Array(data.length);
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      pipeline.deleteImage(image);
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width * 4; x++) {
+          const got = px[(height - 1 - y) * width * 4 + x];
+          worst = Math.max(worst, Math.abs(got - data[y * width * 4 + x]));
+        }
+      }
+    }
+    return worst;
+  });
+  if (previewDiff > MAX_PREVIEW_DIFF) {
+    throw new Error(`Ảnh xem trước lệch ${previewDiff}/255 sau khi qua pipeline`);
+  }
   console.log(`golden-gpu: đã render ${manifest.cases.length} ca`);
+  console.log(`golden-gpu: ảnh xem trước qua pipeline lệch tối đa ${previewDiff}/255`);
   console.log(`golden-gpu: RGB9E5 lệch RGBA16F trung bình tối đa ${worst.toFixed(3)}/255`);
 } finally {
   await browser.close();

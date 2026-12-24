@@ -10,6 +10,7 @@ use crate::light::{LightSource, WhiteFrame};
 use crate::measure::SkinSample;
 use crate::stats::{median, weighted_median};
 use crate::target::{NormalizeTarget, skin_reference};
+use pa_color::film_exposure_for;
 
 /// Độ lệch chuẩn (đơn vị tint) của ánh sáng thường gặp quanh quỹ tích Planck.
 const TINT_PRIOR_SIGMA: f32 = 14.0;
@@ -28,13 +29,13 @@ const FULL_GRAY_SHARE: f32 = 0.4;
 /// EV cần bù suy từ độ sáng giữa khung tăng chậm hơn chính độ tối của khung: khung tối thường là chủ
 /// ý (tiệc tối, nền đen). Độ dốc đo trên 319 ảnh có mặt của một job cưới.
 const CENTER_SLOPE: f32 = 0.68;
-/// EV cần bù cho ảnh không có mặt, có giữa khung ở đúng xám giữa, khi cả job không có mặt nào để so.
-/// Mức này cho ảnh sáng ngang JPEG của máy (đo: JPEG sáng hơn bản mặc định của app 1,8 EV).
-const DEFAULT_CENTER_OFFSET: f32 = 1.4;
-/// Cần ít nhất chừng này ảnh có mặt để hiệu chỉnh mức trên theo job.
+/// Cần ít nhất chừng này ảnh có mặt để ảnh không có mặt học mức sáng từ chúng; ít hơn thì lấy mức sáng của
+/// JPEG mà máy tự dựng.
 const MIN_CALIBRATION_PHOTOS: usize = 5;
-/// Ảnh không có mặt: không đẩy 1% sáng nhất vượt mức tuyến tính này (hiện ra ≈ L* 92).
-const HIGHLIGHT_CEILING: f32 = 4.0;
+/// Ảnh không có mặt: không nâng thêm khi 1% sáng nhất đã tới mức hiển thị tuyến tính này (L* 92). Chỉ chặn phần
+/// nâng quá ảnh máy tự dựng, không bao giờ kéo ảnh tối hơn mức đó: cửa sổ đã cháy thì có hạ sáng cũng không lấy
+/// lại được gì, chỉ làm cả căn phòng tối đi.
+const HIGHLIGHT_CEILING: f32 = 0.8125;
 /// Độ tin của EV đoán từ độ sáng khung hình.
 const CENTER_CONFIDENCE: f32 = 0.15;
 
@@ -57,7 +58,7 @@ pub(crate) struct Cues {
     pub gray_weight: f32,
     /// Các khuôn mặt có trọng số đáng kể.
     pub faces: Vec<FaceCue>,
-    /// EV cần cộng để ảnh đạt mục tiêu sáng.
+    /// Tổng EV để ảnh đạt mục tiêu sáng, gồm cả nền phơi sáng của ảnh.
     pub need: f32,
     /// Độ tin của `need` (0..1).
     pub need_confidence: f32,
@@ -92,9 +93,9 @@ struct FaceNeed {
     confidence: f32,
 }
 
-/// EV cần để da đạt độ sáng `goal` (luminance tuyến tính). Mặt lớn quyết định; mặt có màu khó tin vẫn
-/// được tính một phần, vì đèn sân khấu màu gắt làm hỏng màu da chứ không làm hỏng độ sáng.
-fn face_need(skin: &[SkinSample], lights: &[(f32, Option<LightSource>)], goal: f32) -> Option<FaceNeed> {
+/// Tổng EV để da đạt độ sáng của `target`. Mặt lớn quyết định; mặt có màu khó tin vẫn được tính một phần,
+/// vì đèn sân khấu màu gắt làm hỏng màu da chứ không làm hỏng độ sáng.
+fn face_need(skin: &[SkinSample], lights: &[(f32, Option<LightSource>)], target: &NormalizeTarget) -> Option<FaceNeed> {
     let mut best = 0.0f32;
     let mut items = Vec::new();
     for (s, (trust, _)) in skin.iter().zip(lights) {
@@ -102,7 +103,7 @@ fn face_need(skin: &[SkinSample], lights: &[(f32, Option<LightSource>)], goal: f
             continue;
         }
         let trust = score_trust(s.score) * (0.15 + 0.85 * trust);
-        items.push(((goal / s.luminance).log2(), s.size * s.size * trust));
+        items.push((target.exposure_for_skin(s.luminance), s.size * s.size * trust));
         best = best.max((s.size / FULL_TRUST_SIZE).min(1.0) * trust);
     }
     Some(FaceNeed {
@@ -119,7 +120,6 @@ fn center_need(center: f32) -> f32 {
 /// Dựng bằng chứng cho mọi ảnh của job. Ảnh có mặt được dùng để hiệu chỉnh cách đoán cho ảnh không
 /// có mặt, nên phải đưa vào **cả job** một lần.
 pub(crate) fn gather(photos: &[PhotoInput], target: &NormalizeTarget) -> Vec<Cues> {
-    let goal = target.skin_luminance();
     let skin_white = {
         let s = skin_reference();
         s.map(|v| v / s[1])
@@ -159,7 +159,7 @@ pub(crate) fn gather(photos: &[PhotoInput], target: &NormalizeTarget) -> Vec<Cue
                     (weight > 0.02).then_some(FaceCue { light: l?, weight })
                 })
                 .collect();
-            let need = face_need(&p.skin, &lights, goal);
+            let need = face_need(&p.skin, &lights, target);
             let cues = Cues {
                 frame,
                 shot,
@@ -176,7 +176,8 @@ pub(crate) fn gather(photos: &[PhotoInput], target: &NormalizeTarget) -> Vec<Cue
         })
         .collect();
 
-    let calibration: Vec<f32> = photos
+    // Mức của ảnh không có mặt: theo da của các ảnh có mặt trong job, hoặc theo độ sáng máy tự dựng.
+    let from_faces: Vec<f32> = photos
         .iter()
         .zip(&faces_need)
         .filter_map(|(p, n)| {
@@ -184,15 +185,21 @@ pub(crate) fn gather(photos: &[PhotoInput], target: &NormalizeTarget) -> Vec<Cue
             Some(n.need - center_need(p.color.center))
         })
         .collect();
-    let offset = if calibration.len() >= MIN_CALIBRATION_PHOTOS {
-        median(calibration).unwrap_or(DEFAULT_CENTER_OFFSET)
+    let offset = if from_faces.len() >= MIN_CALIBRATION_PHOTOS {
+        median(from_faces)
     } else {
-        DEFAULT_CENTER_OFFSET
-    };
+        median(
+            photos
+                .iter()
+                .map(|p| p.baseline_ev - center_need(p.color.center))
+                .collect(),
+        )
+    }
+    .unwrap_or_default();
     for (p, cues) in photos.iter().zip(&mut out) {
         if !cues.from_faces {
-            let ceiling = (HIGHLIGHT_CEILING / p.color.percentiles[6].max(1e-5)).log2();
-            cues.need = (center_need(p.color.center) + offset).min(ceiling);
+            let ceiling = film_exposure_for(p.color.percentiles[6].max(1e-5), HIGHLIGHT_CEILING);
+            cues.need = (center_need(p.color.center) + offset).min(ceiling.max(p.baseline_ev));
         }
     }
     out
@@ -227,6 +234,7 @@ impl Cues {
 mod tests {
     use super::*;
     use crate::testutil::{photo, skin_under};
+    use pa_color::ToneMap;
 
     fn light(mired: f32, tint: f32) -> LightSource {
         LightSource { mired, tint }
@@ -265,8 +273,8 @@ mod tests {
         p.skin = vec![real, fake];
         let c = &gather(&[p], &NormalizeTarget::default())[0];
         assert_eq!(c.faces.len(), 1);
-        let goal = NormalizeTarget::default().skin_luminance();
-        assert!((c.need - (goal / 0.3).log2()).abs() < 1e-3, "{}", c.need);
+        let need = NormalizeTarget::default().exposure_for_skin(0.3);
+        assert!((c.need - need).abs() < 1e-3, "{}", c.need);
     }
 
     /// Ảnh không có mặt học mức sáng từ các ảnh có mặt trong job.
@@ -290,21 +298,37 @@ mod tests {
             cues[0].need
         );
 
-        // Không có mặt nào trong job: dùng mức mặc định.
-        let alone = &gather(&photos[6..], &NormalizeTarget::default())[0];
-        assert!(
-            (alone.need - (CENTER_SLOPE + DEFAULT_CENTER_OFFSET)).abs() < 1e-3,
-            "{}",
-            alone.need
-        );
+        // Không có mặt nào trong job: ảnh trung bình sáng như JPEG của máy, ảnh tối hơn được bù một phần.
+        let mut faceless: Vec<_> = (0..3).map(|i| photo(i, i * 5, actual, 0.09)).collect();
+        faceless[2].color.center = 0.045;
+        for p in &mut faceless {
+            p.baseline_ev = 1.6;
+        }
+        let cues = gather(&faceless, &NormalizeTarget::default());
+        assert!((cues[0].need - 1.6).abs() < 1e-3, "{}", cues[0].need);
+        assert!((cues[2].need - (1.6 + CENTER_SLOPE)).abs() < 1e-3, "{}", cues[2].need);
     }
 
-    /// Cảnh tối có đèn sáng (tiệc đêm) không bị đẩy thành ban ngày.
+    /// Cảnh tối có đèn sáng (tiệc đêm) không bị đẩy thành ban ngày: vùng sáng nhất dừng ở mức trần.
     #[test]
     fn low_key_frames_are_not_pushed_too_far() {
-        let mut p = photo(1, 0, light(250.0, 0.0), 0.004);
-        p.color.percentiles[6] = 0.7;
-        let c = &gather(&[p], &NormalizeTarget::default())[0];
-        assert!((c.need - (HIGHLIGHT_CEILING / 0.7).log2()).abs() < 1e-3, "{}", c.need);
+        let mut photos: Vec<_> = (0..3).map(|i| photo(i, i * 5, light(250.0, 0.0), 0.09)).collect();
+        photos[2].color.center = 0.002;
+        photos[2].color.percentiles[6] = 0.2;
+        let c = &gather(&photos, &NormalizeTarget::default())[2];
+        let shown = ToneMap::film(c.need, 0.0).eval(0.2 * c.need.exp2());
+        assert!((shown - HIGHLIGHT_CEILING).abs() < 5e-3, "{shown}");
+    }
+
+    /// Phòng có cửa sổ cháy sáng giữ độ sáng của JPEG, không bị kéo tối để cứu vùng đã cháy.
+    #[test]
+    fn a_blown_window_does_not_darken_the_room() {
+        let mut photos: Vec<_> = (0..3).map(|i| photo(i, i * 5, light(200.0, 0.0), 0.13)).collect();
+        for p in &mut photos {
+            p.color.percentiles[6] = 2.5;
+        }
+        for c in gather(&photos, &NormalizeTarget::default()) {
+            assert!((c.need - photos[0].baseline_ev).abs() < 1e-3, "{}", c.need);
+        }
     }
 }

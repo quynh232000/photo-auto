@@ -5,7 +5,7 @@
 import type { EditRecipe } from "@photo-auto/gl-pipeline";
 import { command } from "@/core/ipc";
 import type {
-  DevelopPhotoListItem,
+  DevelopPhoto,
   FrameDescriptor,
   HistoryEntry,
   LoadedCubeLut,
@@ -14,11 +14,13 @@ import type {
 } from "../types";
 
 /**
- * Chuẩn bị ảnh làm việc `RGBA16F` và trả URL tải từ `FrameServer`.
+ * Chuẩn bị ảnh làm việc `RGBA16F` (giải mã RAW nếu chưa có trong cache) và trả URL tải từ `FrameServer`, kèm
+ * nền phơi sáng của ảnh.
  * @param photoId định danh ảnh trong catalog
+ * @param engineVersion `engine_version` của recipe sắp vẽ: ảnh nguồn JPEG được đọc khác nhau theo engine
  */
-export const prepareFrame = (photoId: number) =>
-  command<FrameDescriptor>("develop_prepare_frame", { photoId });
+export const prepareFrame = (photoId: number, engineVersion: string) =>
+  command<FrameDescriptor>("develop_prepare_frame", { photoId, engineVersion });
 
 /**
  * Lấy recipe hiện tại của ảnh (`null` nếu chưa chỉnh).
@@ -98,16 +100,18 @@ export const deletePreset = (id: string) => command<void>("presets_delete", { id
 export const importXmpPresets = (folderMode: boolean) =>
   command<number>("presets_import_xmp", { folderMode });
 
-/**
- * Lấy danh sách ảnh trong dự án (gọn, dùng cho sidebar trái và filmstrip).
- * Tái dùng lệnh `library_list_photos` với lọc tối thiểu.
- * @param filter bộ lọc (mặc định lấy tất cả)
- * @param limit số ảnh tối đa
- */
-export async function listProjectPhotos(limit = 500): Promise<DevelopPhotoListItem[]> {
-  const page = await command<{
-    items: DevelopPhotoListItem[];
-    total: number;
-  }>("library_list_photos", { filter: {}, page: { offset: 0, limit } });
-  return page.items;
+/** Số ảnh tối đa mỗi trang mà catalog trả về. */
+const PAGE_LIMIT = 5000;
+
+/** Mọi ảnh của dự án theo thứ tự chụp. */
+export async function listProjectPhotos(): Promise<DevelopPhoto[]> {
+  const photos: DevelopPhoto[] = [];
+  for (;;) {
+    const { items, total } = await command<{ items: DevelopPhoto[]; total: number }>(
+      "library_list_photos",
+      { filter: {}, page: { offset: photos.length, limit: PAGE_LIMIT } },
+    );
+    photos.push(...items);
+    if (items.length === 0 || photos.length >= total) return photos;
+  }
 }
