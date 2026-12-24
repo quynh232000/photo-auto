@@ -230,7 +230,7 @@ pub(crate) fn solve_scene(photos: &[&PhotoInput], cues: &[&Cues], target: &Norma
         .map(|(i, c)| {
             let light = LightSource {
                 mired: (center[0] + deviation[0][i] - target.warmth).max(1.0),
-                tint: center[1] + deviation[1][i],
+                tint: center[1] + deviation[1][i] + target.tint,
             };
             let (temp, tint) = c.frame.recipe_white(light).unwrap_or_else(|| {
                 out_of_range = true;

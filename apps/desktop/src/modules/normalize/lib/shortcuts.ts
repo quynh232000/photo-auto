@@ -24,6 +24,7 @@ export const NORMALIZE_SHORTCUTS: ShortcutScreen = {
         { keys: [["Shift", "bấm chuột"]], label: "Chọn cả dải ảnh" },
         { keys: [["Ctrl", "bấm chuột"]], label: "Chọn thêm từng ảnh" },
         { keys: [["S"]], label: "Tách cảnh từ ảnh đang trỏ" },
+        { keys: [["R"]], label: "Lấy ảnh đang trỏ làm màu da chuẩn" },
         { keys: [["D"], ["Enter"]], label: "Mở ảnh để chỉnh màu" },
         { keys: [["Esc"]], label: "Bỏ chọn" },
       ],

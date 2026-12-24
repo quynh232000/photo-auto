@@ -2,7 +2,7 @@
  * @module modules/normalize/lib/labels
  * Chữ và số hiển thị của màn Cảnh: lý do cần duyệt, khoảng giờ chụp, EV, độ ấm.
  */
-import type { MeasureProgress, SceneIssue, SceneView } from "../types";
+import type { MeasureProgress, ReferenceSummary, SceneIssue, SceneView } from "../types";
 
 /** Độ tin dưới mức này thì cảnh nên được xem lại bằng mắt (khớp `SceneView.confidence` ở Rust). */
 const REVIEW_BELOW = 0.5;
@@ -54,6 +54,12 @@ export function basename(path: string): string {
 /** Số đếm theo cách viết tiếng Việt. */
 export function count(n: number): string {
   return n.toLocaleString("vi-VN");
+}
+
+/** Câu báo sau khi chọn ảnh màu da chuẩn. */
+export function referenceText({ scenes, locked }: ReferenceSummary): string {
+  const done = `Đã cân ${count(scenes)} cảnh theo màu da chuẩn`;
+  return locked > 0 ? `${done}, ${count(locked)} cảnh đã khoá giữ nguyên` : done;
 }
 
 /** Câu báo số ảnh không đo được kèm một lỗi làm ví dụ; `null` khi không có ảnh nào lỗi. */

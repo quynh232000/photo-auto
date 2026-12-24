@@ -14,6 +14,7 @@
 //! | [`run`] (cân lại) | chia lại từ đầu, bỏ phần chỉnh | giữ nguyên |
 //! | [`set_settings`] (đổi mục tiêu) | giữ ảnh và phần chỉnh, tính lại giá trị | giữ nguyên |
 //! | [`set_settings`] (đổi độ mạnh) | áp | áp |
+//! | [`set_reference`] (chọn ảnh màu da chuẩn) | như đổi mục tiêu; cảnh của ảnh đó thì khoá | giữ nguyên |
 //!
 //! Chỉnh hoặc chia lại một cảnh bằng tay thì cảnh đó tự khoá, để lần cân sau không xoá công của người
 //! dùng.
@@ -39,7 +40,8 @@ use pa_color::{
     engine_upgrade_offset, engine_upgrade_shift,
 };
 use pa_normalize::{
-    Issue, NormalizeTarget, Normalizer, PhotoInput, SOLVER_REF, SceneDetail, SceneSolution, ev100, solver_engine,
+    Issue, NormalizeTarget, Normalizer, PhotoInput, SOLVER_REF, SceneDetail, SceneSolution, SkinLook, ev100,
+    match_skin, solver_engine,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -74,6 +76,22 @@ pub struct NormalizeSettings {
     pub target: NormalizeTarget,
     /// Độ mạnh mặc định (0..1): 0 = không chỉnh, 1 = theo đúng kết quả cân.
     pub strength: f32,
+    /// Ảnh màu da chuẩn đang dùng. Chỉ [`set_reference`] và [`clear_reference`] đổi được.
+    pub reference: Option<SkinReference>,
+}
+
+/// Ảnh mà người dùng chọn làm màu da chuẩn, và mục tiêu suy ra từ nó.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkinReference {
+    /// Ảnh được chọn.
+    pub photo_id: PhotoId,
+    /// Mục tiêu suy ra lúc chọn; người dùng có thể đã kéo thanh trượt đi khỏi đây.
+    pub target: NormalizeTarget,
+    /// Mục tiêu trước khi chọn ảnh chuẩn, để trả lại khi bỏ.
+    pub previous: NormalizeTarget,
+    /// Da của ảnh nằm ngoài dải app cho phép, nên các cảnh khác chỉ tới gần.
+    pub clamped: bool,
 }
 
 impl Default for NormalizeSettings {
@@ -81,6 +99,7 @@ impl Default for NormalizeSettings {
         Self {
             target: NormalizeTarget::default(),
             strength: 1.0,
+            reference: None,
         }
     }
 }
@@ -176,7 +195,7 @@ pub struct SceneView {
     pub id: i64,
     /// Nhiệt độ màu của ánh sáng trong cảnh (Kelvin).
     pub kelvin: f64,
-    /// Tint của ánh sáng: âm là ngả lục, dương là ngả hồng.
+    /// Tint của ánh sáng: dương là ngả lục, âm là ngả hồng.
     pub light_tint: f64,
     /// Bù sáng trung vị (EV), chưa cộng phần người dùng chỉnh.
     pub ev: f64,
@@ -214,6 +233,29 @@ pub struct NormalizeOverview {
     pub scenes: Vec<SceneView>,
     /// Số ảnh không bị loại mà chưa thuộc cảnh nào: mới nhập, vừa bỏ cờ loại, hoặc không đo được.
     pub unassigned: usize,
+    /// Ảnh màu da chuẩn để vẽ; `None` khi chưa chọn hoặc ảnh không còn trong dự án.
+    pub reference: Option<ReferenceView>,
+}
+
+/// Ảnh màu da chuẩn trên giao diện.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReferenceView {
+    /// Ảnh.
+    #[serde(flatten)]
+    pub view: ScenePhotoView,
+    /// Cảnh đang chứa ảnh; `None` khi ảnh đã rời khỏi mọi cảnh.
+    pub scene_id: Option<i64>,
+}
+
+/// Kết quả của việc chọn ảnh màu da chuẩn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReferenceSummary {
+    /// Số cảnh vừa được cân theo ảnh chuẩn.
+    pub scenes: usize,
+    /// Số cảnh đã khoá từ trước nên đứng yên, không kể cảnh của ảnh chuẩn.
+    pub locked: usize,
 }
 
 /// Kết quả một lần cân.
@@ -650,8 +692,14 @@ pub async fn set_settings(catalog: &Catalog, new: NormalizeSettings) -> Result<(
     let old = settings(catalog).await?;
     let new = NormalizeSettings {
         strength: new.strength.clamp(0.0, 1.0),
+        reference: old.reference,
         ..new
     };
+    apply_settings(catalog, old, new).await
+}
+
+/// Ghi thiết lập `new` thay cho `old` và áp lên các cảnh. Tầng gọi đang giữ [`LOCK`].
+async fn apply_settings(catalog: &Catalog, old: NormalizeSettings, new: NormalizeSettings) -> Result<(), String> {
     let scenes = load_scenes(catalog).await?;
     // Theo đúng thứ tự này: quy đổi recipe engine cũ cần nền phơi sáng mà `Inputs::load` đo, và mức da đích mà
     // các cảnh hiện tại được cân theo.
@@ -675,17 +723,124 @@ pub async fn set_settings(catalog: &Catalog, new: NormalizeSettings) -> Result<(
         return save(catalog, &recipes, &[], &[], LABEL).await;
     };
     let follow: Vec<Scene> = scenes.into_iter().filter(|s| !s.locked).collect();
-    let display = old.target.skin_display();
-    let plans = follow
+    let plans = follow_plans(&inputs, &follow, old.target);
+    let solved = solve(inputs, new.target, plans).await?;
+    commit(catalog, &mut recipes, &follow, &solved, new.strength).await
+}
+
+/// Kế hoạch tính lại các cảnh `follow` cho mục tiêu mới, giữ ảnh và phần chỉnh của chúng. `target` là mục
+/// tiêu mà chúng đang được cân theo.
+fn follow_plans(inputs: &Inputs, follow: &[Scene], target: NormalizeTarget) -> Vec<Plan> {
+    let display = target.skin_display();
+    follow
         .iter()
         .map(|s| Plan {
             photos: inputs.positions(s.photos.iter().map(|p| p.photo_id)),
             offsets: Offsets::current(s, display),
             locked: false,
         })
-        .collect();
-    let solved = solve(inputs, new.target, plans).await?;
-    commit(catalog, &mut recipes, &follow, &solved, new.strength).await
+        .collect()
+}
+
+/// Lấy da của một ảnh, **đúng như nó đang hiện ra** (kể cả phần chỉnh tay phơi sáng và cân bằng trắng), làm
+/// màu da chuẩn: suy ra mục tiêu cho cả dự án rồi cân mọi cảnh chưa khoá theo.
+///
+/// Ảnh nhiều người thì lấy mặt lớn nhất trong vùng nét. Ảnh chuẩn không đổi hình. Cảnh của nó được khoá; nếu ảnh có chỉnh tay thì phần đó chuyển thành phần chỉnh
+/// của cả cảnh, như [`apply_from_photo`], để các ảnh cùng cảnh giống nó.
+///
+/// # Errors
+/// Ảnh không thuộc cảnh nào, không có khuôn mặt đủ rõ, còn dùng nền màu cũ, hoặc không còn cảnh nào khác để
+/// cân theo; hoặc lỗi catalog, dạng chuỗi.
+pub async fn set_reference(catalog: &Catalog, photo_id: PhotoId) -> Result<ReferenceSummary, String> {
+    let _guard = LOCK.lock().await;
+    let old = settings(catalog).await?;
+    let scenes = load_scenes(catalog).await?;
+    let holds = |s: &Scene| s.photos.iter().any(|p| p.photo_id == photo_id);
+    let inputs = Inputs::load(catalog, &scenes).await?;
+    let mut recipes = Recipes::load(catalog).await?;
+    let recipe = recipes.get(photo_id);
+    let (own, others): (Vec<Scene>, Vec<Scene>) = scenes.into_iter().partition(holds);
+    let own = own.into_iter().next().ok_or(NO_SCENE)?;
+    if recipe.engine() != Engine::V2 || solver_engine(&own.solver_ref) != Engine::V2 {
+        return Err(OLD_ENGINE.to_string());
+    }
+    let adjusted = recipe.basic.exposure != 0.0 || recipe.basic.temp_offset != 0.0 || recipe.basic.tint_offset != 0.0;
+    let mut kept = if adjusted {
+        adopt(&mut recipes, &own, photo_id)?
+    } else {
+        own.clone()
+    };
+    kept.locked = true;
+
+    let mut photo = inputs.positions([photo_id]).first().map(|&i| inputs.photos[i].clone());
+    if let Some(p) = &mut photo {
+        measure::keep_subjects(catalog, photo_id, &mut p.skin).await?;
+    }
+    let look = photo
+        .as_ref()
+        .and_then(|p| {
+            let ev = recipe.effective_ev() + p.baseline_ev;
+            SkinLook::of(p, ev, recipe.effective_temp(), recipe.effective_tint())
+        })
+        .ok_or(
+            "Ảnh này không có khuôn mặt đủ lớn và rõ để lấy màu da. Hãy chọn ảnh cận mặt hơn, hoặc Phân tích AI \
+             trước nếu chưa chạy",
+        )?;
+
+    let (locked, follow): (Vec<Scene>, Vec<Scene>) = others.into_iter().partition(|s| s.locked);
+    if follow.is_empty() {
+        return Err("Không còn cảnh nào khác chưa khoá để cân theo ảnh này".to_string());
+    }
+    let plans = follow_plans(&inputs, &follow, old.target);
+    let members: Vec<Vec<usize>> = plans.iter().map(|p| p.photos.clone()).collect();
+    let (inputs, matched) = tokio::task::spawn_blocking(move || {
+        let matched = match_skin(&inputs.photos, &members, look);
+        (inputs, matched)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let (target, clamped) = matched.ok_or("Các cảnh chưa khoá khác không có khuôn mặt nào đủ rõ để so màu da")?;
+
+    let new = NormalizeSettings {
+        target,
+        reference: Some(SkinReference {
+            photo_id,
+            target,
+            previous: old.reference.map_or(old.target, |r| r.previous),
+            clamped,
+        }),
+        ..old
+    };
+    let mut solved = solve(inputs, target, plans).await?;
+    let summary = ReferenceSummary {
+        scenes: solved.len(),
+        locked: locked.len(),
+    };
+    catalog.set_setting(SETTING, &new).await.map_err(|e| e.to_string())?;
+    let mut replaced = follow;
+    replaced.push(own);
+    solved.push(kept);
+    commit(catalog, &mut recipes, &replaced, &solved, new.strength).await?;
+    Ok(summary)
+}
+
+/// Bỏ ảnh màu da chuẩn: mục tiêu trở về như trước khi chọn, các cảnh chưa khoá được cân lại theo. Cảnh của ảnh
+/// chuẩn vẫn khoá, vì người dùng đã ưng nó.
+///
+/// # Errors
+/// Lỗi catalog hoặc dữ liệu đã lưu hỏng, dạng chuỗi.
+pub async fn clear_reference(catalog: &Catalog) -> Result<(), String> {
+    let _guard = LOCK.lock().await;
+    let old = settings(catalog).await?;
+    let Some(reference) = old.reference else {
+        return Ok(());
+    };
+    let new = NormalizeSettings {
+        target: reference.previous,
+        reference: None,
+        ..old
+    };
+    apply_settings(catalog, old, new).await
 }
 
 /// Chỉnh một cảnh.
@@ -780,20 +935,25 @@ pub async fn clear(catalog: &Catalog) -> Result<(), String> {
 pub async fn apply_from_photo(catalog: &Catalog, photo_id: PhotoId) -> Result<EditRecipe, String> {
     let _guard = LOCK.lock().await;
     let scenes = load_scenes(catalog).await?;
-    let find_photo = |s: &Scene| s.photos.iter().find(|p| p.photo_id == photo_id).copied();
-    let old = find(scenes, |s| find_photo(s).is_some()).ok_or("Ảnh này chưa thuộc cảnh nào")?;
-    let computed = find_photo(&old).ok_or("Ảnh này chưa thuộc cảnh nào")?;
+    let old = find(scenes, |s| s.photos.iter().any(|p| p.photo_id == photo_id)).ok_or(NO_SCENE)?;
     let mut recipes = Recipes::load(catalog).await?;
+    let new = adopt(&mut recipes, &old, photo_id)?;
+    let strength = settings(catalog).await?.strength;
+    commit(catalog, &mut recipes, &[old], &[new], strength).await?;
+    Ok(recipes.get(photo_id))
+}
+
+/// Cảnh `old` với phần chỉnh tay của ảnh `photo_id` chuyển thành phần chỉnh của cả cảnh, đã khoá; phần chỉnh
+/// tay trong `recipes` về 0. Ảnh đó trông không đổi. Chưa ghi gì vào catalog.
+fn adopt(recipes: &mut Recipes, old: &Scene, photo_id: PhotoId) -> Result<Scene, String> {
+    let computed = old.photos.iter().find(|p| p.photo_id == photo_id).ok_or(NO_SCENE)?;
     let recipe = recipes.get(photo_id);
     if recipe.normalize.strength < MIN_STRENGTH {
         return Err("Ảnh này đang tắt cân theo cảnh (độ mạnh bằng 0), nên không áp cho cả cảnh được".to_string());
     }
     // Ảnh vừa quay về một mốc lịch sử của engine cũ: hai loại giá trị EV không trừ cho nhau được.
     if recipe.engine() != solver_engine(&old.solver_ref) {
-        return Err(
-            "Ảnh này và cảnh của nó dùng hai bản nền màu khác nhau. Hãy chuyển cả dự án sang nền màu mới trước"
-                .to_string(),
-        );
+        return Err(OLD_ENGINE.to_string());
     }
 
     // Giá trị `normalize` cho ra đúng hình hiện tại mà không cần chỉnh tay. Khi vẽ, `normalize` được
@@ -814,11 +974,13 @@ pub async fn apply_from_photo(catalog: &Catalog, photo_id: PhotoId) -> Result<Ed
         r.basic.temp_offset = 0.0;
         r.basic.tint_offset = 0.0;
     });
-    let strength = settings(catalog).await?.strength;
-    commit(catalog, &mut recipes, &[old], &[new], strength).await?;
-    Ok(recipes.get(photo_id))
+    Ok(new)
 }
 
+/// Lỗi khi ảnh được chọn không nằm trong cảnh nào.
+const NO_SCENE: &str = "Ảnh này chưa thuộc cảnh nào";
+/// Lỗi khi ảnh hoặc cảnh còn dùng engine màu cũ.
+const OLD_ENGINE: &str = "Ảnh này hoặc cảnh của nó còn dùng nền màu cũ. Hãy chuyển cả dự án sang nền màu mới trước";
 /// Lỗi khi UI hỏi một cảnh không còn.
 const STALE_SCENE: &str = "Không tìm thấy cảnh này, có thể dự án vừa được cân lại";
 
@@ -880,10 +1042,22 @@ pub async fn overview(catalog: &Catalog, server: &FrameServer) -> Result<Normali
             cover: view(catalog, server, &baselines, photo.clone()).await?,
         });
     }
+    let settings = settings(catalog).await?;
+    let reference = match settings.reference.and_then(|r| photos.get(&r.photo_id)) {
+        Some(photo) => Some(ReferenceView {
+            scene_id: scenes
+                .iter()
+                .find(|s| s.photos.iter().any(|p| p.photo_id == photo.id))
+                .map(|s| s.id),
+            view: view(catalog, server, &baselines, photo.clone()).await?,
+        }),
+        None => None,
+    };
     Ok(NormalizeOverview {
-        settings: settings(catalog).await?,
+        settings,
         scenes: views,
         unassigned,
+        reference,
     })
 }
 
@@ -1089,6 +1263,86 @@ mod tests {
         let history = p.cat.history(p.ids[1]).await.expect("lịch sử");
         let labels: Vec<_> = history.iter().map(|h| h.label.as_str()).collect();
         assert_eq!(labels, ["Chỉnh tay", LABEL]);
+    }
+
+    /// Da của ảnh thứ `i` như đang hiện ra.
+    async fn look(p: &super::testutil::Project, i: usize) -> SkinLook {
+        let inputs = Inputs::load(&p.cat, &[]).await.expect("số đo");
+        let at = inputs.positions([p.ids[i]])[0];
+        let r = p.recipe(i).await;
+        let ev = r.effective_ev() + BASELINE;
+        SkinLook::of(&inputs.photos[at], ev, r.effective_temp(), r.effective_tint()).expect("có mặt")
+    }
+
+    /// Chỉnh tay một ảnh rồi lấy làm chuẩn: ảnh đó giữ nguyên hình, ảnh cùng cảnh giống nó, cảnh khác có da
+    /// như nó. Kéo thanh trượt không làm mất ảnh chuẩn. Bỏ ảnh chuẩn thì cảnh khác trở về như cũ.
+    #[tokio::test]
+    async fn a_reference_photo_sets_the_skin_of_every_scene() {
+        let p = project().await;
+        run(&p.cat).await.expect("cân");
+        let before = p.recipe(5).await.normalize;
+        let mut manual = p.recipe(1).await;
+        manual.basic.exposure = 0.3;
+        manual.basic.temp_offset = 400.0;
+        manual.basic.tint_offset = 5.0;
+        p.save(1, &manual).await;
+        let wanted = look(&p, 1).await;
+        assert!((look(&p, 5).await.lightness - wanted.lightness).abs() > 2.0);
+
+        let summary = set_reference(&p.cat, p.ids[1]).await.expect("chọn");
+        assert_eq!(summary, ReferenceSummary { scenes: 1, locked: 0 });
+        assert_eq!(
+            p.groups().await,
+            [(vec![0, 1, 2, 3, 4], true), (vec![5, 6, 7, 8, 9], false)]
+        );
+        let close = |a: SkinLook, b: SkinLook| {
+            (a.lightness - b.lightness).abs() < 0.6
+                && (a.warmth - b.warmth).abs() < 1.0
+                && (a.tint - b.tint).abs() < 1.0
+        };
+        for i in [1, 0, 5, 9] {
+            let now = look(&p, i).await;
+            assert!(close(now, wanted), "ảnh {i}: {now:?} so với {wanted:?}");
+        }
+        assert_eq!(p.recipe(1).await.basic.exposure, 0.0);
+
+        let current = settings(&p.cat).await.expect("thiết lập");
+        assert_eq!(current.reference.map(|r| r.photo_id), Some(p.ids[1]));
+        let warmer = NormalizeSettings {
+            target: NormalizeTarget {
+                warmth: current.target.warmth + 5.0,
+                ..current.target
+            },
+            reference: None,
+            ..current
+        };
+        set_settings(&p.cat, warmer).await.expect("kéo thanh trượt");
+        let after = settings(&p.cat).await.expect("thiết lập");
+        assert_eq!(after.reference, current.reference);
+
+        clear_reference(&p.cat).await.expect("bỏ");
+        assert_eq!(settings(&p.cat).await.expect("thiết lập"), NormalizeSettings::default());
+        assert_eq!(p.recipe(5).await.normalize, before);
+        assert!(close(look(&p, 1).await, wanted), "cảnh của ảnh chuẩn vẫn khoá");
+        clear_reference(&p.cat).await.expect("bỏ lần hai không làm gì");
+    }
+
+    /// Không chọn được ảnh thì không có gì thay đổi.
+    #[tokio::test]
+    async fn an_unusable_reference_changes_nothing() {
+        let p = project().await;
+        assert!(set_reference(&p.cat, p.ids[0]).await.is_err(), "chưa cân");
+        run(&p.cat).await.expect("cân");
+        let second = p.scene_ids().await[1];
+        let lock = ScenePatch {
+            locked: Some(true),
+            ..ScenePatch::default()
+        };
+        update_scene(&p.cat, second, lock).await.expect("khoá");
+        let before = (p.recipe(0).await, p.groups().await);
+        assert!(set_reference(&p.cat, p.ids[0]).await.is_err(), "mọi cảnh khác đã khoá");
+        assert_eq!((p.recipe(0).await, p.groups().await), before);
+        assert_eq!(settings(&p.cat).await.expect("thiết lập"), NormalizeSettings::default());
     }
 
     /// Chỉnh một cảnh thì mọi ảnh của nó dịch theo và cảnh tự khoá; cân lại và đổi mục tiêu không

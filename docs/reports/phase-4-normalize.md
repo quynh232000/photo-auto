@@ -63,7 +63,7 @@ Các số trên là bản release. Bản dev (`tauri:dev`) đo 149 ms mỗi ản
 ## Việc cần quyết định
 
 1. ~~Ảnh mặc định của app tối hơn JPEG của máy khoảng 1,8 EV.~~ **Đã làm 2026-12-24** bằng nền phơi sáng đo theo từng ảnh (engine màu 2, [05 §2](../design/05-pipeline-spec.md#2-pipeline-màu-color-pipeline)); xem mục dưới.
-2. **Màu da chuẩn** đang là một giá trị cho da châu Á. Khi có người dùng ở thị trường khác thì cần chọn được theo dự án.
+2. ~~Màu da chuẩn đang là một giá trị cho da châu Á.~~ **Đã làm 2026-12-24:** chọn được một ảnh màu da chuẩn cho từng dự án; xem mục cuối.
 3. **Dải WB của recipe** (2000–24000 K, neo ở WB lúc chụp) không đủ cho ảnh ngoài trời chụp nhầm WB đèn vàng. Muốn sửa triệt để phải đổi cách lưu `normalize.temp`.
 
 ## Bổ sung 2026-12-24: đo lại với engine màu 2
@@ -80,3 +80,19 @@ Các bảng ở trên đo với engine màu 1 và bộ giải `normalize-stat@1`
 - Số ΔE màu không so được với bảng cũ: đường cong mới cho màu đậm và tương phản hơn nên cùng một độ lệch hiện ra số lớn hơn. So trong cùng engine, phần chỉnh màu bớt được 16% (trước: 13%).
 - So bản **cân lại** với bản **chuyển từ engine cũ**: `normalize.ev` lệch trung vị 0,02 EV, P95 0,06 EV. Lệch nhiều nhất là 5 ảnh không có mặt người ở đầu buổi (+0,4 tới +0,65 EV), nay được gom chung cảnh với các ảnh có mặt chụp ngay sau.
 - Phép đo này bắt được một lỗi khi chuyển công thức: ảnh không có mặt người mà có cửa sổ cháy sáng bị kéo xuống −2,8 EV. Đã sửa, có test `a_blown_window_does_not_darken_the_room`.
+
+## Bổ sung 2026-12-24: ảnh màu da chuẩn theo dự án
+
+Lấy lần lượt 8 ảnh rải đều trong job (cùng job, cùng máy) làm màu da chuẩn, rồi so da của ảnh đó với trung vị da của 27 cảnh còn lại chưa khoá. Đo ở má và trán, mỗi ảnh một mặt nổi bật nhất trong vùng nét:
+
+| Khoảng cách từ da của job tới ảnh chuẩn (trung vị / xa nhất của 8 lần) | Trước | Sau |
+| --- | --- | --- |
+| Độ sáng, L\* | 3,3 / 11,2 | 0,1 / 0,3 |
+| Màu, ΔE ab | 2,3 / 5,9 | 0,9 / 2,0 |
+
+- Chọn một ảnh mất 0,25–0,3 s (bản debug). Bỏ ảnh chuẩn thì phơi sáng của mọi cảnh trở về đúng như trước.
+- Đo ở mũi, vùng thuật toán không dùng, thì da của job dịch cùng chiều và cùng cỡ, nhưng không so thẳng với mũi của ảnh chuẩn được: một chiếc mũi bóng lệch tới 10 đơn vị so với má của chính nó.
+- Bản đầu lấy mặt to và rõ nhất, và chọn nhầm người quay phim mờ ở tiền cảnh thay cho cô dâu, kéo cả buổi lạnh tới kịch thanh trượt. Nay dùng chung luật chọn mặt chủ thể với phần lọc ảnh.
+- Chưa đo: người dùng có hài lòng với kết quả không, và job có nhiều nước da khác hẳn nhau.
+
+Đo lại: test `reference_on_project` trong `normalize_report.rs`.

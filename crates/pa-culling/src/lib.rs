@@ -8,7 +8,7 @@
 //! |---|---|
 //! | `policy` | [`CullingPolicy`]: độ nghiêm và các ngưỡng suy ra từ nó |
 //! | `burst` | [`group_bursts`]: gom ảnh chụp liên tiếp gần giống nhau |
-//! | `score` | [`score`]: điểm tổng 0..1 và các điểm thành phần |
+//! | `score` | [`score`]: điểm tổng 0..1 và các điểm thành phần; [`subject_faces`]: các mặt chủ thể trong vùng nét |
 //! | `eyes` | điểm mở mắt trong burst: so mức khép mắt với chính người đó ở các tấm khác |
 //! | `suggest` | [`cull`]: chọn ảnh tốt nhất mỗi nhóm, đề xuất giữ/loại kèm lý do |
 
@@ -20,7 +20,7 @@ mod suggest;
 
 pub use burst::group_bursts;
 pub use policy::CullingPolicy;
-pub use score::{QualityScore, score};
+pub use score::{QualityScore, score, subject_faces};
 pub use suggest::{Burst, CullingResult, Reason, Suggestion, Verdict, cull};
 
 use pa_ai::{Face, GlobalQuality};

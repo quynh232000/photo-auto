@@ -16,6 +16,8 @@ export interface SceneShortcuts {
   onToggleLock?: () => void;
   /** `S`: tách cảnh từ ảnh đang trỏ. */
   onSplit?: () => void;
+  /** `R`: lấy ảnh đang trỏ làm màu da chuẩn. */
+  onReference?: () => void;
   /** `D` / `Enter`: mở ảnh đang trỏ ở Chỉnh màu. */
   onDevelop?: () => void;
   /** `Esc`: bỏ chọn. */
@@ -44,6 +46,7 @@ export function useSceneShortcuts(shortcuts: SceneShortcuts): void {
       "\\": shortcuts.onToggleBefore,
       l: shortcuts.onToggleLock,
       s: shortcuts.onSplit,
+      r: shortcuts.onReference,
       d: shortcuts.onDevelop,
       Enter: shortcuts.onDevelop,
       Escape: shortcuts.onEscape,

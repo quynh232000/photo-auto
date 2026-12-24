@@ -8,7 +8,7 @@ import { useNavigate } from "react-router";
 import { Button, Icon, Segmented, TileSizeSlider } from "@/core/ui";
 import type { Balance } from "../hooks/use-balance";
 import type { SceneActions } from "../hooks/use-normalize";
-import { count, failedText } from "../lib/labels";
+import { count, failedText, referenceText } from "../lib/labels";
 import { TILE_SIZE, useNormalizeStore } from "../store/normalize.store";
 import type { NormalizeOverview } from "../types";
 import { MeasureStatus } from "./measure-status";
@@ -46,6 +46,12 @@ export function NormalizeToolbar({ overview, balance, actions }: NormalizeToolba
           <span role="status" className="flex items-center gap-1.5 text-[13px] text-neutral-300">
             <Icon name="check" className="h-4 w-4 text-emerald-400" />
             Vừa cân {count(actions.summary.photos)} ảnh
+          </span>
+        ) : null}
+        {actions.referenceSummary ? (
+          <span role="status" className="flex items-center gap-1.5 text-[13px] text-neutral-300">
+            <Icon name="check" className="h-4 w-4 text-emerald-400" />
+            {referenceText(actions.referenceSummary)}
           </span>
         ) : null}
         <div className="ml-auto flex flex-wrap items-center gap-3">

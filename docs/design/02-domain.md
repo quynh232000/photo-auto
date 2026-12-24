@@ -57,7 +57,7 @@
 
 ### 5. Normalize (Chuẩn hoá thích ứng)
 - **Mục đích:** gom cụm cảnh, ước lượng EV/WB, sinh NormalizeAdjust.
-- **Khái niệm cốt lõi:** SceneCluster, NormalizeTarget (mục tiêu sáng, tông da), NormalizeStrength.
+- **Khái niệm cốt lõi:** SceneCluster, NormalizeTarget (mục tiêu sáng, tông da; đặt bằng thanh trượt hoặc suy từ một ảnh màu da chuẩn), NormalizeStrength.
 - **Quan hệ:** dùng Analysis (mặt, vùng da) và Library (EXIF). Ghi vào Develop.
 
 ### 6. Retouch *(sau MVP)*

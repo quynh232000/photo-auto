@@ -21,6 +21,7 @@ use pa_ai::{Analyzer, Face};
 use pa_catalog::{AnalysisKey, Catalog, Flag, NewAnalysis, NewJob, Photo, PhotoFilter, PhotoId, ResourceClass};
 use pa_catalog::{DecodeSupport, StoredAnalysis};
 use pa_color::Engine;
+use pa_culling::subject_faces;
 use pa_jobs::{JobContext, JobError, JobRunner};
 use pa_normalize::{
     COLOR_STAT_REF, CameraWhite, ColorStats, ImageView, MEASURE_EDGE, SkinSample, measure_color, measure_skin,
@@ -328,6 +329,29 @@ pub async fn skin_samples(catalog: &Catalog, photos: &[Photo]) -> Result<HashMap
     Ok(samples)
 }
 
+/// Bỏ khỏi `samples` (số đo da của ảnh `id`) những mặt không phải chủ thể, như đầu khách mờ ở tiền cảnh, để
+/// màu da chuẩn lấy đúng người mà ảnh đang nói tới. Không xác định được chủ thể thì giữ nguyên.
+///
+/// # Errors
+/// Lỗi catalog, hoặc kết quả đã lưu không đọc được, dạng chuỗi.
+pub async fn keep_subjects(catalog: &Catalog, id: PhotoId, samples: &mut Vec<SkinSample>) -> Result<(), String> {
+    let stored = catalog.analyses(id).await.map_err(|e| e.to_string())?;
+    let faces_ref = Analyzer::faces_model_ref();
+    let row = stored
+        .into_iter()
+        .find(|a| a.kind == KIND_FACES && a.model_ref == faces_ref);
+    let Some(mut row) = row else {
+        return Ok(());
+    };
+    let faces: Vec<Face> = parse(id, row.payload["faces"].take())?;
+    // Số đo da không lưu chỉ số của mặt, nhưng chép nguyên độ tin của nó nên dùng làm khoá được.
+    let scores: Vec<f32> = subject_faces(&faces).iter().map(|f| f.score).collect();
+    if samples.iter().any(|s| scores.contains(&s.score)) {
+        samples.retain(|s| scores.contains(&s.score));
+    }
+    Ok(())
+}
+
 /// Đo da trên các ảnh đo trong `dir`, song song. Bỏ qua ảnh chưa có ảnh đo.
 fn measure_faces(dir: &Path, photos: Vec<(Photo, Vec<Face>)>) -> Vec<(Photo, Vec<SkinSample>)> {
     photos
@@ -538,5 +562,42 @@ mod tests {
         // Lần sau đọc thẳng từ catalog, không cần ảnh đo nữa.
         std::fs::remove_dir_all(&cat.paths().normalize).expect("xoá cache");
         assert_eq!(skin_samples(&cat, &photos).await.expect("da"), first);
+    }
+
+    /// Khách mờ ở tiền cảnh to hơn cô dâu đứng nét phía sau: chỉ giữ da của cô dâu. Ảnh không rõ chủ thể
+    /// thì giữ nguyên số đo.
+    #[tokio::test]
+    async fn a_blurry_foreground_face_is_not_the_subject() {
+        let (_tmp, cat, _runner, ids) = project().await;
+        let id = ids[0];
+        let face = |width: f32, score: f32, sharpness: f32| {
+            json!({
+                "bbox": [0.1, 0.1, width, width], "landmarks": vec![0.2; 10], "score": score, "sharpness": sharpness
+            })
+        };
+        let sample = |size: f32, score: f32| SkinSample {
+            chroma: [0.3, -0.4],
+            luminance: 0.1,
+            size,
+            score,
+        };
+        let all = vec![sample(0.14, 0.89), sample(0.066, 0.92)];
+
+        let mut samples = all.clone();
+        keep_subjects(&cat, id, &mut samples).await.expect("chưa nhận diện mặt");
+        assert_eq!(samples, all);
+
+        cat.save_analyses(&[NewAnalysis {
+            photo_id: id,
+            kind: KIND_FACES.into(),
+            model_ref: Analyzer::faces_model_ref(),
+            input_hash: "h".into(),
+            payload: json!({ "faces": [face(0.14, 0.89, 21.0), face(0.066, 0.92, 135.0)] }),
+            data: None,
+        }])
+        .await
+        .expect("ghi khuôn mặt");
+        keep_subjects(&cat, id, &mut samples).await.expect("chọn chủ thể");
+        assert_eq!(samples, all[1..]);
     }
 }

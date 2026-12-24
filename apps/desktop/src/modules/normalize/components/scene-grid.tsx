@@ -33,12 +33,14 @@ export interface SceneGridProps {
   recipes: ReadonlyArray<EditRecipe>;
   /** Độ mạnh chung của dự án, để đánh dấu ảnh đặt độ mạnh riêng. */
   strength: number;
+  /** Ảnh đang làm màu da chuẩn, để đánh dấu. */
+  referenceId: number | null;
   /** Mở một ảnh ở Chỉnh màu. */
   onDevelop: (photoId: number) => void;
 }
 
 /** Lưới ảnh ảo hoá của một cảnh. */
-export function SceneGrid({ photos, recipes, strength, onDevelop }: SceneGridProps) {
+export function SceneGrid({ photos, recipes, strength, referenceId, onDevelop }: SceneGridProps) {
   const tileSize = useNormalizeStore((s) => s.tileSize);
   const selectedIds = useNormalizeStore((s) => s.selectedIds);
   const activeId = useNormalizeStore((s) => s.activeId);
@@ -110,7 +112,7 @@ export function SceneGrid({ photos, recipes, strength, onDevelop }: SceneGridPro
               </span>
               <span className="flex min-h-0 w-full flex-1 items-center justify-between gap-2 px-2 text-[12px]">
                 <span className="truncate text-neutral-300">{basename(sourcePath)}</span>
-                <PhotoNotes view={view} strength={strength} />
+                <PhotoNotes view={view} strength={strength} isReference={id === referenceId} />
               </span>
             </button>
           );
@@ -120,11 +122,28 @@ export function SceneGrid({ photos, recipes, strength, onDevelop }: SceneGridPro
   );
 }
 
-/** Ghi chú cuối dòng tên: đã loại, độ mạnh riêng, chỉnh tay riêng. */
-function PhotoNotes({ view, strength }: { view: ScenePhotoView; strength: number }) {
+/** Ghi chú cuối dòng tên: ảnh màu da chuẩn, đã loại, độ mạnh riêng, chỉnh tay riêng. */
+function PhotoNotes({
+  view,
+  strength,
+  isReference,
+}: {
+  view: ScenePhotoView;
+  strength: number;
+  isReference: boolean;
+}) {
   const { basic, normalize } = view.recipe;
   return (
     <span className="flex shrink-0 items-center gap-1.5 text-neutral-500">
+      {isReference ? (
+        <span
+          title="Các cảnh chưa khoá được cân cho da giống ảnh này"
+          className="text-lamp-300 flex items-center gap-1"
+        >
+          <Icon name="face" className="h-3.5 w-3.5" />
+          Da chuẩn
+        </span>
+      ) : null}
       {view.photo.flag === "reject" ? <span className="text-red-400">Đã loại</span> : null}
       {hasOwnStrength(view.recipe, strength) ? (
         <span title="Độ mạnh đặt riêng cho ảnh này ở Chỉnh màu" className="tabular-nums">

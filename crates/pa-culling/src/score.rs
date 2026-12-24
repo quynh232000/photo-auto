@@ -104,7 +104,7 @@ pub(crate) fn score_with_eyes(p: &PhotoSignals, eyes_open: Option<f32>) -> Quali
 ///
 /// Không dùng thẳng mặt lớn nhất: trong ảnh sự kiện, mặt lớn nhất thường là đầu khách bị mờ ở
 /// tiền cảnh, còn chủ thể nét ở phía sau.
-pub(crate) fn subject_faces(faces: &[Face]) -> Vec<&Face> {
+pub fn subject_faces(faces: &[Face]) -> Vec<&Face> {
     let reliable = || {
         faces
             .iter()

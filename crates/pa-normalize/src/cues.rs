@@ -17,9 +17,9 @@ const TINT_PRIOR_SIGMA: f32 = 14.0;
 /// Khoảng nhiệt độ hợp lý của nguồn sáng thật (Kelvin).
 const KELVIN_RANGE: (f32, f32) = (2000.0, 12_000.0);
 /// Mặt rộng từ mức này (so với cạnh dài) trở lên được tin hoàn toàn: 40 px trên ảnh đo 512 px.
-const FULL_TRUST_SIZE: f32 = 40.0 / 512.0;
+pub(crate) const FULL_TRUST_SIZE: f32 = 40.0 / 512.0;
 /// Mặt nhỏ hơn mức này (8 px trên ảnh đo 512 px) không đủ điểm da.
-const MIN_FACE_SIZE: f32 = 8.0 / 512.0;
+pub(crate) const MIN_FACE_SIZE: f32 = 8.0 / 512.0;
 /// Khung hình thật có màu trung bình hơi ấm (da, gỗ, ánh nắng): độ lệch `[ln(R/G), ln(B/G)]` của
 /// màu xám tìm được so với xám thật.
 const GRAY_BIAS: [f32; 2] = [0.03, -0.12];
@@ -78,12 +78,12 @@ fn plausibility(light: LightSource) -> f32 {
 }
 
 /// Trọng số theo điểm của bộ phát hiện mặt: dưới 0,55 là 0, từ 0,8 là 1.
-fn score_trust(score: f32) -> f32 {
+pub(crate) fn score_trust(score: f32) -> f32 {
     ((score - 0.55) / 0.25).clamp(0.0, 1.0)
 }
 
 /// Màu Rec.2020 (G = 1) từ `[ln(R/G), ln(B/G)]`.
-fn from_chroma(chroma: [f32; 2]) -> [f32; 3] {
+pub(crate) fn from_chroma(chroma: [f32; 2]) -> [f32; 3] {
     [chroma[0].exp(), 1.0, chroma[1].exp()]
 }
 

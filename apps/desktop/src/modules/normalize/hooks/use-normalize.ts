@@ -8,18 +8,20 @@ import { developKeys } from "@/modules/develop";
 import { engineKeys } from "@/modules/engine";
 import {
   clearNormalize,
+  clearReference,
   getMeasureProgress,
   getOpenProject,
   getOverview,
   getScenePhotos,
   regroupPhotos,
   runNormalize,
+  setReference,
   setSettings,
   updateScene,
 } from "../api/normalize.api";
 import { normalizeKeys } from "../api/normalize.keys";
 import { useNormalizeStore } from "../store/normalize.store";
-import type { NormalizeSettings, NormalizeSummary, ScenePatch } from "../types";
+import type { NormalizeSettings, NormalizeSummary, ReferenceSummary, ScenePatch } from "../types";
 
 /** Chu kỳ đọc tiến độ khi đang đo (ms). */
 const PROGRESS_POLL_MS = 1000;
@@ -104,7 +106,10 @@ export function useSceneActions() {
   });
   const clear = useResultMutation<void, void>(clearNormalize);
 
-  const all = [run, settings, update, regroup, clear];
+  const reference = useResultMutation<number, ReferenceSummary>(setReference);
+  const unreference = useResultMutation<void, void>(clearReference);
+
+  const all = [run, settings, update, regroup, clear, reference, unreference];
   const latest = all.reduce((a, b) => (b.submittedAt > a.submittedAt ? b : a));
   return {
     /** Cân cả dự án từ số đo đã có. */
@@ -118,12 +123,18 @@ export function useSceneActions() {
     regroup: (photoIds: number[], joinScene?: number) => regroup.mutate({ photoIds, joinScene }),
     /** Bỏ toàn bộ kết quả cân. */
     clear: () => clear.mutate(),
+    /** Lấy một ảnh làm màu da chuẩn cho cả dự án. */
+    setReference: (photoId: number) => reference.mutate(photoId),
+    /** Bỏ ảnh màu da chuẩn. */
+    clearReference: () => unreference.mutate(),
+    /** Kết quả chọn ảnh chuẩn, chỉ khi đó là thao tác gần nhất. */
+    referenceSummary: latest === reference ? (reference.data ?? null) : null,
     /** Kết quả cân, chỉ khi đó là thao tác gần nhất. */
     summary: latest === run ? (run.data ?? null) : null,
     /** Đang cân. */
     running: run.isPending,
-    /** Đang cân, chia lại hoặc bỏ cân: khoá các nút đổi danh sách cảnh. */
-    busy: run.isPending || regroup.isPending || clear.isPending,
+    /** Đang cân, chia lại, bỏ cân hoặc đổi ảnh chuẩn: khoá các nút đổi cảnh. */
+    busy: [run, regroup, clear, reference, unreference].some((m) => m.isPending),
     /** Lỗi của thao tác gần nhất. */
     error: latest.error?.message ?? null,
   };

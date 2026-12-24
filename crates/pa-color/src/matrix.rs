@@ -181,7 +181,7 @@ const TINT_PER_DUV: f64 = 3000.0;
 /// `temp` theo quỹ tích Planck, `tint` dịch theo pháp tuyến trong uv 1960 (1 đơn vị = 1/3000).
 pub fn temp_tint_to_xyz(temp: f32, tint: f32) -> [f32; 3] {
     let l = locus(temp);
-    // Pháp tuyến `(-tv, tu)` hướng về phía xanh lá (v tăng) khi tint < 0, hồng/tím khi tint > 0.
+    // Pháp tuyến `(-tv, tu)` là chiều dịch của điểm trắng nguồn: tint > 0 cho nguồn ngả lục, nên ảnh ra hồng hơn.
     let duv = -f64::from(tint) / TINT_PER_DUV;
     uv_to_xyz(l.u - l.tv * duv, l.v + l.tu * duv)
 }

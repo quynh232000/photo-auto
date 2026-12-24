@@ -18,8 +18,8 @@ Rust shell của app desktop (crate `pa-desktop`, thuộc Cargo workspace gốc)
 | `src/proxy.rs`              | định dạng ảnh đo `RGB9E5` (`cache/normalize/<file_hash>.rgb9e5`, ~0,7 MB mỗi ảnh): đọc, ghi, thu nhỏ |
 | `src/baseline.rs`           | nền phơi sáng của từng ảnh: đo từ JPEG của máy một lần, lưu vào bảng `analysis`, mọi nơi đọc cùng một số |
 | `src/engine.rs`             | đếm ảnh còn dùng engine màu cũ; chuyển cả dự án sang engine mới trong một giao dịch |
-| `src/normalize.rs`          | cân theo cảnh (05 §5): chạy `pa-normalize`, ghi cảnh và `recipe.normalize`; chỉnh, khoá, tách, gộp cảnh; đổi mục tiêu; áp phần chỉnh của một ảnh cho cả cảnh |
-| `src/normalize_report.rs`   | chỉ biên dịch khi test: đo độ đều trong cảnh trên một dự án thật (xem dưới) |
+| `src/normalize.rs`          | cân theo cảnh (05 §5): chạy `pa-normalize`, ghi cảnh và `recipe.normalize`; chỉnh, khoá, tách, gộp cảnh; đổi mục tiêu; lấy một ảnh làm màu da chuẩn; áp phần chỉnh của một ảnh cho cả cảnh |
+| `src/normalize_report.rs`   | chỉ biên dịch khi test: đo độ đều trong cảnh, và độ khớp với ảnh màu da chuẩn, trên một dự án thật (xem dưới) |
 | `src/develop.rs`            | tạo & cache đĩa `WorkingImage` (RGBA16F Rec.2020, đã khôi phục vùng cháy) từ `pa-raw` + `pa-color`; dựng mask Highlights / Shadows. Cache tối đa 20 GB và không quá nửa chỗ còn dành được (`fs4` đọc dung lượng trống), đầy thì bỏ ảnh lâu không mở nhất |
 | `src/frame_server.rs`       | máy chủ HTTP loopback có token phiên (ADR-09): khung ảnh `RGBA16F`, ảnh đo `RGB9E5` và mask tông `RG32F` của cả hai |
 | `src/presets.rs`            | lưu/xoá preset JSON, áp preset hàng loạt theo 05 §3, nhập preset Lightroom `.xmp`           |
@@ -38,7 +38,8 @@ Rust shell của app desktop (crate `pa-desktop`, thuộc Cargo workspace gốc)
 
 ```powershell
 $env:PA_NORMALIZE_PROJECT = 'D:\dev\target\photo-auto\ban-sao-du-an'
-cargo test -p pa-desktop --lib normalize_report -- --ignored --nocapture
+cargo test -p pa-desktop --lib report_on_project -- --ignored --nocapture
+cargo test -p pa-desktop --lib reference_on_project -- --ignored --nocapture   # màu da chuẩn, ~1 phút
 # phân tích phần còn thiếu của một BẢN SAO dự án rồi lọc lại (cần PA_AI_MODELS và pa-ai-worker đã build)
 $env:PA_ANALYZE_PROJECT = '<bản sao dự án>'
 cargo test -p pa-desktop --lib analyze_report -- --ignored --nocapture

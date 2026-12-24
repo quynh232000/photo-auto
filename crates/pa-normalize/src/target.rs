@@ -12,6 +12,8 @@ pub struct NormalizeTarget {
     /// Ấm hơn (dương) hay lạnh hơn (âm) so với trung tính, đơn vị mired; ±10 mired là chênh lệch vừa
     /// đủ nhìn ra.
     pub warmth: f32,
+    /// Hồng hơn (dương) hay lục hơn (âm) so với trung tính, cùng thang với tint của recipe.
+    pub tint: f32,
 }
 
 impl Default for NormalizeTarget {
@@ -19,6 +21,7 @@ impl Default for NormalizeTarget {
         Self {
             skin_lightness: 67.0,
             warmth: 0.0,
+            tint: 0.0,
         }
     }
 }
@@ -31,6 +34,15 @@ const SKIN_LAB: [f32; 3] = [62.0, 12.0, 17.0];
 const LIGHTNESS_RANGE: (f32, f32) = (40.0, 85.0);
 
 impl NormalizeTarget {
+    /// Kẹp về dải mà các thanh trượt của app đặt được: L* 55–78, ±30 mired, ±20 tint.
+    pub fn clamped(self) -> Self {
+        Self {
+            skin_lightness: self.skin_lightness.clamp(55.0, 78.0),
+            warmth: self.warmth.clamp(-30.0, 30.0),
+            tint: self.tint.clamp(-20.0, 20.0),
+        }
+    }
+
     /// Luminance hiển thị (tuyến tính 0..1) của da ở `skin_lightness`: mức sáng cần giữ khi đổi engine màu.
     pub fn skin_display(&self) -> f32 {
         let l = self.skin_lightness.clamp(LIGHTNESS_RANGE.0, LIGHTNESS_RANGE.1);
