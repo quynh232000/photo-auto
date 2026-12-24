@@ -3,21 +3,30 @@
  * Lớp `GlColorPipeline`: bao bọc WebGL2 để render ảnh Rec.2020 tuyến tính lên canvas với LUT hiển
  * thị 65³ nướng trên GPU (ADR-03).
  *
- * Hai cách dùng:
- * - một ảnh lớn thay nhau (Develop): `uploadWorkingImageF16` rồi `render`;
- * - nhiều ảnh nhỏ giữ sẵn trên GPU (lưới cảnh): `createImage` một lần mỗi ảnh, rồi mỗi khi recipe đổi
- *   thì `bindImage` + `render` cho từng ảnh.
+ * Ảnh nằm sẵn trên GPU và vẽ lại bao nhiêu lần cũng được: `createImage` (ảnh làm việc từ RAW) hoặc
+ * `createImageFromDisplay` (JPEG xem trước, để có hình ngay khi RAW chưa giải mã xong) một lần mỗi ảnh,
+ * rồi `bindImage` + `render` mỗi khi đổi ảnh hoặc đổi recipe. Một pipeline dùng cho mọi ảnh của một canvas,
+ * không dựng lại khi chuyển ảnh.
+ *
+ * Hai việc nặng có bản không chặn luồng chính, để giao diện không khựng khi người dùng đang kéo thanh trượt
+ * (đo ở ảnh 6 MP trên Intel UHD, i5-10300H): `createImageSmoothly` nạp ảnh theo dải thay vì đứng ~50 ms, và
+ * `computeHistogram` chờ GPU ở nền thay vì chặn ~15 ms mỗi lần vẽ.
+ *
+ * Ảnh làm việc có sẵn các mức thu nhỏ (mipmap), nên canvas chỉ cần lớn bằng chỗ ảnh chiếm trên màn hình: chi tiết
+ * nhỏ như tóc, ren không bị răng cưa, và GPU vẽ ít điểm hơn nhiều lần.
  */
 
 import { cropUvMatrix } from "./crop";
 import {
   BAKED_LUT_SIZE,
   CURVE_SAMPLES,
+  computeToneUniforms,
   computeWbExposureMat3ColMajor,
   computeZoneUniforms,
+  filmCurve,
   sampleToneCurve1024,
 } from "./math";
-import { BAKE_LUT_FRAG, DISPLAY_FRAG, FULLSCREEN_VERT } from "./shaders";
+import { BAKE_LUT_FRAG, DISPLAY_FRAG, FULLSCREEN_VERT, SCENE_FROM_DISPLAY_FRAG } from "./shaders";
 import type { CropRect, EditRecipe, Lut3DData, SourceImage, ToneMaskData } from "./types";
 
 function compileShader(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader {
@@ -71,6 +80,8 @@ export interface GpuImage {
   readonly width: number;
   /** Số hàng (px). */
   readonly height: number;
+  /** Nền phơi sáng của ảnh (EV), xem `SourceImage.baselineEv`. */
+  readonly baselineEv: number;
   /** Texture điểm ảnh (dành cho pipeline). */
   readonly texture: WebGLTexture;
   /** Texture mask Highlights / Shadows (dành cho pipeline); `null` = mask trung tính. */
@@ -80,7 +91,14 @@ export interface GpuImage {
 /** `GpuImage` nhìn từ bên trong pipeline: sửa được. */
 type ImageSlot = { -readonly [K in keyof GpuImage]: GpuImage[K] };
 
-const HIST_SAMPLE_SIZE = 64;
+/** Histogram đếm trên lưới điểm này trải đều cả ảnh. */
+const HIST_SAMPLE_SIZE = 256;
+/** Lượng điểm ảnh nạp lên GPU mỗi khung hình trong `createImageSmoothly`: một dải mất ~1 ms luồng chính. */
+const UPLOAD_STEP_BYTES = 6 * 1024 * 1024;
+/** Chu kỳ hỏi GPU đã vẽ xong histogram chưa (ms). */
+const HIST_POLL_MS = 4;
+/** Giá trị mặc định của `TEXTURE_MAX_LOD`: được dùng mọi mức thu nhỏ. */
+const ANY_LOD = 1000;
 
 /** Mask một điểm `a = 1, b = 0`: nền sáng của mỗi điểm ảnh là chính luminance của nó. */
 const NEUTRAL_MASK: ToneMaskData = { width: 1, height: 1, data: new Float32Array([1, 0]) };
@@ -90,12 +108,12 @@ export class GlColorPipeline {
   private readonly gl: WebGL2RenderingContext;
   private readonly bakeProg: WebGLProgram;
   private readonly displayProg: WebGLProgram;
+  /** Shader của `createImageFromDisplay`, biên dịch ở lần dùng đầu. */
+  private sceneProg: WebGLProgram | null = null;
   private readonly vao: WebGLVertexArrayObject;
 
-  /** Ảnh của `uploadWorkingImageF16`, dùng lại texture khi đổi ảnh. */
-  private readonly frame: ImageSlot;
-  /** Ảnh mà `render` và `computeHistogram` đang vẽ. */
-  private image: GpuImage;
+  /** Ảnh mà `render` và `computeHistogram` đang vẽ; `null` = chưa chọn ảnh nào. */
+  private image: GpuImage | null = null;
   private readonly neutralMaskTex: WebGLTexture;
   private readonly curveTex: WebGLTexture;
   private readonly creativeLutTex: WebGLTexture;
@@ -103,8 +121,11 @@ export class GlColorPipeline {
   private readonly bakeFbo: WebGLFramebuffer;
   private readonly histTex: WebGLTexture;
   private readonly histFbo: WebGLFramebuffer;
+  /** Vùng nhớ GPU nhận điểm ảnh của `computeHistogram`, đọc về khi GPU báo đã xong. */
+  private readonly histPbo: WebGLBuffer;
   private readonly histBuf = new Uint8Array(HIST_SAMPLE_SIZE * HIST_SAMPLE_SIZE * 4);
 
+  private disposed = false;
   private creativeLutSize = 0;
   private lastBakeKey = "";
   private crop: CropRect | null = null;
@@ -138,8 +159,6 @@ export class GlColorPipeline {
     if (!vao) throw new Error("Không tạo được VAO");
     this.vao = vao;
 
-    this.frame = { texture: this.createTexture(gl.LINEAR), mask: null, width: 0, height: 0 };
-    this.image = this.frame;
     this.neutralMaskTex = this.createTexture(gl.NEAREST);
     this.uploadMask(this.neutralMaskTex, NEUTRAL_MASK);
     this.curveTex = this.createTexture(gl.NEAREST);
@@ -172,7 +191,7 @@ export class GlColorPipeline {
       0,
     );
 
-    // FBO nhỏ 64×64 RGBA8 để đọc nhanh histogram (< 0,2 ms) mà không ảnh hưởng canvas chính.
+    // FBO nhỏ RGBA8 để đếm histogram mà không ảnh hưởng canvas chính.
     this.histTex = this.createTexture(gl.NEAREST);
     gl.bindTexture(gl.TEXTURE_2D, this.histTex);
     gl.texImage2D(
@@ -192,6 +211,12 @@ export class GlColorPipeline {
     gl.bindFramebuffer(gl.FRAMEBUFFER, histFbo);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.histTex, 0);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    const histPbo = gl.createBuffer();
+    if (!histPbo) throw new Error("Không tạo được bộ đệm histogram");
+    this.histPbo = histPbo;
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, histPbo);
+    gl.bufferData(gl.PIXEL_PACK_BUFFER, this.histBuf.byteLength, gl.STREAM_READ);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
   }
 
   /** Texture 2D rỗng, kẹp mép, lọc `filter` khi thu và phóng. */
@@ -208,45 +233,133 @@ export class GlColorPipeline {
   }
 
   /**
-   * Nạp ảnh làm việc (`WorkingImage`) dạng `RGBA16F` tuyến tính Rec.2020 lên GPU.
-   * @param width chiều rộng ảnh (px)
-   * @param height chiều cao ảnh (px)
-   * @param rgbaHalf mảng `Uint16Array` (IEEE 754 float16, 4 kênh/điểm ảnh)
-   * @param toneMask mask của Highlights / Shadows cho **chính ảnh này**; `null` = không có mask, hai
-   *   thanh trượt đó thành phép toàn ảnh (nền sáng của mỗi điểm là chính nó)
-   */
-  uploadWorkingImageF16(
-    width: number,
-    height: number,
-    rgbaHalf: Uint16Array,
-    toneMask: ToneMaskData | null,
-  ): void {
-    this.fill(this.frame, { width, height, data: rgbaHalf });
-    this.setMask(this.frame, toneMask);
-    this.bindImage(this.frame);
-  }
-
-  /**
    * Nạp một ảnh lên GPU và giữ ở đó tới khi `deleteImage`. Không đổi ảnh đang vẽ.
    * @param source điểm ảnh Rec.2020 tuyến tính
-   * @param toneMask mask của Highlights / Shadows, như ở `uploadWorkingImageF16`; đặt sau được bằng
-   *   `setImageMask`
+   * @param toneMask mask Highlights / Shadows của **chính ảnh này**; `null` = không có mask, hai thanh
+   *   trượt đó thành phép toàn ảnh (nền sáng của mỗi điểm là chính nó). Đặt sau được bằng `setImageMask`
    */
   createImage(source: SourceImage, toneMask: ToneMaskData | null = null): GpuImage {
-    const slot: ImageSlot = {
-      texture: this.createTexture(this.gl.LINEAR),
-      mask: null,
-      width: 0,
-      height: 0,
-    };
-    this.fill(slot, source);
+    const { gl } = this;
+    const { width, height, data, baselineEv } = source;
+    const { internal, format, type } = this.formatOf(data);
+    const texture = this.createTexture(gl.LINEAR);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, internal, width, height, 0, format, type, data);
+    if (internal === gl.RGBA16F) this.addMipmaps();
+    const slot: ImageSlot = { width, height, baselineEv, texture, mask: null };
     this.setMask(slot, toneMask);
     return slot;
   }
 
   /**
+   * Như `createImage`, nhưng nạp từng dải, mỗi khung hình một dải: ảnh đang hiện vẫn chỉnh được mượt trong lúc
+   * nạp. Ảnh làm việc 6 MP mất khoảng 8 khung hình.
+   * @param source điểm ảnh Rec.2020 tuyến tính
+   * @param toneMask mask Highlights / Shadows của chính ảnh này, `null` = không có
+   * @param signal huỷ giữa chừng; phần đã nạp được giải phóng
+   * @returns ảnh đã nạp đủ, `null` khi bị huỷ
+   */
+  async createImageSmoothly(
+    source: SourceImage,
+    toneMask: ToneMaskData | null,
+    signal: AbortSignal,
+  ): Promise<GpuImage | null> {
+    const { gl } = this;
+    const { width, height, data, baselineEv } = source;
+    const { internal, format, type, valuesPerPixel } = this.formatOf(data);
+    const rowValues = width * valuesPerPixel;
+    const rowsPerStep = Math.max(
+      1,
+      Math.floor(UPLOAD_STEP_BYTES / (rowValues * data.BYTES_PER_ELEMENT)),
+    );
+    if (signal.aborted) return null;
+    const texture = this.createTexture(gl.LINEAR);
+    gl.texImage2D(gl.TEXTURE_2D, 0, internal, width, height, 0, format, type, null);
+    for (let y = 0; y < height; y += rowsPerStep) {
+      await new Promise(requestAnimationFrame);
+      if (signal.aborted) {
+        gl.deleteTexture(texture);
+        return null;
+      }
+      const rows = Math.min(rowsPerStep, height - y);
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y, width, rows, format, type, data, y * rowValues);
+    }
+    if (internal === gl.RGBA16F) this.addMipmaps();
+    const slot: ImageSlot = { width, height, baselineEv, texture, mask: null };
+    this.setMask(slot, toneMask);
+    return slot;
+  }
+
+  /**
+   * Dựng các mức thu nhỏ cho texture `RGBA16F` đang gắn (WebGL không làm được với `RGB9_E5`): thêm một phần ba
+   * bộ nhớ.
+   */
+  private addMipmaps(): void {
+    const { gl } = this;
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  }
+
+  /** Định dạng texture của một mảng điểm ảnh, và số phần tử mảng cho mỗi điểm. */
+  private formatOf(data: SourceImage["data"]) {
+    const { gl } = this;
+    return data instanceof Uint32Array
+      ? {
+          internal: gl.RGB9_E5,
+          format: gl.RGB,
+          type: gl.UNSIGNED_INT_5_9_9_9_REV,
+          valuesPerPixel: 1,
+        }
+      : { internal: gl.RGBA16F, format: gl.RGBA, type: gl.HALF_FLOAT, valuesPerPixel: 4 };
+  }
+
+  /**
+   * Dựng ảnh từ một ảnh **đã hiển thị** (JPEG của máy) bằng phép ngược của tone map: vẽ với recipe mặc
+   * định thì ra đúng ảnh đó, vẽ với recipe khác thì gần như vẽ từ RAW. Dùng làm hình tạm trong lúc RAW
+   * đang giải mã. Không có mask Highlights / Shadows.
+   * @param source ảnh sRGB, hàng trên cùng trước, đã giải mã xong (`img.decode()`)
+   * @param baselineEv nền phơi sáng của ảnh (EV), để khớp với ảnh RAW sẽ thay vào
+   */
+  createImageFromDisplay(source: HTMLImageElement | ImageBitmap, baselineEv: number): GpuImage {
+    const { gl } = this;
+    const width = source instanceof HTMLImageElement ? source.naturalWidth : source.width;
+    const height = source instanceof HTMLImageElement ? source.naturalHeight : source.height;
+    this.sceneProg ??= linkProgram(gl, FULLSCREEN_VERT, SCENE_FROM_DISPLAY_FRAG);
+    const prog = this.sceneProg;
+
+    const display = this.createTexture(gl.NEAREST);
+    // Giữ nguyên mã sRGB trong file, không để trình duyệt đổi theo profile màn hình.
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.BROWSER_DEFAULT_WEBGL);
+    const texture = this.createTexture(gl.LINEAR);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, width, height, 0, gl.RGBA, gl.HALF_FLOAT, null);
+
+    const fbo = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+    gl.viewport(0, 0, width, height);
+    gl.useProgram(prog);
+    gl.bindVertexArray(this.vao);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, display);
+    gl.uniform1i(gl.getUniformLocation(prog, "uImageTex"), 0);
+    gl.uniform3f(gl.getUniformLocation(prog, "uTone"), ...filmCurve(baselineEv, 0));
+    gl.uniform1f(gl.getUniformLocation(prog, "uScale"), 2 ** -baselineEv);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.deleteFramebuffer(fbo);
+    gl.deleteTexture(display);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    this.addMipmaps();
+    return { width, height, baselineEv, texture, mask: null };
+  }
+
+  /**
    * Thay mask Highlights / Shadows của một ảnh đã nạp.
-   * @param image ảnh do `createImage` trả về
+   * @param image ảnh do pipeline này tạo
    * @param toneMask mask của chính ảnh đó, `null` = bỏ mask
    */
   setImageMask(image: GpuImage, toneMask: ToneMaskData | null): void {
@@ -255,7 +368,7 @@ export class GlColorPipeline {
 
   /**
    * Chọn ảnh cho các lần `render` và `computeHistogram` sau đó.
-   * @param image ảnh do `createImage` trả về
+   * @param image ảnh do pipeline này tạo
    */
   bindImage(image: GpuImage): void {
     this.image = image;
@@ -263,27 +376,14 @@ export class GlColorPipeline {
   }
 
   /**
-   * Giải phóng một ảnh. Không dùng lại `image` sau khi gọi.
-   * @param image ảnh do `createImage` trả về
+   * Giải phóng một ảnh. Không dùng lại `image` sau khi gọi; nếu nó đang được vẽ thì phải `bindImage` ảnh
+   * khác trước lần `render` kế tiếp.
+   * @param image ảnh do pipeline này tạo
    */
   deleteImage(image: GpuImage): void {
     this.gl.deleteTexture(image.texture);
     if (image.mask) this.gl.deleteTexture(image.mask);
-    if (this.image === image) this.bindImage(this.frame);
-  }
-
-  /** Nạp điểm ảnh vào texture của `slot`. */
-  private fill(slot: ImageSlot, { width, height, data }: SourceImage): void {
-    const { gl } = this;
-    const [internal, format, type] =
-      data instanceof Uint32Array
-        ? [gl.RGB9_E5, gl.RGB, gl.UNSIGNED_INT_5_9_9_9_REV]
-        : [gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT];
-    gl.bindTexture(gl.TEXTURE_2D, slot.texture);
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    gl.texImage2D(gl.TEXTURE_2D, 0, internal, width, height, 0, format, type, data);
-    slot.width = width;
-    slot.height = height;
+    if (this.image === image) this.image = null;
   }
 
   /** Đặt mask cho `slot`; `null` thì dùng mask trung tính chung và bỏ texture riêng. */
@@ -323,7 +423,9 @@ export class GlColorPipeline {
    */
   setCrop(crop: CropRect | null): void {
     this.crop = crop ? { ...crop } : null;
-    this.uvXform = cropUvMatrix(this.crop, this.image.width, this.image.height);
+    if (this.image) {
+      this.uvXform = cropUvMatrix(this.crop, this.image.width, this.image.height);
+    }
   }
 
   /**
@@ -426,7 +528,7 @@ export class GlColorPipeline {
   }
 
   /**
-   * Vẽ ảnh hiện tại lên canvas theo `recipe`.
+   * Vẽ ảnh đang chọn lên canvas theo `recipe`; không làm gì khi chưa chọn ảnh.
    * Tự động nướng lại LUT 65³ chỉ khi bước 7–10 thay đổi.
    * @param recipe công thức chỉnh sửa
    * @param size chỉ vẽ vào góc **dưới bên trái** của canvas với cỡ này (px); mặc định phủ cả canvas.
@@ -450,19 +552,21 @@ export class GlColorPipeline {
     width: number,
     height: number,
   ): void {
+    const { gl, displayProg: prog, image } = this;
+    if (!image) return;
     this.ensureBakedLut(recipe);
 
-    const { gl, displayProg: prog } = this;
-    const zones = computeZoneUniforms(recipe);
+    const zones = computeZoneUniforms(recipe, image.baselineEv);
+    const tone = computeToneUniforms(recipe, image.baselineEv);
     gl.bindFramebuffer(gl.FRAMEBUFFER, target);
     gl.viewport(0, 0, width, height);
     gl.useProgram(prog);
     gl.bindVertexArray(this.vao);
 
     const textures: Array<[string, WebGLTexture]> = [
-      ["uImageTex", this.image.texture],
+      ["uImageTex", image.texture],
       ["uBakedLut", this.bakedLutTex],
-      ["uToneMask", this.image.mask ?? this.neutralMaskTex],
+      ["uToneMask", image.mask ?? this.neutralMaskTex],
     ];
     textures.forEach(([name, tex], unit) => {
       gl.activeTexture(gl.TEXTURE0 + unit);
@@ -473,12 +577,13 @@ export class GlColorPipeline {
     gl.uniformMatrix3fv(
       gl.getUniformLocation(prog, "uWbExpMat"),
       false,
-      computeWbExposureMat3ColMajor(recipe),
+      computeWbExposureMat3ColMajor(recipe, image.baselineEv),
     );
     gl.uniform2f(gl.getUniformLocation(prog, "uLocalEv"), zones.highlights, zones.shadows);
     gl.uniform1f(gl.getUniformLocation(prog, "uEv"), zones.ev);
     gl.uniform3f(gl.getUniformLocation(prog, "uEndpoints"), zones.whites, zones.lift, zones.crush);
-    gl.uniform1f(gl.getUniformLocation(prog, "uContrastK"), 1 + recipe.basic.contrast / 200);
+    gl.uniform1i(gl.getUniformLocation(prog, "uEngine"), tone.engine);
+    gl.uniform3f(gl.getUniformLocation(prog, "uTone"), ...tone.params);
     gl.uniformMatrix3fv(gl.getUniformLocation(prog, "uUvXform"), false, this.uvXform);
     gl.uniform3fv(gl.getUniformLocation(prog, "uOutside"), this.outside);
 
@@ -486,24 +591,41 @@ export class GlColorPipeline {
   }
 
   /**
-   * Tính histogram RGB + Luma (mặc định 64 cột) bằng cách vẽ nhanh ra FBO 64×64 và đọc về CPU.
-   * Gọi ngay sau `render(recipe)` (tái sử dụng LUT 65³ đã nướng).
+   * Tính histogram RGB + Luma (mặc định 64 cột) của ảnh đang chọn, từ 65.536 điểm rải đều. Lệnh vẽ được gửi
+   * ngay trong lời gọi (tái sử dụng LUT 65³ nếu gọi liền sau `render(recipe)`), kết quả về sau khi GPU vẽ xong,
+   * thường 1–2 khung hình; luồng chính không phải chờ.
+   *
+   * Chỉ một lượt mỗi lúc: chờ lượt trước xong rồi mới gọi tiếp.
    * @param recipe công thức chỉnh sửa
    * @param bins số cột histogram (mặc định 64)
+   * @returns `null` khi chưa chọn ảnh, hoặc pipeline bị huỷ hay mất ngữ cảnh đồ hoạ trong lúc chờ
    */
-  computeHistogram(recipe: EditRecipe, bins = 64): HistogramData {
-    const { gl } = this;
+  async computeHistogram(recipe: EditRecipe, bins = 64): Promise<HistogramData | null> {
+    const { gl, image } = this;
+    if (!image) return null;
+    // Đếm trên điểm ảnh thật: bản thu nhỏ đã trung bình hoá mất các điểm cháy và bệt.
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, image.texture);
+    gl.texParameterf(gl.TEXTURE_2D, gl.TEXTURE_MAX_LOD, 0);
     this.draw(recipe, this.histFbo, HIST_SAMPLE_SIZE, HIST_SAMPLE_SIZE);
-    gl.readPixels(
-      0,
-      0,
-      HIST_SAMPLE_SIZE,
-      HIST_SAMPLE_SIZE,
-      gl.RGBA,
-      gl.UNSIGNED_BYTE,
-      this.histBuf,
-    );
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, image.texture);
+    gl.texParameterf(gl.TEXTURE_2D, gl.TEXTURE_MAX_LOD, ANY_LOD);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.histPbo);
+    gl.readPixels(0, 0, HIST_SAMPLE_SIZE, HIST_SAMPLE_SIZE, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    const done = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!done) return null;
+    gl.flush();
+    do {
+      await new Promise((resolve) => setTimeout(resolve, HIST_POLL_MS));
+      if (this.disposed || gl.isContextLost()) return null;
+    } while (gl.clientWaitSync(done, 0, 0) === gl.TIMEOUT_EXPIRED);
+    gl.deleteSync(done);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.histPbo);
+    gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, this.histBuf);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
 
     const r = new Float32Array(bins);
     const g = new Float32Array(bins);
@@ -545,14 +667,14 @@ export class GlColorPipeline {
     return { bins, r, g, b, luma };
   }
 
-  /** Giải phóng tài nguyên GPU của pipeline (gọi khi unmount canvas). Ảnh do `createImage` tạo thì
-   * người gọi tự giải phóng trước. */
+  /** Giải phóng tài nguyên GPU của pipeline (gọi khi unmount canvas). Các ảnh đã tạo thì người gọi tự
+   * giải phóng trước. */
   dispose(): void {
     const { gl } = this;
+    this.disposed = true;
     gl.deleteFramebuffer(this.bakeFbo);
     gl.deleteFramebuffer(this.histFbo);
-    gl.deleteTexture(this.frame.texture);
-    gl.deleteTexture(this.frame.mask);
+    gl.deleteBuffer(this.histPbo);
     gl.deleteTexture(this.neutralMaskTex);
     gl.deleteTexture(this.curveTex);
     gl.deleteTexture(this.creativeLutTex);
@@ -561,5 +683,6 @@ export class GlColorPipeline {
     gl.deleteVertexArray(this.vao);
     gl.deleteProgram(this.bakeProg);
     gl.deleteProgram(this.displayProg);
+    gl.deleteProgram(this.sceneProg);
   }
 }

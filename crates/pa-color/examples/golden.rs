@@ -21,8 +21,8 @@
 //! Ngưỡng (ADR-03): ΔE2000 trung bình ≤ [`MAX_MEAN`] và P99 ≤ [`MAX_P99`] cho **từng** recipe.
 //!
 //! Định dạng thư mục:
-//! - `manifest.json`: kích thước ảnh, kích thước lưới mask và danh sách ca (`name`, `recipe`, `lut`
-//!   tuỳ chọn)
+//! - `manifest.json`: kích thước ảnh, kích thước lưới mask và danh sách ca (`name`, `recipe`,
+//!   `baselineEv`, `lut` tuỳ chọn)
 //! - `input.f16`: `width × height × 4` số `u16` little-endian (RGBA half, hàng trên cùng trước)
 //! - `mask.f32`: `maskWidth × maskHeight × 2` số `f32` little-endian (hệ số `a, b`, hàng trên trước)
 //! - `lut-<tên>.json`: LUT sáng tạo `{ size, data }` (`data` phẳng `size³ × 3`, R chạy nhanh nhất)
@@ -31,8 +31,8 @@
 //! - `report.json`: kết quả so sánh (do lệnh `compare` ghi)
 
 use pa_color::{
-    ColorPipeline, EditRecipe, HslBand, Lut3D, LutRef, SRGB_TO_REC2020, ToneMask, delta_e_srgb, luminance_row, mul_vec,
-    srgb_to_linear,
+    ColorPipeline, EditRecipe, HslBand, Lut3D, LutRef, NOMINAL_BASELINE_EV, SRGB_TO_REC2020, ToneMask, delta_e_srgb,
+    luminance_row, mul_vec, srgb_to_linear,
 };
 use serde_json::{Value, json};
 use std::fs;
@@ -50,14 +50,29 @@ const MAX_MEAN: f32 = 0.5;
 /// Ngưỡng ΔE2000 bách phân vị 99 của mỗi recipe (ADR-03).
 const MAX_P99: f32 = 1.5;
 
-/// Một ca kiểm tra: tên, recipe và LUT sáng tạo tuỳ chọn.
+/// Một ca kiểm tra: tên, recipe, nền phơi sáng của ảnh và LUT sáng tạo tuỳ chọn.
+#[derive(Clone)]
 struct Case {
     /// Tên ca (dùng làm tên file).
-    name: &'static str,
+    name: String,
     /// Công thức chỉnh màu.
     recipe: EditRecipe,
+    /// Nền phơi sáng của ảnh (EV).
+    baseline_ev: f32,
     /// LUT sáng tạo (tên file, dữ liệu) nếu có.
     lut: Option<(&'static str, Lut3D)>,
+}
+
+impl Case {
+    /// Ca có nền phơi sáng thường gặp và không có LUT sáng tạo.
+    fn new(name: &str, recipe: EditRecipe) -> Self {
+        Self {
+            name: name.to_owned(),
+            recipe,
+            baseline_ev: NOMINAL_BASELINE_EV,
+            lut: None,
+        }
+    }
 }
 
 fn main() -> ExitCode {
@@ -109,7 +124,7 @@ fn export(dir: &Path) -> Result<(), String> {
 
     let mut manifest_cases = Vec::new();
     for case in cases() {
-        let pipe = ColorPipeline::build(&case.recipe, case.lut.as_ref().map(|(_, l)| l));
+        let pipe = ColorPipeline::build(&case.recipe, case.baseline_ev, case.lut.as_ref().map(|(_, l)| l));
         let mut out = vec![0u8; input_f32.len()];
         pipe.process_image_u8(WIDTH, &input_f32, &mask, &mut out);
         write(&dir.join("cpu").join(format!("{}.rgb", case.name)), &out)?;
@@ -123,7 +138,9 @@ fn export(dir: &Path) -> Result<(), String> {
         } else {
             None
         };
-        manifest_cases.push(json!({ "name": case.name, "recipe": case.recipe, "lut": lut_file }));
+        manifest_cases.push(json!({
+            "name": case.name, "recipe": case.recipe, "baselineEv": case.baseline_ev, "lut": lut_file,
+        }));
     }
 
     let manifest = json!({
@@ -157,7 +174,7 @@ fn test_image() -> Vec<[f32; 3]> {
         for x in 0..WIDTH {
             let fx = x as f32 / (WIDTH - 1) as f32;
             let px = match y {
-                // Dải xám: −10 … +6,5 EV quanh 0.18 (tới vùng cháy sáng của Reinhard).
+                // Dải xám: −10 … +6,5 EV quanh 0.18 (quá điểm trắng của mọi tone map).
                 0..=31 => {
                     let v = 0.18 * (-10.0 + 16.5 * fx).exp2();
                     [v, v, v]
@@ -190,82 +207,50 @@ fn test_image() -> Vec<[f32; 3]> {
     img
 }
 
-/// Danh sách recipe kiểm tra, phủ từng nhóm thông số và tổ hợp mạnh.
+/// Danh sách ca kiểm tra: từng nhóm thông số và tổ hợp mạnh, ở cả hai thế hệ engine.
 fn cases() -> Vec<Case> {
     let base = EditRecipe::default;
     let band = |h: f32, s: f32, l: f32| HslBand { h, s, l };
     let mut list = Vec::new();
 
-    list.push(Case {
-        name: "identity",
-        recipe: base(),
-        lut: None,
-    });
+    list.push(Case::new("identity", base()));
 
     let mut r = base();
     r.basic.exposure = 1.5;
     r.basic.contrast = 30.0;
-    list.push(Case {
-        name: "bright-contrast",
-        recipe: r,
-        lut: None,
-    });
+    list.push(Case::new("bright-contrast", r));
 
     let mut r = base();
     r.basic.exposure = -2.0;
     r.basic.contrast = -40.0;
-    list.push(Case {
-        name: "dark-flat",
-        recipe: r,
-        lut: None,
-    });
+    list.push(Case::new("dark-flat", r));
 
     let mut r = base();
     r.basic.temp_offset = 2500.0;
     r.basic.tint_offset = 30.0;
-    list.push(Case {
-        name: "warm-magenta",
-        recipe: r,
-        lut: None,
-    });
+    list.push(Case::new("warm-magenta", r));
 
     let mut r = base();
     r.basic.temp_offset = -2000.0;
     r.basic.tint_offset = -40.0;
-    list.push(Case {
-        name: "cool-green",
-        recipe: r,
-        lut: None,
-    });
+    list.push(Case::new("cool-green", r));
 
     let mut r = base();
     r.basic.highlights = -80.0;
     r.basic.shadows = 70.0;
-    list.push(Case {
-        name: "highlights-shadows",
-        recipe: r,
-        lut: None,
-    });
+    list.push(Case::new("highlights-shadows", r));
 
     let mut r = base();
     r.basic.whites = 60.0;
     r.basic.blacks = -70.0;
-    list.push(Case {
-        name: "whites-blacks",
-        recipe: r,
-        lut: None,
-    });
+    list.push(Case::new("whites-blacks", r));
 
     let mut r = base();
     r.basic.highlights = 60.0;
     r.basic.shadows = -80.0;
     r.basic.whites = -50.0;
     r.basic.blacks = 100.0;
-    list.push(Case {
-        name: "zones-inverse",
-        recipe: r,
-        lut: None,
-    });
+    list.push(Case::new("zones-inverse", r));
 
     // Tổ hợp mạnh nhất, kèm WB, EV và lớp chuẩn hoá: nền sáng phải dịch theo EV hiệu dụng.
     let mut r = base();
@@ -279,21 +264,13 @@ fn cases() -> Vec<Case> {
     r.basic.shadows = 100.0;
     r.basic.whites = 40.0;
     r.basic.blacks = -40.0;
-    list.push(Case {
-        name: "zones-extreme",
-        recipe: r,
-        lut: None,
-    });
+    list.push(Case::new("zones-extreme", r));
 
     let mut r = base();
     r.tone_curve.points_rgb = vec![[0.0, 0.04], [0.25, 0.18], [0.5, 0.5], [0.75, 0.84], [1.0, 0.97]];
     r.tone_curve.parametric.h = -30.0;
     r.tone_curve.parametric.s = 25.0;
-    list.push(Case {
-        name: "tone-curve",
-        recipe: r,
-        lut: None,
-    });
+    list.push(Case::new("tone-curve", r));
 
     let mut r = base();
     r.hsl.red = band(10.0, -20.0, 5.0);
@@ -304,20 +281,12 @@ fn cases() -> Vec<Case> {
     r.hsl.blue = band(-15.0, -30.0, -25.0);
     r.hsl.purple = band(20.0, 20.0, 0.0);
     r.hsl.magenta = band(-10.0, -50.0, 15.0);
-    list.push(Case {
-        name: "hsl",
-        recipe: r,
-        lut: None,
-    });
+    list.push(Case::new("hsl", r));
 
     let mut r = base();
     r.basic.vibrance = 60.0;
     r.basic.saturation = -30.0;
-    list.push(Case {
-        name: "vibrance-sat",
-        recipe: r,
-        lut: None,
-    });
+    list.push(Case::new("vibrance-sat", r));
 
     let mut r = base();
     r.basic.exposure = 0.4;
@@ -334,11 +303,7 @@ fn cases() -> Vec<Case> {
     r.hsl.orange = band(-4.0, -12.0, 10.0);
     r.hsl.green = band(15.0, -35.0, -5.0);
     r.hsl.blue = band(-8.0, -20.0, 0.0);
-    list.push(Case {
-        name: "wedding-preset",
-        recipe: r,
-        lut: None,
-    });
+    list.push(Case::new("wedding-preset", r));
 
     let mut r = base();
     r.basic.contrast = 10.0;
@@ -349,9 +314,8 @@ fn cases() -> Vec<Case> {
         ..LutRef::default()
     });
     list.push(Case {
-        name: "creative-lut",
-        recipe: r,
         lut: Some(("warm-film", warm_film_lut())),
+        ..Case::new("creative-lut", r)
     });
 
     let mut r = base();
@@ -360,12 +324,37 @@ fn cases() -> Vec<Case> {
     r.basic.saturation = 80.0;
     r.basic.vibrance = -50.0;
     r.basic.temp_offset = 4000.0;
+    list.push(Case::new("extreme", r));
+
+    // Recipe đã lưu ở engine 1 phải vẽ như cũ ở cả hai bên.
+    let old: Vec<Case> = list
+        .iter()
+        .map(|case| {
+            let mut case = case.clone();
+            case.name = format!("v1-{}", case.name);
+            case.recipe.engine_version = "1.0.0".to_owned();
+            case
+        })
+        .collect();
+
+    // Nền thấp (ISO mở rộng) và điểm trắng chạm đáy khi giảm phơi sáng, tương phản thấp nhất.
+    let mut r = base();
+    r.basic.exposure = -2.5;
+    r.basic.contrast = -100.0;
+    r.basic.blacks = 100.0;
     list.push(Case {
-        name: "extreme",
-        recipe: r,
-        lut: None,
+        baseline_ev: 0.23,
+        ..Case::new("low-baseline-dark", r)
+    });
+    let mut r = base();
+    r.basic.exposure = 2.5;
+    r.basic.contrast = 100.0;
+    list.push(Case {
+        baseline_ev: 1.9,
+        ..Case::new("high-baseline-bright", r)
     });
 
+    list.extend(old);
     list
 }
 
@@ -410,7 +399,7 @@ fn compare(dir: &Path) -> Result<bool, String> {
     let renderer = fs::read_to_string(dir.join("gpu").join("renderer.txt")).unwrap_or_else(|_| "?".to_owned());
     println!("golden: GPU = {}", renderer.trim());
     println!(
-        "{:<18} {:>8} {:>8} {:>8}  {:<12} kết quả",
+        "{:<21} {:>8} {:>8} {:>8}  {:<12} kết quả",
         "ca", "mean", "p99", "max", "max tại"
     );
 
@@ -427,7 +416,7 @@ fn compare(dir: &Path) -> Result<bool, String> {
         let ok = s.mean <= MAX_MEAN && s.p99 <= MAX_P99;
         all_ok &= ok;
         println!(
-            "{name:<18} {:>8.3} {:>8.3} {:>8.3}  {:<12} {}",
+            "{name:<21} {:>8.3} {:>8.3} {:>8.3}  {:<12} {}",
             s.mean,
             s.p99,
             s.max,

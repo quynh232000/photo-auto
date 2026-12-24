@@ -54,7 +54,10 @@ export function SceneSection({ recipe, onCommitStart, onEdit, onApplyToScene }: 
           display={`${Math.round(strength * 100)}%`}
           onCommitStart={onCommitStart}
           onChange={(v) => setStrength(v / 100)}
-          onReset={() => setStrength(1)}
+          onReset={() => {
+            onCommitStart();
+            setStrength(1);
+          }}
         />
       </div>
       <Button

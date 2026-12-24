@@ -8,9 +8,10 @@ Các module domain (vertical slice). Mỗi module có bộ thư mục cố đị
 | [`culling/`](culling/README.md) | lọc tự động, duyệt nhóm chụp liên tiếp |
 | [`normalize/`](normalize/README.md) | cân phơi sáng và màu theo cảnh |
 | [`develop/`](develop/README.md) | chỉnh màu từng ảnh, preset, cắt và xoay |
+| [`engine/`](engine/README.md) | nhắc và chuyển dự án cũ sang nền màu mới |
 | [`export/`](export/README.md) | xuất ảnh hàng loạt và tiến độ |
 | [`settings/`](settings/README.md) | cài đặt, thông tin ứng dụng |
 
-Module được import nhau một chiều, chỉ qua `index.ts`: `library` → `culling`, `normalize` → `develop` (chỉ khoá React Query). Còn lại ghép ở `app/`.
+Module được import nhau một chiều, chỉ qua `index.ts`: `library` → `culling`, `normalize` → `develop` (chỉ khoá React Query), `develop` và `normalize` → `engine` (dải nhắc, khoá React Query). Còn lại ghép ở `app/`.
 
 Dự kiến thêm theo [01-architecture](../../../../docs/design/01-architecture.md): `account`. Chỉ tạo module khi tính năng bắt đầu được làm.

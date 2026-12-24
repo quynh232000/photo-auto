@@ -2,6 +2,7 @@
 //!
 //! | Module | Nội dung |
 //! |---|---|
+//! | `baseline` | [`measure_baseline`] → [`BaselineFit`]: nền phơi sáng của từng ảnh, đo từ JPEG nhúng trong RAW |
 //! | `demosaic` | [`demosaic_cfa`]: Malvar–He–Cutler 5×5 (Bayer) và X-Trans, nhân WB trước demosaic |
 //! | `profile` | [`ExportProfile`], [`ExportFormat`], [`ConflictPolicy`], [`plan_output_paths`] (lập tên file cho cả lô) |
 //! | `working` | [`WorkingImage`]: ảnh làm việc nửa cỡ từ RAW hoặc JPEG (Develop, Smart Normalize), [`LinearImage`] |
@@ -15,6 +16,7 @@
 //! | `tiff` | ghi TIFF 16-bit kèm EXIF, ICC, XMP (nội bộ) |
 //! | `error` | [`RenderError`] |
 
+mod baseline;
 mod crop;
 mod demosaic;
 mod error;
@@ -28,6 +30,7 @@ mod sharpen;
 mod tiff;
 mod working;
 
+pub use baseline::{BaselineFit, measure_baseline};
 pub use demosaic::demosaic_cfa;
 pub use error::{RenderError, Result};
 pub use metadata::MetadataOptions;

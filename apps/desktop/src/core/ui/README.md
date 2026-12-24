@@ -7,7 +7,7 @@ Design system của app, trung lập domain. Import qua `@/core/ui`.
 | `icon.tsx` | bộ biểu tượng nét mảnh 16×16 (`Icon`) |
 | `button.tsx` | `Button` (primary / secondary / ghost / danger) và `IconButton` |
 | `segmented.tsx` | nhóm nút chọn một, có số đếm |
-| `slider-row.tsx` | hàng thanh trượt: nhãn, giá trị, dải màu, nhấp đúp để đặt lại; báo lúc bắt đầu và kết thúc kéo |
+| `slider-row.tsx` | hàng thanh trượt: nhãn, giá trị, dải màu; nhấp vào giá trị để gõ số (`Tab` sang thanh kế, `↑`/`↓` từng bước), nhấp đúp để đặt lại; thả chuột thì nhả focus; báo lúc bắt đầu và kết thúc một thao tác. `SliderUnit` / `PERCENT` khi số người dùng thấy khác `value` |
 | `tile-size-slider.tsx` | thanh chỉnh cỡ ô của lưới ảnh |
 | `use-virtual-grid.ts` | hook lưới ảo hoá: chỉ dựng những hàng đang thấy, cho hàng nghìn ảnh |
 | `progress-bar.tsx` | thanh tiến độ mảnh đứng cạnh một dòng chữ |

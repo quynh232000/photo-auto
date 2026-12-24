@@ -8,4 +8,4 @@ Tiện ích thuần, không phụ thuộc React hay Tauri. Mỗi file có doc he
 | `deep-equal.ts` | so sánh dữ liệu JSON theo giá trị, không phụ thuộc thứ tự khoá |
 | `recipe-clipboard.ts` | recipe đang sao chép, dùng chung giữa Chỉnh màu và Thư viện |
 | `selection.ts` | vùng chọn trên danh sách có thứ tự: bấm, `Ctrl` + bấm, `Shift` + bấm |
-| `shortcuts.ts` | kiểu mô tả phím tắt; module khai báo, `app/shortcuts` hiển thị |
+| `shortcuts.ts` | kiểu mô tả phím tắt; module khai báo, `app/shortcuts` hiển thị; `isTyping` cho biết phím đang gõ vào ô nhập chữ |

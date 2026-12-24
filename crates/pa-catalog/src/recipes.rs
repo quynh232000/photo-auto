@@ -157,6 +157,18 @@ impl Catalog {
             .collect()
     }
 
+    /// Số ảnh theo từng `engine_version` của recipe, để biết dự án còn ảnh nào của engine màu cũ.
+    ///
+    /// # Errors
+    /// Lỗi SQLite.
+    pub async fn recipe_engines(&self) -> Result<Vec<(String, i64)>> {
+        Ok(
+            sqlx::query_as("SELECT engine_version, COUNT(*) FROM edit_recipe GROUP BY engine_version ORDER BY 1")
+                .fetch_all(&self.pool)
+                .await?,
+        )
+    }
+
     /// Ảnh chưa có recipe trong catalog: `(id, source_path)`, theo id tăng dần.
     ///
     /// Dùng để tìm ảnh có thể khôi phục từ sidecar `.pa.json` sau khi nhập (ADR-04: ảnh đã có

@@ -16,16 +16,18 @@ Rust shell của app desktop (crate `pa-desktop`, thuộc Cargo workspace gốc)
 | `src/job_groups.rs`         | theo dõi các lượt job cùng loại nhóm (phân tích AI, đo ảnh): số ảnh chờ, số lỗi, huỷ mọi lượt đang chờ |
 | `src/measure.rs`            | job `measure_photo` cho Smart Normalize: mở mỗi RAW một lần, lưu số đo màu vào bảng `analysis` và ảnh đo 512 px; đo da ngay trước khi cân, từ ảnh đo đã lưu |
 | `src/proxy.rs`              | định dạng ảnh đo `RGB9E5` (`cache/normalize/<file_hash>.rgb9e5`, ~0,7 MB mỗi ảnh): đọc, ghi, thu nhỏ |
+| `src/baseline.rs`           | nền phơi sáng của từng ảnh: đo từ JPEG của máy một lần, lưu vào bảng `analysis`, mọi nơi đọc cùng một số |
+| `src/engine.rs`             | đếm ảnh còn dùng engine màu cũ; chuyển cả dự án sang engine mới trong một giao dịch |
 | `src/normalize.rs`          | cân theo cảnh (05 §5): chạy `pa-normalize`, ghi cảnh và `recipe.normalize`; chỉnh, khoá, tách, gộp cảnh; đổi mục tiêu; áp phần chỉnh của một ảnh cho cả cảnh |
 | `src/normalize_report.rs`   | chỉ biên dịch khi test: đo độ đều trong cảnh trên một dự án thật (xem dưới) |
-| `src/develop.rs`            | tạo & cache đĩa `WorkingImage` (RGBA16F Rec.2020, đã khôi phục vùng cháy) từ `pa-raw` + `pa-color`; dựng mask Highlights / Shadows |
+| `src/develop.rs`            | tạo & cache đĩa `WorkingImage` (RGBA16F Rec.2020, đã khôi phục vùng cháy) từ `pa-raw` + `pa-color`; dựng mask Highlights / Shadows. Cache tối đa 20 GB và không quá nửa chỗ còn dành được (`fs4` đọc dung lượng trống), đầy thì bỏ ảnh lâu không mở nhất |
 | `src/frame_server.rs`       | máy chủ HTTP loopback có token phiên (ADR-09): khung ảnh `RGBA16F`, ảnh đo `RGB9E5` và mask tông `RG32F` của cả hai |
 | `src/presets.rs`            | lưu/xoá preset JSON, áp preset hàng loạt theo 05 §3, nhập preset Lightroom `.xmp`           |
 | `src/sidecar.rs`            | sidecar `.pa.json` (ADR-04): ghi tay, tự ghi khi bật thiết lập dự án, tìm ảnh chưa chỉnh có sidecar và khôi phục (catalog thắng) |
 | `src/project_settings.rs`   | `ProjectSettings` gửi UI (tự ghi sidecar…), đọc/ghi bảng `project_setting` của catalog       |
 | `src/luts.rs`               | kho LUT `.cube` theo nội dung (`<project>/luts/<sha256>.cube`), tra theo `lut_ref.hash` cho preview và xuất |
 | `src/protocol.rs`           | handler giao thức `pa://` phục vụ ảnh cache nhỏ (`thumbs/`, `previews/`) theo ADR-09        |
-| `src/commands.rs`           | lệnh cho UI: `app_info`, `pick_folder`, `project_*` (gồm `project_settings_*`), `library_*` (gồm `library_sidecar_candidates`, `library_restore_sidecars`), `develop_*`, `presets_*`, `export_*`, `ai_status`, `ai_restart`, `analysis_*`, `culling_*`, `normalize_*` |
+| `src/commands.rs`           | lệnh cho UI: `app_info`, `pick_folder`, `project_*` (gồm `project_settings_*`), `library_*` (gồm `library_sidecar_candidates`, `library_restore_sidecars`), `develop_*`, `presets_*`, `export_*`, `ai_status`, `ai_restart`, `analysis_*`, `culling_*`, `normalize_*`, `engine_status`, `engine_upgrade` |
 | `tauri.conf.json`           | cấu hình Tauri: cửa sổ, CSP, dev URL, icon. **Không** có `productName` (ADR-11)             |
 | `tauri.brand.conf.json`     | sinh tự động từ `config/brand.json` (`pnpm brand-config`), gitignore                        |
 | `capabilities/default.json` | quyền của cửa sổ chính                                                                      |

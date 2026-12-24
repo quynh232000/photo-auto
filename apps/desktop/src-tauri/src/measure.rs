@@ -5,16 +5,22 @@
 //! - Job [`JOB_MEASURE_PHOTO`] không cần AI, nên chạy được cả trên máy chưa có model.
 //! - Đo da thì cần khuôn mặt, mà kết quả nhận diện mặt có thể tới sau. Vì vậy phần này làm ngay trước
 //!   khi cân ([`skin_samples`]), từ ảnh đo đã lưu, chứ không cần thêm một lượt job.
+//! - Job cũng đo luôn nền phơi sáng của ảnh ([`crate::baseline`]), vì đã có sẵn điểm ảnh trong tay.
 //! - Job không ghi ảnh làm việc đầy đủ của Develop (`cache/develop/`, 35–90 MB mỗi ảnh): đo cả đám cưới
 //!   sẽ ghi hàng trăm GB.
+//!
+//! Bộ cân tính cho engine màu 2, nên ảnh nguồn JPEG được đo trên ảnh làm việc của engine đó
+//! ([`crate::develop::cache_name`]).
 
 use crate::ai::KIND_FACES;
-use crate::develop::{load_working_image, source_error};
+use crate::baseline;
+use crate::develop::{cache_name, load_working_image, source_error};
 use crate::job_groups;
 use crate::proxy::{self, Proxy};
 use pa_ai::{Analyzer, Face};
 use pa_catalog::{AnalysisKey, Catalog, Flag, NewAnalysis, NewJob, Photo, PhotoFilter, PhotoId, ResourceClass};
 use pa_catalog::{DecodeSupport, StoredAnalysis};
+use pa_color::Engine;
 use pa_jobs::{JobContext, JobError, JobRunner};
 use pa_normalize::{
     COLOR_STAT_REF, CameraWhite, ColorStats, ImageView, MEASURE_EDGE, SkinSample, measure_color, measure_skin,
@@ -120,7 +126,7 @@ pub async fn enqueue_missing(catalog: &Catalog, runner: &JobRunner) -> Result<Me
     let photos = catalog.photos(&usable_photos()).await.map_err(|e| e.to_string())?;
     let jobs: Vec<NewJob> = photos
         .iter()
-        .filter(|p| unmeasured.contains_key(&p.id) || !have.contains(&p.file_hash))
+        .filter(|p| unmeasured.contains_key(&p.id) || !have.contains(&cache_name(p, Engine::V2)))
         .map(|p| {
             NewJob::new(
                 JOB_MEASURE_PHOTO,
@@ -170,7 +176,8 @@ pub async fn progress(catalog: &Catalog) -> Result<MeasureProgress, String> {
     })
 }
 
-/// Handler job [`JOB_MEASURE_PHOTO`]: giải mã, thu nhỏ, đo, ghi ảnh đo rồi ghi số đo.
+/// Handler job [`JOB_MEASURE_PHOTO`]: giải mã, thu nhỏ, đo, ghi ảnh đo rồi ghi số đo. Ảnh đã nhận diện mặt thì
+/// đo luôn da, vì số đo da cũ lấy từ ảnh đo cũ.
 ///
 /// Ghi ảnh đo trước: nếu app tắt giữa chừng thì số đo chưa có, và lượt sau làm lại từ đầu.
 ///
@@ -201,24 +208,56 @@ pub fn run_measure_photo(catalog: &Catalog, ctx: &JobContext) -> Result<(), JobE
         stats: measure_color(view, white),
     };
     Proxy::pack(&small)
-        .write(&proxy::path(&catalog.paths().normalize, &photo.file_hash))
+        .write(&proxy::path(
+            &catalog.paths().normalize,
+            &cache_name(&photo, Engine::V2),
+        ))
         .map_err(|e| fail(format!("không ghi được ảnh đo: {e}")))?;
-    let item = NewAnalysis {
+    if ctx
+        .block_on(baseline::of_photo(catalog, &photo))
+        .map_err(fail)?
+        .is_none()
+    {
+        let measured = [(photo.clone(), baseline::measure(&photo, catalog.paths(), &small))];
+        ctx.block_on(baseline::remember(catalog, &measured)).map_err(fail)?;
+    }
+
+    let item = |kind: &str, model_ref: String, payload| NewAnalysis {
         photo_id: id,
-        kind: KIND_COLOR.to_string(),
-        model_ref: COLOR_STAT_REF.to_string(),
+        kind: kind.to_string(),
+        model_ref,
         input_hash: photo.file_hash.clone(),
-        payload: serde_json::to_value(&record).map_err(|e| fail(e.to_string()))?,
+        payload,
         data: None,
     };
-    ctx.block_on(catalog.save_analyses(&[item]))
+    let stats = serde_json::to_value(&record).map_err(|e| fail(e.to_string()))?;
+    let mut items = vec![item(KIND_COLOR, COLOR_STAT_REF.to_string(), stats)];
+    if let Some(faces) = ctx.block_on(faces_of(catalog, &photo)).map_err(fail)? {
+        items.push(item(
+            KIND_SKIN,
+            skin_ref(),
+            json!({ "samples": measure_skin(view, &faces) }),
+        ));
+    }
+    ctx.block_on(catalog.save_analyses(&items))
         .map_err(|e| fail(format!("không ghi được số đo: {e}")))
+}
+
+/// Các khuôn mặt đã nhận diện được trên ảnh; `None` khi chưa phân tích AI.
+async fn faces_of(catalog: &Catalog, photo: &Photo) -> Result<Option<Vec<Face>>, String> {
+    let rows = catalog.analyses(photo.id).await.map_err(|e| e.to_string())?;
+    let model = Analyzer::faces_model_ref();
+    rows.into_iter()
+        .find(|r| r.kind == KIND_FACES && r.model_ref == model && r.input_hash == photo.file_hash)
+        .map(|mut r| parse(r.photo_id, r.payload["faces"].take()))
+        .transpose()
 }
 
 /// Giải mã file gốc kèm thông tin WB và số serial của máy. File chỉ có JPEG thì không biết WB lúc chụp.
 fn open(photo: &Photo) -> Result<(WorkingImage, CameraWhite, String), String> {
     if photo.decode_support == DecodeSupport::PreviewOnly {
-        return Ok((load_working_image(photo)?, CameraWhite::SRGB, String::new()));
+        let image = load_working_image(photo, Engine::V2)?;
+        return Ok((image, CameraWhite::SRGB, String::new()));
     }
     let mut raw = RawFile::open(Path::new(&photo.source_path)).map_err(|e| source_error(&e.into()))?;
     let color = raw.camera_color();
@@ -243,25 +282,26 @@ pub async fn color_records(catalog: &Catalog) -> Result<HashMap<PhotoId, ColorRe
         .collect()
 }
 
-/// Số đo da của mọi ảnh đã nhận diện mặt. Ảnh chưa đo da thì đo ngay từ ảnh đo rồi lưu lại, nên lần
-/// gọi đầu sau khi phân tích AI mất vài ms mỗi ảnh, các lần sau chỉ đọc catalog. Ảnh chưa có ảnh đo
+/// Số đo da của các ảnh đã nhận diện mặt trong `photos`. Ảnh chưa đo da thì đo ngay từ ảnh đo rồi lưu lại, nên
+/// lần gọi đầu sau khi phân tích AI mất vài ms mỗi ảnh, các lần sau chỉ đọc catalog. Ảnh chưa có ảnh đo
 /// thì không có trong kết quả.
 ///
 /// # Errors
 /// Lỗi catalog, hoặc kết quả đã lưu không đọc được, dạng chuỗi.
-pub async fn skin_samples(catalog: &Catalog) -> Result<HashMap<PhotoId, Vec<SkinSample>>, String> {
+pub async fn skin_samples(catalog: &Catalog, photos: &[Photo]) -> Result<HashMap<PhotoId, Vec<SkinSample>>, String> {
     let model_ref = skin_ref();
     let mut samples = HashMap::new();
     for row in rows(catalog, KIND_SKIN, &model_ref).await? {
         let mut payload = row.payload;
         samples.insert(row.photo_id, parse(row.photo_id, payload["samples"].take())?);
     }
+    let by_id: HashMap<PhotoId, &Photo> = photos.iter().map(|p| (p.id, p)).collect();
     let mut pending = Vec::new();
     for row in rows(catalog, KIND_FACES, &Analyzer::faces_model_ref()).await? {
-        if !samples.contains_key(&row.photo_id) {
+        if let Some(photo) = by_id.get(&row.photo_id).filter(|p| !samples.contains_key(&p.id)) {
             let mut payload = row.payload;
             let faces: Vec<Face> = parse(row.photo_id, payload["faces"].take())?;
-            pending.push((row.photo_id, row.input_hash, faces));
+            pending.push(((*photo).clone(), faces));
         }
     }
     if pending.is_empty() {
@@ -274,36 +314,36 @@ pub async fn skin_samples(catalog: &Catalog) -> Result<HashMap<PhotoId, Vec<Skin
         .map_err(|e| e.to_string())?;
     let items: Vec<NewAnalysis> = measured
         .iter()
-        .map(|(photo_id, hash, skin)| NewAnalysis {
-            photo_id: *photo_id,
+        .map(|(photo, skin)| NewAnalysis {
+            photo_id: photo.id,
             kind: KIND_SKIN.to_string(),
             model_ref: model_ref.clone(),
-            input_hash: hash.clone(),
+            input_hash: photo.file_hash.clone(),
             payload: json!({ "samples": skin }),
             data: None,
         })
         .collect();
     catalog.save_analyses(&items).await.map_err(|e| e.to_string())?;
-    samples.extend(measured.into_iter().map(|(id, _, skin)| (id, skin)));
+    samples.extend(measured.into_iter().map(|(photo, skin)| (photo.id, skin)));
     Ok(samples)
 }
 
 /// Đo da trên các ảnh đo trong `dir`, song song. Bỏ qua ảnh chưa có ảnh đo.
-fn measure_faces(dir: &Path, photos: Vec<(PhotoId, String, Vec<Face>)>) -> Vec<(PhotoId, String, Vec<SkinSample>)> {
+fn measure_faces(dir: &Path, photos: Vec<(Photo, Vec<Face>)>) -> Vec<(Photo, Vec<SkinSample>)> {
     photos
         .into_par_iter()
-        .filter_map(|(id, hash, faces)| {
+        .filter_map(|(photo, faces)| {
             if faces.is_empty() {
-                return Some((id, hash, Vec::new()));
+                return Some((photo, Vec::new()));
             }
-            let proxy = Proxy::read(&proxy::path(dir, &hash))?;
+            let proxy = Proxy::read(&proxy::path(dir, &cache_name(&photo, Engine::V2)))?;
             let rgb = proxy.unpack();
             let view = ImageView {
                 width: proxy.width as usize,
                 height: proxy.height as usize,
                 rgb: &rgb,
             };
-            Some((id, hash, measure_skin(view, &faces)))
+            Some((photo, measure_skin(view, &faces)))
         })
         .collect()
 }
@@ -421,7 +461,8 @@ mod tests {
         assert!(p.error.is_some_and(|e| e.contains("3.jpg")), "lỗi nêu tên file");
         let colors = color_records(&cat).await.expect("số đo");
         assert!((colors[&ids[0]].stats.gray[0]).abs() < 0.01, "ảnh xám ra trung tính");
-        let file = proxy::path(&cat.paths().normalize, "0000000000000001");
+        // Ảnh nguồn JPEG được đo trên ảnh làm việc của engine 2.
+        let file = proxy::path(&cat.paths().normalize, "0000000000000001-film");
         assert_eq!(Proxy::read(&file).map(|p| (p.width, p.height)), Some((60, 40)));
 
         // Người dùng dọn cache: số đo còn nhưng ảnh đo mất, chỉ ảnh đó (và ảnh lỗi) được xếp lại.
@@ -462,7 +503,11 @@ mod tests {
         let (_tmp, cat, runner, ids) = project().await;
         enqueue_missing(&cat, &runner).await.expect("xếp hàng");
         runner.wait_idle().await.expect("chờ xong");
-        assert!(skin_samples(&cat).await.expect("da").is_empty(), "chưa có khuôn mặt");
+        let photos = cat.photos(&PhotoFilter::default()).await.expect("ảnh");
+        assert!(
+            skin_samples(&cat, &photos).await.expect("da").is_empty(),
+            "chưa có khuôn mặt"
+        );
 
         let face = json!({ "score": 0.9, "bbox": [0.3, 0.2, 0.4, 0.6],
             "landmarks": [0.42, 0.42, 0.58, 0.42, 0.5, 0.52, 0.44, 0.65, 0.56, 0.65] });
@@ -478,13 +523,20 @@ mod tests {
         cat.save_analyses(&[faces(0, vec![face.clone()]), faces(1, vec![]), faces(3, vec![face])])
             .await
             .expect("ghi mặt");
-        let first = skin_samples(&cat).await.expect("da");
+        let first = skin_samples(&cat, &photos).await.expect("da");
         assert_eq!((first.len(), first[&ids[0]].len(), first[&ids[1]].len()), (2, 1, 0));
+        // Vẽ lại vùng da này bằng nền mặc định của ảnh JPEG thì ra đúng mức 100 trong file.
+        let film = pa_color::ToneMap::film(pa_color::NOMINAL_BASELINE_EV, 0.0);
+        let lit = first[&ids[0]][0].luminance * pa_color::NOMINAL_BASELINE_EV.exp2();
         let expected = pa_color::srgb_to_linear(100.0 / 255.0);
-        assert!((first[&ids[0]][0].luminance - expected).abs() < 0.01);
+        assert!(
+            (film.eval(lit) - expected).abs() < 0.01,
+            "{} so với {expected}",
+            film.eval(lit)
+        );
 
         // Lần sau đọc thẳng từ catalog, không cần ảnh đo nữa.
         std::fs::remove_dir_all(&cat.paths().normalize).expect("xoá cache");
-        assert_eq!(skin_samples(&cat).await.expect("da"), first);
+        assert_eq!(skin_samples(&cat, &photos).await.expect("da"), first);
     }
 }

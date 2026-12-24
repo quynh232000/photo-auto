@@ -8,7 +8,7 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import { useLocation } from "react-router";
-import type { KeyName, Shortcut, ShortcutScreen } from "@/core/lib/shortcuts";
+import { isTyping, type KeyName, type Shortcut, type ShortcutScreen } from "@/core/lib/shortcuts";
 import { IconButton, Kbd, Segmented } from "@/core/ui";
 import { BURST_SHORTCUTS } from "@/modules/culling";
 import { CROP_SHORTCUTS, DEVELOP_SHORTCUTS } from "@/modules/develop";
@@ -51,12 +51,6 @@ function keyName(e: KeyboardEvent): KeyName {
   if (digit) return digit;
   if (e.code === "Slash") return "?";
   return SPECIAL[e.key] ?? (e.key.length === 1 ? e.key.toUpperCase() : e.key);
-}
-
-/** Đang gõ chữ trong ô nhập liệu. */
-function isTyping(target: EventTarget | null): boolean {
-  if (target instanceof HTMLInputElement) return !["range", "checkbox"].includes(target.type);
-  return target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement;
 }
 
 /**

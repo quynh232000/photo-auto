@@ -1,8 +1,10 @@
 /**
  * @module gl-pipeline/math
  * Phép toán CPU chuẩn bị uniform cho WebGL2, khớp 1-1 với `crates/pa-color`:
- * - Ma trận gộp WB (Planck/Kim 2002 + Bradford CAT) và Exposure `2^EV` trên Rec.2020.
+ * - Ma trận gộp WB (Planck/Kim 2002 + Bradford CAT) và Exposure `2^EV` trên Rec.2020, EV gồm nền
+ *   phơi sáng của ảnh.
  * - Mức đổi sáng của Highlights / Shadows / Whites / Blacks (bước 4) từ thanh trượt.
+ * - Đường cong Tương phản + tone map (bước 5–6) theo engine của recipe.
  * - Bảng đường cong tông màu 1024 mẫu (tham số + spline Fritsch–Carlson đơn điệu).
  */
 import type { EditRecipe, ParametricCurve, ToneCurve } from "./types";
@@ -104,9 +106,69 @@ function tempTintToXyz(temp: number, tint: number): [number, number, number] {
   return uvToXyz(u0 + nx * duv, v0 + ny * duv);
 }
 
-/** Phơi sáng hiệu dụng của bước 3 (EV): lớp chuẩn hoá cộng chỉnh tay. */
-function effectiveEv(recipe: EditRecipe): number {
-  return recipe.normalize.ev * recipe.normalize.strength + recipe.basic.exposure;
+/** Thế hệ engine màu của một recipe (khớp `pa_color::Engine`): 1 = Reinhard, 2 = có nền phơi sáng. */
+export type Engine = 1 | 2;
+
+/**
+ * Nền phơi sáng (EV) dùng khi chưa đo được ảnh, và của mọi ảnh nguồn JPEG (khớp
+ * `pa_color::NOMINAL_BASELINE_EV`).
+ */
+export const NOMINAL_BASELINE_EV = 1.2;
+
+/**
+ * Engine màu của recipe, suy từ số `major` của `engine_version`; bản lạ dùng engine mới nhất.
+ * @param recipe công thức chỉnh sửa
+ */
+export function engineOf(recipe: Pick<EditRecipe, "engine_version">): Engine {
+  return recipe.engine_version.split(".")[0] === "1" ? 1 : 2;
+}
+
+/**
+ * Tổng EV nhân vào ảnh ở bước 3: nền phơi sáng của ảnh + lớp chuẩn hoá + chỉnh tay.
+ * @param recipe công thức chỉnh sửa
+ * @param baselineEv nền phơi sáng của ảnh (EV); engine 1 không dùng
+ */
+function totalEv(recipe: EditRecipe, baselineEv: number): number {
+  const { normalize, basic } = recipe;
+  const base = engineOf(recipe) === 1 ? 0 : baselineEv;
+  return base + normalize.ev * normalize.strength + basic.exposure;
+}
+
+/** Tham số bước 5–6 cho shader hiển thị (khớp `pa_color::ToneMap`). */
+export interface ToneUniforms {
+  /** Chọn nhánh công thức trong shader. */
+  engine: Engine;
+  /** Engine 1: `[k, 0, 0]` với `k` là hệ số tương phản. Engine 2: `[power, gain, knee]`. */
+  params: [number, number, number];
+}
+
+/**
+ * Đường cong engine 2 `y = gain · x^power / (x^power + knee)`: ghim xám 0,18 và điểm trắng.
+ * @param exposureEv tổng EV đã nhân vào ảnh, gồm nền phơi sáng
+ * @param contrast thanh Tương phản, -100..100
+ * @returns `[power, gain, knee]`
+ */
+export function filmCurve(exposureEv: number, contrast: number): [number, number, number] {
+  const power = 1.6 * 2 ** (Math.max(-100, Math.min(100, contrast)) / 160);
+  const white = Math.max(2 ** exposureEv, 1.2) ** power;
+  const gray = 0.18 ** power;
+  const knee = ((1 - 0.18) * gray * white) / (0.18 * white - gray);
+  return [power, (white + knee) / white, knee];
+}
+
+/**
+ * Tham số Tương phản + tone map của một recipe trên một ảnh.
+ * @param recipe công thức chỉnh sửa
+ * @param baselineEv nền phơi sáng của ảnh (EV)
+ */
+export function computeToneUniforms(recipe: EditRecipe, baselineEv: number): ToneUniforms {
+  const { contrast } = recipe.basic;
+  const engine = engineOf(recipe);
+  return {
+    engine,
+    params:
+      engine === 1 ? [1 + contrast / 200, 0, 0] : filmCurve(totalEv(recipe, baselineEv), contrast),
+  };
 }
 
 /**
@@ -119,7 +181,7 @@ export function normalizedTemp({ normalize }: EditRecipe): number {
 
 /** Tham số bước 4 cho shader hiển thị (khớp `LocalTone` và `Endpoints` trong `pa_color::zones`). */
 export interface ZoneUniforms {
-  /** Phơi sáng hiệu dụng (EV), cộng vào nền sáng của mask. */
+  /** Tổng phơi sáng (EV, gồm nền của ảnh), cộng vào nền sáng của mask. */
   ev: number;
   /** Mức đổi sáng của Highlights ở trọng số 1 (EV, có dấu). */
   highlights: number;
@@ -136,15 +198,16 @@ export interface ZoneUniforms {
 /**
  * Đổi các thanh trượt của bước 4 (-100..100) sang tham số shader.
  * @param recipe công thức chỉnh sửa
+ * @param baselineEv nền phơi sáng của ảnh (EV)
  */
-export function computeZoneUniforms(recipe: EditRecipe): ZoneUniforms {
+export function computeZoneUniforms(recipe: EditRecipe, baselineEv: number): ZoneUniforms {
   const { highlights, shadows, whites, blacks } = recipe.basic;
   return {
-    ev: effectiveEv(recipe),
+    ev: totalEv(recipe, baselineEv),
     highlights: (highlights / 100) * 1.25,
     shadows: (shadows / 100) * 2,
     whites: (whites / 100) * 1.25,
-    lift: Math.max(0, blacks / 100) * 0.008,
+    lift: Math.max(0, blacks / 100) * (engineOf(recipe) === 1 ? 0.008 : 0.023),
     crush: Math.max(0, -blacks / 100) * 0.015,
   };
 }
@@ -153,8 +216,12 @@ export function computeZoneUniforms(recipe: EditRecipe): ZoneUniforms {
  * Tính ma trận gộp bước 2 (WB Bradford) + bước 3 (Exposure `2^EV`) dưới dạng mảng 9 phần tử
  * theo thứ tự cột (column-major) để truyền thẳng cho `gl.uniformMatrix3fv(..., false, mat)`.
  * @param recipe công thức chỉnh sửa
+ * @param baselineEv nền phơi sáng của ảnh (EV)
  */
-export function computeWbExposureMat3ColMajor(recipe: EditRecipe): Float32Array {
+export function computeWbExposureMat3ColMajor(
+  recipe: EditRecipe,
+  baselineEv: number,
+): Float32Array {
   const temp = Math.max(2000, Math.min(25000, normalizedTemp(recipe) + recipe.basic.temp_offset));
   const tint = Math.max(
     -150,
@@ -170,7 +237,7 @@ export function computeWbExposureMat3ColMajor(recipe: EditRecipe): Float32Array 
   ];
   const catXyz = mulMat(BRADFORD_INV, mulMat(diag, BRADFORD));
   const m = mulMat(XYZ_TO_REC2020, mulMat(catXyz, REC2020_TO_XYZ));
-  const s = 2 ** effectiveEv(recipe);
+  const s = 2 ** totalEv(recipe, baselineEv);
 
   // Chuyển sang column-major cho GLSL `mat3`.
   return new Float32Array([

@@ -7,6 +7,10 @@
 //!
 //! Chỉ phục vụ tên file `<hex>.jpg` nằm trong `cache/thumbs` hoặc `cache/previews` để chặn
 //! hoàn toàn truy cập ngoài thư mục cache. Ảnh lớn (f16 working image) **không** đi qua đây.
+//!
+//! Phản hồi cho phép mọi origin đọc điểm ảnh (CORS): màn Chỉnh màu đưa preview lên WebGL để hiện ảnh trong
+//! lúc chờ RAW, và WebGL từ chối ảnh khác origin không có header này. Chỉ trang trong cửa sổ app gọi được
+//! `pa://` nên không mở thêm quyền cho ai.
 
 use crate::state::AppState;
 use tauri::http::{Request, Response, StatusCode, header};
@@ -62,6 +66,7 @@ pub fn handle_pa_protocol<R: tauri::Runtime>(
         Ok(bytes) => Response::builder()
             .status(StatusCode::OK)
             .header(header::CONTENT_TYPE, "image/jpeg")
+            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
             .header(header::CACHE_CONTROL, "public, max-age=31536000, immutable")
             .body(bytes)
             .unwrap_or_else(|_| Response::new(Vec::new())),

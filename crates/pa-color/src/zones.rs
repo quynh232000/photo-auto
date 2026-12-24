@@ -21,9 +21,10 @@
 //!
 //! Preview GPU (`packages/gl-pipeline`) nhận đúng [`ToneMask`] từ Rust và chạy lại công thức của
 //! [`LocalTone`] và [`Endpoints`] trong shader; golden test ADR-03 giữ hai bên khớp nhau. Đổi hằng
-//! số ở đây phải đổi cả `packages/gl-pipeline/src/shaders.ts`.
+//! số ở đây phải đổi cả `packages/gl-pipeline/src/{shaders,math}.ts`.
 
 use crate::matrix::Mat3;
+use crate::tone::Engine;
 use rayon::prelude::*;
 
 /// Cạnh dài của lưới mask (điểm). Ảnh nhỏ hơn thì lưới bằng đúng kích thước ảnh.
@@ -52,8 +53,14 @@ const SHADOWS_RANGE: [f32; 2] = [-4.5, 0.5];
 const WHITES_EV: f32 = 1.25;
 /// Khoảng chuyển của trọng số Whites (EV so với xám trung tính): 0 ở đầu thấp, 1 ở đầu cao.
 const WHITES_RANGE: [f32; 2] = [0.5, 3.5];
-/// Mức nâng điểm đen khi Blacks = +100 (giá trị scene-linear cộng vào đen tuyệt đối).
-const BLACKS_LIFT: f32 = 0.008;
+/// Mức nâng điểm đen khi Blacks = +100 (giá trị scene-linear cộng vào đen tuyệt đối), theo engine. Chân
+/// đường cong của engine 2 dốc hơn nên cần cộng nhiều hơn để đen hiện cùng một mức (~22/255).
+const fn blacks_lift(engine: Engine) -> f32 {
+    match engine {
+        Engine::V1 => 0.008,
+        Engine::V2 => 0.023,
+    }
+}
 /// Mức hạ điểm đen khi Blacks = −100 (giá trị scene-linear trừ đi, có chân mềm).
 const BLACKS_CRUSH: f32 = 0.015;
 /// Blacks hết tác dụng từ giá trị scene-linear này (nửa mức xám trung tính).
@@ -460,10 +467,10 @@ pub(crate) struct Endpoints {
 
 impl Endpoints {
     /// `whites`, `blacks`: −100..=100.
-    pub(crate) fn new(whites: f32, blacks: f32) -> Self {
+    pub(crate) fn new(engine: Engine, whites: f32, blacks: f32) -> Self {
         Self {
             whites: whites / 100.0 * WHITES_EV,
-            lift: (blacks / 100.0).max(0.0) * BLACKS_LIFT,
+            lift: (blacks / 100.0).max(0.0) * blacks_lift(engine),
             crush: (-blacks / 100.0).max(0.0) * BLACKS_CRUSH,
         }
     }
@@ -729,26 +736,28 @@ mod tests {
     /// Whites/Blacks: giữ thứ tự tông, không ra số âm, không đụng vùng giữa.
     #[test]
     fn endpoints_are_monotonic_and_leave_midtones() {
-        for whites in [-100.0f32, 0.0, 100.0] {
-            for blacks in [-100.0f32, 0.0, 100.0] {
-                let e = Endpoints::new(whites, blacks);
-                let mut prev = e.eval(0.0);
-                assert!(prev >= 0.0);
-                for i in 0..40_000 {
-                    let v = e.eval((-16.0 + i as f32 * 0.0006).exp2());
-                    assert!(v >= prev, "w={whites} b={blacks} i={i}: {v} < {prev}");
-                    prev = v;
+        for engine in [Engine::V1, Engine::V2] {
+            for whites in [-100.0f32, 0.0, 100.0] {
+                for blacks in [-100.0f32, 0.0, 100.0] {
+                    let e = Endpoints::new(engine, whites, blacks);
+                    let mut prev = e.eval(0.0);
+                    assert!(prev >= 0.0);
+                    for i in 0..40_000 {
+                        let v = e.eval((-16.0 + i as f32 * 0.0006).exp2());
+                        assert!(v >= prev, "{engine:?} w={whites} b={blacks} i={i}: {v} < {prev}");
+                        prev = v;
+                    }
+                    assert!((e.eval(0.18) - 0.18).abs() < 1e-6, "xám trung tính đứng yên");
                 }
-                assert!((e.eval(0.18) - 0.18).abs() < 1e-6, "xám trung tính đứng yên");
             }
+            assert_eq!(Endpoints::new(engine, 0.0, 0.0).eval(0.5), 0.5);
+            assert_eq!(
+                Endpoints::new(engine, 0.0, 100.0).eval(0.0),
+                blacks_lift(engine),
+                "đen tuyệt đối được nâng"
+            );
+            assert_eq!(Endpoints::new(engine, 0.0, -100.0).eval(0.0), 0.0);
         }
-        assert_eq!(Endpoints::new(0.0, 0.0).eval(0.5), 0.5);
-        assert_eq!(
-            Endpoints::new(0.0, 100.0).eval(0.0),
-            BLACKS_LIFT,
-            "đen tuyệt đối được nâng"
-        );
-        assert_eq!(Endpoints::new(0.0, -100.0).eval(0.0), 0.0);
     }
 
     #[test]

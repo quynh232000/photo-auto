@@ -12,9 +12,10 @@
 //! - **LUT sáng tạo** (`lut_ref`, bước 10) tra trong kho LUT của dự án ([`crate::luts`]); ảnh
 //!   tham chiếu LUT không có trong dự án bị báo lỗi, không xuất sai màu so với preview.
 
+use crate::baseline;
 use crate::develop::source_error;
 use crate::luts::LutCache;
-use pa_catalog::{Catalog, DecodeSupport, JobGroup, JobGroupId, JobStatus, PhotoId};
+use pa_catalog::{Catalog, DecodeSupport, JobGroup, JobGroupId, JobStatus, Photo, PhotoId};
 use pa_color::{EditRecipe, Lut3D};
 use pa_jobs::{JobContext, JobError, JobRunner, NewJob, ResourceClass};
 use pa_render::{
@@ -219,7 +220,17 @@ pub fn run_export_photo(catalog: &Catalog, luts: &Mutex<LutCache>, ctx: &JobCont
 
     let source_path = Path::new(&photo.source_path);
     let rendered = match photo.decode_support {
-        DecodeSupport::Full => render_raw_to_file(source_path, &recipe, creative_lut, &dest_path, &payload.profile),
+        DecodeSupport::Full => {
+            let baseline_ev = baseline_ev(catalog, ctx, &photo)?;
+            render_raw_to_file(
+                source_path,
+                &recipe,
+                baseline_ev,
+                creative_lut,
+                &dest_path,
+                &payload.profile,
+            )
+        }
         DecodeSupport::PreviewOnly => {
             let jpeg_path = photo.sidecar_jpeg_path.as_deref().map(Path::new).unwrap_or(source_path);
             render_jpeg_to_file(jpeg_path, &recipe, creative_lut, &dest_path, &payload.profile)
@@ -228,6 +239,18 @@ pub fn run_export_photo(catalog: &Catalog, luts: &Mutex<LutCache>, ctx: &JobCont
     rendered.map_err(|e| JobError::fatal(format!("{}: {}", photo.source_path, source_error(&e))))?;
     ctx.set_result(json!({ "outcome": "written", "path": dest_path }));
     Ok(())
+}
+
+/// Nền phơi sáng của ảnh RAW sắp xuất. Hầu hết ảnh đã được đo khi mở hoặc khi cân; ảnh xuất ngay sau khi nhập thì
+/// đo tại đây, tốn thêm một lần giải nén RAW (~0,1–0,3 s).
+fn baseline_ev(catalog: &Catalog, ctx: &JobContext, photo: &Photo) -> Result<f32, JobError> {
+    let fail = |e: String| JobError::fatal(format!("{}: {e}", photo.source_path));
+    if let Some(ev) = ctx.block_on(baseline::of_photo(catalog, photo)).map_err(fail)? {
+        return Ok(ev);
+    }
+    let measured = [(photo.clone(), baseline::decode_and_measure(photo, catalog.paths()))];
+    let known = ctx.block_on(baseline::remember(catalog, &measured)).map_err(fail)?;
+    Ok(known.get(photo).unwrap_or(measured[0].1.ev))
 }
 
 /// Dựng báo cáo của một lô từ nhóm job và số đếm trong DB.

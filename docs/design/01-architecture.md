@@ -116,7 +116,7 @@ Moc Studio là một **ứng dụng desktop local-first**. Mọi việc nặng (
   | `catalog.db` (SQLite, WAL) | dự án, ảnh, EXIF đã parse, cờ/sao, điểm AI, embedding (BLOB f16), cụm, EditRecipe (JSON + version), job, profile xuất | một catalog cho mỗi dự án (job chụp), dễ sao lưu và chuyển máy. Kèm **một DB toàn cục nhỏ** (`global.db` trong thư mục app) cho preset, cài đặt, danh sách dự án gần đây (chốt 2026-12-12) |
   | `<catalog>/cache/thumbs` | thumbnail 320 px WebP | sinh lúc nhập |
   | `<catalog>/cache/previews` | preview 2048 px từ embedded JPEG | cho lưới/culling |
-  | `<catalog>/cache/develop` | ảnh làm việc half-size, linear, f16 nén zstd | LRU, có ngân sách dung lượng (mặc định 20 GB) |
+  | `<catalog>/cache/develop` | ảnh làm việc half-size, linear, f16, không nén (~48 MB với máy 24 MP) | LRU theo lần mở cuối: tối đa 20 GB và không quá nửa chỗ ổ đĩa còn dành được cho nó |
   | `<catalog>/cache/normalize` | ảnh đo 512 px, linear, RGB9E5 | ~0,7 MB mỗi ảnh; xoá thì lần Cân sau đo lại |
   | `<catalog>/masks` | mask AI và mask cọ (PNG 8-bit / RLE) | tham chiếu từ EditRecipe theo hash |
   | `<catalog>/luts` | LUT sáng tạo `.cube`, tên file `<sha256>.cube` | chép vào lúc chọn LUT; `lut_ref.hash` = `sha256:<hex>`. Preview và xuất đều đọc từ đây, không phụ thuộc file gốc |
@@ -210,6 +210,10 @@ Moc Studio là một **ứng dụng desktop local-first**. Mọi việc nặng (
     - Sai số của chính LUT 65³ so với tính trực tiếp: ΔE TB 0,019, P99 0,31, max 2,3 (chỉ vài điểm ảnh ở recipe cực đoan). Sai số này là một phần của đặc tả, không phải độ lệch giữa hai engine.
   - Hệ quả: cần golden test "nướng vs tính trực tiếp" để kích thước LUT không bị giảm âm thầm. Có thể tăng lên 97³ nếu người dùng thấy dải màu (banding) ở HSL.
   - Chi tiết: [spikes/color-equivalence](../../spikes/color-equivalence/README.md).
+- **Bổ sung (2026-12-24): engine màu 2, ảnh mặc định sáng như JPEG của máy.** Trước đó ảnh vừa mở tối hơn JPEG của máy khoảng 1,8 EV.
+  - Mỗi ảnh có một **nền phơi sáng** đo từ JPEG nhúng, và đường cong tone map mới có điểm trắng bằng mức cảm biến bão hoà. Công thức và số đo: [05 §2](./05-pipeline-spec.md#2-pipeline-màu-color-pipeline).
+  - Hai engine cùng tồn tại, chọn theo `engine_version` của recipe; golden test phủ cả hai (32 ca). Recipe cũ ra đúng từng điểm ảnh như trước. Dự án cũ chỉ đổi khi người dùng bấm chuyển, và chuyển cả dự án một lần.
+  - *Phương án khác:* tra bảng theo dòng máy (sai với ISO mở rộng và chế độ chừa sáng, máy mới phải chờ cập nhật); ép ảnh khớp hẳn JPEG bằng đường cong đo riêng từng ảnh (Phơi sáng và Contrast mất nghĩa ổn định giữa các ảnh).
 - **Why:** bản gốc dùng WebGL cho preview và libvips cho xuất. Libvips không có các phép kiểu Lightroom (tone curve tham số, HSL, highlights/shadows cục bộ, 3D LUT tứ diện), nên hai engine sẽ cho ra hai màu khác nhau. Lệch giữa màn hình và file xuất là lỗi tệ nhất với photographer.
 - **Alternatives considered:** render preview bằng Rust/wgpu rồi stream frame lên webview (độ trễ IPC, khó đạt 50 fps). Chỉ dùng WGSL qua WebGPU trong webview (WebGPU trên WKWebView/WebView2 chưa đủ ổn định để làm nền tảng; xem lại năm 2027).
 

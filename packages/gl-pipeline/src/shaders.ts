@@ -6,6 +6,8 @@
  *   Creative 3D LUT) vào atlas 2D kích thước `(65*65) × 65` (RGBA32F).
  * - `DISPLAY_FRAG`: chạy bước 2–6 trên texture `RGBA16F` Rec.2020 tuyến tính, tra LUT nướng
  *   65³ bằng nội suy tứ diện tự viết (`texelFetch`), và xuất sRGB OETF (bước 12).
+ * - `SCENE_FROM_DISPLAY_FRAG`: chiều ngược, đưa ảnh sRGB đã hiển thị (JPEG của máy) về Rec.2020
+ *   tuyến tính như ảnh làm việc.
  */
 
 /** Vertex shader toàn màn hình cho WebGL2 (3 đỉnh không cần VBO). */
@@ -221,7 +223,7 @@ const float MIN_LUMINANCE = 1.0 / 16384.0;
 uniform sampler2D uToneMask;
 // (Highlights, Shadows): mức đổi sáng ở trọng số 1 (EV, có dấu).
 uniform vec2 uLocalEv;
-// Phơi sáng hiệu dụng (EV).
+// Tổng phơi sáng (EV), gồm nền của ảnh.
 uniform float uEv;
 // (Whites EV, nâng điểm đen, hạ điểm đen).
 uniform vec3 uEndpoints;
@@ -257,12 +259,39 @@ float endpoints(float x) {
 }
 `;
 
+/** Bước 5–6: Tương phản + tone map từng kênh (khớp `crates/pa-color/src/tone.rs`). */
+const TONE_GLSL = `
+// 1 = Reinhard mở rộng, 2 = đường cong có nền phơi sáng.
+uniform int uEngine;
+// Engine 1: (hệ số tương phản, -, -). Engine 2: (power, gain, knee).
+uniform vec3 uTone;
+
+vec3 toneMap(vec3 c) {
+  c = max(c, vec3(0.0));
+  if (uEngine == 1) {
+    // Contrast log2 quanh mức xám trung tính 0.18, rồi Reinhard chạm 1.0 tại x = 16.
+    if (abs(uTone.x - 1.0) > 1e-6) {
+      c = vec3(
+        (c.r > 0.0) ? (0.18 * exp2(uTone.x * log2(c.r / 0.18))) : 0.0,
+        (c.g > 0.0) ? (0.18 * exp2(uTone.x * log2(c.g / 0.18))) : 0.0,
+        (c.b > 0.0) ? (0.18 * exp2(uTone.x * log2(c.b / 0.18))) : 0.0
+      );
+    }
+    return (c * (1.0 + c / 256.0)) / (1.0 + c);
+  }
+  vec3 q = pow(c, vec3(uTone.x));
+  return uTone.y * q / (q + uTone.z);
+}
+`;
+
 /** Fragment shader hiển thị chính (bước 2–6 + tra LUT 65³ tứ diện + bước 12 sRGB). */
 export const DISPLAY_FRAG = `#version 300 es
 precision highp float;
 
 const int BAKED_SIZE = 65;
-const float REINHARD_WHITE_SQ = 256.0;
+// Lệch về mức thu nhỏ nét hơn khi vẽ ảnh nhỏ lại. Đo trên ảnh cưới 6 MP vẽ còn 1000 px: ở mức này độ nét bằng
+// bản thu nhỏ chuẩn (trung bình theo diện tích), 0 thì mờ, -1 thì răng cưa. Vẽ đúng cỡ 1:1 không bị ảnh hưởng.
+const float SHARP_LOD_BIAS = -0.5;
 
 // Ma trận Rec.2020 tuyến tính → Rec.709 / sRGB tuyến tính (column-major).
 const mat3 REC2020_TO_SRGB = mat3(
@@ -276,7 +305,6 @@ in vec2 vUv;
 uniform sampler2D uImageTex;
 uniform sampler2D uBakedLut;
 uniform mat3 uWbExpMat;
-uniform float uContrastK;
 // UV ảnh xuất (gốc trên-trái) → UV ảnh nguồn: vùng cắt/xoay (đơn vị nếu không cắt).
 uniform mat3 uUvXform;
 // Màu (sRGB đã mã hoá) cho vùng ngoài ảnh nguồn, lộ ra khi xem ảnh xoay trong công cụ cắt.
@@ -287,6 +315,7 @@ out vec4 fragColor;
 
 ${TETRAHEDRAL_GLSL}
 ${ZONES_GLSL}
+${TONE_GLSL}
 
 float linearToSrgb(float v) {
   float x = clamp(v, 0.0, 1.0);
@@ -296,11 +325,12 @@ float linearToSrgb(float v) {
 void main() {
   // Lật trục Y để khớp thứ tự hàng ảnh từ trên xuống dưới, rồi áp vùng cắt/xoay.
   vec2 uv = (uUvXform * vec3(vUv.x, 1.0 - vUv.y, 1.0)).xy;
+  // Đọc trước khi rẽ nhánh: GPU chọn mức thu nhỏ theo chênh lệch uv giữa các điểm đích kề nhau.
+  vec3 c = texture(uImageTex, uv, SHARP_LOD_BIAS).rgb;
   if (any(lessThan(uv, vec2(-1e-3))) || any(greaterThan(uv, vec2(1.001)))) {
     fragColor = vec4(uOutside, 0.0);
     return;
   }
-  vec3 c = texture(uImageTex, uv).rgb;
   // Hệ số cục bộ của bước 4 tính trên điểm ảnh trước WB, như bản CPU.
   float gain = any(notEqual(uLocalEv, vec2(0.0))) ? localGain(c, uv) : 1.0;
 
@@ -311,18 +341,8 @@ void main() {
   c *= gain;
   c = vec3(endpoints(c.r), endpoints(c.g), endpoints(c.b));
 
-  // Bước 5: Contrast log2 quanh mức xám trung tính 0.18.
-  if (abs(uContrastK - 1.0) > 1e-6) {
-    c = vec3(
-      (c.r > 0.0) ? (0.18 * exp2(uContrastK * log2(c.r / 0.18))) : 0.0,
-      (c.g > 0.0) ? (0.18 * exp2(uContrastK * log2(c.g / 0.18))) : 0.0,
-      (c.b > 0.0) ? (0.18 * exp2(uContrastK * log2(c.b / 0.18))) : 0.0
-    );
-  }
-
-  // Bước 6: Reinhard mở rộng từng kênh (chạm 1.0 tại x = 16).
-  c = max(c, vec3(0.0));
-  c = (c * (1.0 + c / REINHARD_WHITE_SQ)) / (1.0 + c);
+  // Bước 5 + 6: Contrast và tone map từng kênh.
+  c = toneMap(c);
 
   // Chuyển Rec.2020 → Rec.709 tuyến tính, cắt [0, 1], mã hoá gamma 1/2.4.
   vec3 rec709 = clamp(REC2020_TO_SRGB * c, 0.0, 1.0);
@@ -334,5 +354,39 @@ void main() {
   // Bước 12: gamma 2.4 → sRGB OETF từng đoạn.
   vec3 outLin = pow(clamp(graded, 0.0, 1.0), vec3(2.4));
   fragColor = vec4(linearToSrgb(outLin.r), linearToSrgb(outLin.g), linearToSrgb(outLin.b), 1.0);
+}
+`;
+
+/**
+ * Đưa ảnh sRGB đã hiển thị về Rec.2020 tuyến tính bằng phép ngược của tone map engine 2, một điểm đích
+ * lấy đúng một điểm nguồn. Vẽ kết quả với recipe mặc định thì được lại chính ảnh nguồn; vẽ với recipe
+ * khác thì gần giống vẽ từ RAW, trừ vùng JPEG đã cháy hoặc bệt.
+ */
+export const SCENE_FROM_DISPLAY_FRAG = `#version 300 es
+precision highp float;
+
+// Ma trận Rec.709 / sRGB tuyến tính → Rec.2020 tuyến tính (column-major).
+const mat3 SRGB_TO_REC2020 = mat3(
+  0.6274039, 0.0690973, 0.0163914,
+  0.3292830, 0.9195404, 0.0880133,
+  0.0433131, 0.0113623, 0.8955953
+);
+
+uniform sampler2D uImageTex;
+// (power, gain, knee) của tone map ở recipe mặc định.
+uniform vec3 uTone;
+// 2^(-nền phơi sáng).
+uniform float uScale;
+
+out vec4 fragColor;
+
+vec3 srgbToLinear(vec3 v) {
+  return mix(v / 12.92, pow((v + 0.055) / 1.055, vec3(2.4)), step(0.04045, v));
+}
+
+void main() {
+  vec3 y = SRGB_TO_REC2020 * srgbToLinear(texelFetch(uImageTex, ivec2(gl_FragCoord.xy), 0).rgb);
+  vec3 q = y * uTone.z / (uTone.y - y);
+  fragColor = vec4(pow(q, vec3(1.0 / uTone.x)) * uScale, 1.0);
 }
 `;

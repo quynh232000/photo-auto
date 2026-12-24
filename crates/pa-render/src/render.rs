@@ -10,12 +10,12 @@ use crate::metadata::{SourceMetadata, build_ifds, jpeg_exif, normalize_source_ex
 use crate::profile::{ExportFormat, ExportProfile};
 use crate::sharpen::sharpen_rgb;
 use crate::tiff::{TiffTags, write_tiff16};
-use crate::working::orient;
+use crate::working::{JpegDecode, orient};
 use image::imageops::FilterType;
 use image::{DynamicImage, ImageBuffer, ImageDecoder, ImageReader, Rgb};
 use pa_color::{
-    ColorPipeline, EditRecipe, HighlightRecovery, Lut3D, Mat3, SRGB_TO_REC2020, ToneMask, camera_to_rec2020,
-    srgb_to_linear,
+    ColorPipeline, EditRecipe, Engine, HighlightRecovery, Lut3D, Mat3, NOMINAL_BASELINE_EV, SRGB_TO_REC2020, ToneMask,
+    camera_to_rec2020,
 };
 use pa_raw::RawFile;
 use rayon::prelude::*;
@@ -69,15 +69,22 @@ pub struct RenderedOutput {
 
 /// Xuất một ảnh RAW full-size sang `dest_path` theo `recipe` và `profile`.
 ///
+/// `baseline_ev` là nền phơi sáng của ảnh ([`crate::measure_baseline`]); phải là đúng số mà màn Chỉnh màu
+/// dùng thì file xuất mới giống ảnh đã xem. Recipe engine 1 bỏ qua nó.
+///
 /// Luôn ghi vào file tạm `.tmp` rồi đổi tên để không bao giờ để lại file hỏng khi gián đoạn.
+///
+/// # Errors
+/// Lỗi đọc/giải mã RAW hoặc ghi file.
 pub fn render_raw_to_file(
     source_path: &Path,
     recipe: &EditRecipe,
+    baseline_ev: f32,
     creative_lut: Option<&Lut3D>,
     dest_path: &Path,
     profile: &ExportProfile,
 ) -> Result<RenderedOutput> {
-    render_raw_to_file_timed(source_path, recipe, creative_lut, dest_path, profile).map(|(out, _)| out)
+    render_raw_to_file_timed(source_path, recipe, baseline_ev, creative_lut, dest_path, profile).map(|(out, _)| out)
 }
 
 /// Như [`render_raw_to_file`] nhưng trả thêm [`RenderTimings`] từng khâu (dùng cho benchmark
@@ -88,6 +95,7 @@ pub fn render_raw_to_file(
 pub fn render_raw_to_file_timed(
     source_path: &Path,
     recipe: &EditRecipe,
+    baseline_ev: f32,
     creative_lut: Option<&Lut3D>,
     dest_path: &Path,
     profile: &ExportProfile,
@@ -125,6 +133,7 @@ pub fn render_raw_to_file_timed(
         to_rec2020: camera_to_rec2020(&cam_color.cam_to_srgb),
         // Ảnh xoay 90°: đi theo cột đích trong mỗi dải để đọc nguồn theo hàng (liền bộ nhớ).
         column_order: orientation.swaps_axes(),
+        baseline_ev,
         fetch: &fetch,
     };
     let (quantized, dst_w, dst_h) = render_color(&input, recipe, creative_lut, profile.format, &mut t);
@@ -144,9 +153,13 @@ pub fn render_raw_to_file_timed(
     Ok((out, t))
 }
 
-/// Xuất một ảnh JPEG (chế độ `PreviewOnly`) qua cùng `ColorPipeline` sang `dest_path`.
+/// Xuất một ảnh JPEG (chế độ `PreviewOnly`) qua cùng `ColorPipeline` sang `dest_path`. Recipe mặc định trả
+/// lại đúng ảnh gốc ([`JpegDecode`]).
 ///
 /// Khối EXIF của file nguồn được giữ nguyên trong file JPEG xuất (xem `crate::metadata`).
+///
+/// # Errors
+/// Lỗi đọc/giải mã JPEG hoặc ghi file.
 pub fn render_jpeg_to_file(
     source_path: &Path,
     recipe: &EditRecipe,
@@ -158,23 +171,25 @@ pub fn render_jpeg_to_file(
     let source_exif = decoder.exif_metadata().ok().flatten().and_then(normalize_source_exif);
     let img = DynamicImage::from_decoder(decoder)?.to_rgb8();
     let (w, h) = img.dimensions();
-    let raw_pixels = img.as_raw();
-    // Đầu vào 8-bit chỉ có 256 mức: giải mã sRGB → tuyến tính bằng bảng.
-    let to_linear: [f32; 256] = std::array::from_fn(|v| srgb_to_linear(v as f32 / 255.0));
-    let width = w as usize;
+    let engine = recipe.engine();
+    let decode = JpegDecode::new(engine);
     let fetch = |x: usize, y: usize| {
-        let i = (y * width + x) * 3;
-        [
-            to_linear[usize::from(raw_pixels[i])],
-            to_linear[usize::from(raw_pixels[i + 1])],
-            to_linear[usize::from(raw_pixels[i + 2])],
-        ]
+        let p = img.get_pixel(x as u32, y as u32).0;
+        match engine {
+            Engine::V1 => decode.linear_srgb(p),
+            Engine::V2 => decode.scene(p),
+        }
     };
     let input = ColorInput {
-        width,
+        width: w as usize,
         height: h as usize,
-        to_rec2020: SRGB_TO_REC2020,
+        to_rec2020: match engine {
+            Engine::V1 => SRGB_TO_REC2020,
+            // `scene` đã ở Rec.2020: đường cong phải gỡ trong không gian đó.
+            Engine::V2 => [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+        },
         column_order: false,
+        baseline_ev: NOMINAL_BASELINE_EV,
         fetch: &fetch,
     };
     let mut t = RenderTimings::default();
@@ -198,10 +213,12 @@ struct ColorInput<'a, F> {
     width: usize,
     /// Chiều cao (px).
     height: usize,
-    /// Ma trận từ không gian của `fetch` (camera RGB đã WB, hoặc sRGB tuyến tính) sang Rec.2020.
+    /// Ma trận từ không gian của `fetch` (camera RGB đã WB, sRGB tuyến tính…) sang Rec.2020.
     to_rec2020: Mat3,
     /// Trong mỗi dải đi theo cột thay vì theo hàng (xem [`BAND_ROWS`]).
     column_order: bool,
+    /// Nền phơi sáng của ảnh (EV).
+    baseline_ev: f32,
     /// Đọc điểm ảnh `(x, y)`; chỉ được gọi với toạ độ trong ảnh.
     fetch: &'a F,
 }
@@ -221,7 +238,7 @@ fn render_color<F: Fn(usize, usize) -> [f32; 3] + Sync>(
 ) -> (Quantized, usize, usize) {
     let (width, height, fetch) = (input.width, input.height, input.fetch);
     let t0 = Instant::now();
-    let pipeline = ColorPipeline::build(recipe, creative_lut);
+    let pipeline = ColorPipeline::build(recipe, input.baseline_ev, creative_lut);
     t.color_build = t0.elapsed();
     // Gộp ma trận đầu vào với WB + Exposure: một phép nhân ma trận mỗi điểm ảnh.
     let fused = pipeline.fused_input_matrix(&input.to_rec2020);

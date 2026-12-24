@@ -4,6 +4,9 @@
  * chế độ so sánh Trước/Sau, LUT 3D đang nạp trên GPU, ngăn xếp Undo/Redo cục bộ và trạng thái
  * công cụ Cắt & Xoay (đang mở, tỉ lệ khoá, lưới hướng dẫn).
  *
+ * `photoId` cho biết `recipe` là của ảnh nào. Lúc vừa chuyển ảnh, recipe của ảnh mới còn đang đọc thì store vẫn
+ * giữ ảnh cũ: chỗ nào vẽ hoặc lưu đều theo `photoId` này, không theo đường dẫn đang mở.
+ *
  * `creativeLut` đi theo `recipe.lut_ref.hash` qua hook `useCreativeLutSync`; chỉ hook đó và
  * nút chọn `.cube` được đặt giá trị này.
  */
@@ -16,7 +19,7 @@ import {
 } from "@photo-auto/gl-pipeline";
 import { create } from "zustand";
 import { deepEqual } from "@/core/lib/deep-equal";
-import { type AspectId, normalizeCrop } from "../lib/crop-geometry";
+import { type AspectId, normalizeCrop, type Size } from "../lib/crop-geometry";
 
 /** Lưới hướng dẫn bố cục trong công cụ Cắt (phím `O` để đổi). */
 export type CropGuide = "thirds" | "grid" | "golden" | "diagonal" | "none";
@@ -34,10 +37,32 @@ export interface ActiveCreativeLut {
   lut: Lut3DData;
 }
 
+/** Lỗi nạp một LUT sáng tạo. */
+export interface CreativeLutError {
+  /** Hash của LUT không nạp được. */
+  hash: string;
+  /** Lý do, hiện được cho người dùng. */
+  message: string;
+}
+
+/** Ảnh đang hiện trên canvas. */
+export interface ShownFrame {
+  /** Ảnh nào. */
+  photoId: number;
+  /** Kích thước (px). */
+  size: Size;
+  /** Nền phơi sáng của ảnh (EV); `null` khi mới có JPEG của máy, file gốc chưa giải mã xong. */
+  baselineEv: number | null;
+}
+
 /** Trạng thái Zustand của màn hình Develop. */
 export interface DevelopState {
+  /** Ảnh mà `recipe` thuộc về; `null` khi chưa nạp ảnh nào. */
+  photoId: number | null;
   /** Recipe đang hiển thị real-time trên WebGL2. */
   recipe: EditRecipe;
+  /** Ảnh đang hiện; có thể còn là của ảnh trước trong lúc ảnh mới đang mở. */
+  frame: ShownFrame | null;
   /** Đánh dấu có thay đổi chưa lưu xuống SQLite. */
   dirty: boolean;
   /** Nhãn thao tác gần nhất để ghi vào lịch sử khi lưu. */
@@ -47,7 +72,7 @@ export interface DevelopState {
   /** LUT 3D sáng tạo đang nạp trên GPU (nếu có). */
   creativeLut: ActiveCreativeLut | null;
   /** Lỗi nạp LUT mà recipe tham chiếu (LUT không có trong dự án, recipe cũ…), `null` nếu ổn. */
-  creativeLutError: string | null;
+  creativeLutError: CreativeLutError | null;
   /** Histogram RGB + Luma mới nhất tính từ WebGL2. */
   histogram: HistogramData | null;
   /** Ngăn xếp Undo. */
@@ -63,15 +88,19 @@ export interface DevelopState {
   /** Lưới hướng dẫn bố cục. */
   cropGuide: CropGuide;
 
-  /** Khởi tạo recipe khi mở ảnh mới hoặc nạp từ lịch sử. */
-  hydrate: (recipe: EditRecipe) => void;
+  /** Nạp recipe của một ảnh vừa mở; xoá ngăn xếp Undo/Redo và đóng công cụ Cắt. */
+  hydrate: (photoId: number, recipe: EditRecipe) => void;
+  /** Rời màn Develop: bỏ mọi thứ thuộc về ảnh đang mở. */
+  release: () => void;
+  /** Báo ảnh vừa lên canvas. */
+  setFrame: (frame: ShownFrame) => void;
   /** Cập nhật recipe từ thanh trượt (ghi một mốc Undo nếu `commitUndo = true`). */
   updateRecipe: (
     updater: (prev: EditRecipe) => EditRecipe,
     label: string,
     commitUndo?: boolean,
   ) => void;
-  /** Bỏ mọi chỉnh sửa của người dùng; kết quả cân theo cảnh (`normalize`) giữ nguyên. */
+  /** Bỏ mọi chỉnh sửa của người dùng; kết quả cân theo cảnh (`normalize`) và engine màu giữ nguyên. */
   resetRecipe: () => void;
   /** Hoàn tác (Undo). */
   undo: () => void;
@@ -84,7 +113,7 @@ export interface DevelopState {
   /** Đặt hoặc bỏ LUT sáng tạo `.cube`. */
   setCreativeLut: (lut: ActiveCreativeLut | null) => void;
   /** Ghi hoặc xoá lỗi nạp LUT. */
-  setCreativeLutError: (error: string | null) => void;
+  setCreativeLutError: (error: CreativeLutError | null) => void;
   /** Cập nhật dữ liệu histogram mới nhất. */
   setHistogram: (histogram: HistogramData | null) => void;
   /** Mở công cụ Cắt (tắt chế độ xem Trước). */
@@ -101,33 +130,39 @@ export interface DevelopState {
 
 const MAX_UNDO = 40;
 
-/** Store Zustand cho màn hình Develop. */
-export const useDevelopStore = create<DevelopState>((set) => ({
-  recipe: defaultRecipe(),
+/** Phần state thuộc về ảnh đang mở, lúc chưa chỉnh gì. */
+const untouched = () => ({
   dirty: false,
   lastLabel: "Chỉnh màu",
   beforeMode: false,
-  creativeLut: null,
-  creativeLutError: null,
-  histogram: null,
   past: [],
   future: [],
   cropMode: false,
   cropStart: null,
+});
+
+/** Store Zustand cho màn hình Develop. */
+export const useDevelopStore = create<DevelopState>((set) => ({
+  photoId: null,
+  recipe: defaultRecipe(),
+  frame: null,
+  creativeLut: null,
+  creativeLutError: null,
+  histogram: null,
   cropAspect: "original",
   cropGuide: "thirds",
+  ...untouched(),
 
-  hydrate: (recipe) =>
+  hydrate: (photoId, recipe) => set({ photoId, recipe, ...untouched() }),
+  release: () =>
     set({
-      recipe,
-      dirty: false,
-      lastLabel: "Nạp recipe",
-      beforeMode: false,
-      past: [],
-      future: [],
-      cropMode: false,
-      cropStart: null,
+      photoId: null,
+      recipe: defaultRecipe(),
+      frame: null,
+      histogram: null,
+      ...untouched(),
     }),
+  setFrame: (frame) => set({ frame }),
 
   updateRecipe: (updater, label, commitUndo = false) =>
     set((s) => {
@@ -144,7 +179,11 @@ export const useDevelopStore = create<DevelopState>((set) => ({
 
   resetRecipe: () =>
     set((s) => ({
-      recipe: { ...defaultRecipe(), normalize: s.recipe.normalize },
+      recipe: {
+        ...defaultRecipe(),
+        engine_version: s.recipe.engine_version,
+        normalize: s.recipe.normalize,
+      },
       dirty: true,
       lastLabel: "Đặt lại mặc định",
       creativeLut: null,

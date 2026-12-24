@@ -3,7 +3,7 @@
 //! preset Lightroom `.xmp`. Sidecar `.pa.json` nằm ở `crate::sidecar`.
 
 use pa_catalog::{Catalog, PhotoId};
-use pa_color::{ENGINE_VERSION, EditRecipe, SCHEMA_VERSION, parse_xmp_file};
+use pa_color::{EditRecipe, SCHEMA_VERSION, parse_xmp_file};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -130,7 +130,7 @@ pub fn delete_preset(project_root: &Path, id: &str) -> Result<(), String> {
 }
 
 /// Áp một preset/recipe lên danh sách `photo_ids` theo đúng quy tắc merge 05-pipeline-spec §3:
-/// giữ nguyên `normalize` và `crop` của từng ảnh, và chỉ ghi đè WB/Exposure khi
+/// giữ nguyên `normalize`, `crop` và engine màu của từng ảnh, và chỉ ghi đè WB/Exposure khi
 /// `include_wb_exposure = true`.
 pub async fn apply_recipe_batch(
     catalog: &Catalog,
@@ -148,7 +148,7 @@ pub async fn apply_recipe_batch(
         current.apply_preset(preset, include_wb_exposure);
         let value = serde_json::to_value(&current).map_err(|e| e.to_string())?;
         catalog
-            .save_recipe(id, i64::from(SCHEMA_VERSION), ENGINE_VERSION, &value, label)
+            .save_recipe(id, i64::from(SCHEMA_VERSION), &current.engine_version, &value, label)
             .await
             .map_err(|e| e.to_string())?;
         updated += 1;

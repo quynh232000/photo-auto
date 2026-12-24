@@ -6,6 +6,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { Button, EmptyState } from "@/core/ui";
+import { EngineBanner } from "@/modules/engine";
 import { loadCreativeLut } from "../api/normalize.api";
 import { useBalance } from "../hooks/use-balance";
 import { useOpenProject, useOverview, useSceneActions } from "../hooks/use-normalize";
@@ -85,6 +86,10 @@ function ProjectScenes({ root }: { root: string }) {
     <TileRendererContext value={renderer}>
       <div className="flex h-full flex-col overflow-hidden">
         <NormalizeToolbar overview={overview.data} balance={balance} actions={actions} />
+        <EngineBanner>
+          Cân lại cũng đưa các cảnh chưa khoá sang nền mới, nên hãy chuyển cả dự án trước khi cân
+          lại.
+        </EngineBanner>
         <SceneReview overview={overview.data} current={current} actions={actions} />
       </div>
     </TileRendererContext>

@@ -14,7 +14,7 @@ Hai bước tách rời:
 | `Cargo.toml` | khai báo crate |
 | `src/lib.rs` | public API: kiểu đầu vào / kết quả, `Normalizer` (`segment`, `solve`), `Issue`, phiên bản phép đo và bộ giải |
 | `src/light.rs` | `LightSource` (mired, tint) tuyệt đối; `CameraWhite` quy màu của mọi ảnh về cùng một mốc dù WB lúc chụp khác nhau |
-| `src/target.rs` | `NormalizeTarget`: độ sáng da (L*), độ ấm; đổi ngược tone map ra luminance cần đạt |
+| `src/target.rs` | `NormalizeTarget`: độ sáng da (L*), độ ấm; đổi ngược tone map của engine 2 ra phơi sáng cần có |
 | `src/measure.rs` | số đo của một ảnh: độ sáng giữa khung, phân vị, phần cháy sáng, màu xám của khung hình, da ở hai má và trán |
 | `src/cues.rs` | từ số đo ra bằng chứng về nguồn sáng và lượng sáng cần bù, kèm trọng số |
 | `src/segment.rs` | chia dãy ảnh của một máy thành cảnh bằng quy hoạch động |
@@ -24,7 +24,8 @@ Hai bước tách rời:
 ## Cách làm, tóm tắt
 
 - **Màu ánh sáng** là trung bình có trọng số của ba ước lượng độc lập: da (so với màu da chuẩn), màu xám của khung hình, và WB lúc chụp. Bằng chứng nào yếu thì ít tiếng nói. Không có mặt lẫn vùng xám thì gần như giữ WB lúc chụp.
-- **Độ sáng** nhắm vào da người. Ảnh không có mặt suy từ độ sáng giữa khung, chỉnh theo các ảnh có mặt trong cùng job.
+- **Độ sáng** nhắm vào da người. Ảnh không có mặt suy từ độ sáng giữa khung, chỉnh theo các ảnh có mặt trong cùng job; job gần như không có mặt nào thì theo độ sáng JPEG của máy.
+- **EV trả về** tính từ nền phơi sáng của ảnh (`PhotoInput::baseline_ev`), vì pipeline đã cộng sẵn nền đó. `normalize-stat@1` là bản cũ cho engine màu 1; `solver_engine` cho biết giá trị của một cảnh thuộc engine nào.
 - **Cảnh** là cách cắt có tổng chi phí nhỏ nhất: độ lệch bên trong mỗi đoạn cộng giá cố định cho mỗi nhát cắt (rẻ hơn khi có khoảng nghỉ dài).
 - **Từng ảnh** = giá trị cảnh + phần lệch nhỏ đã làm mượt theo các ảnh giống nó và chụp gần nó, kẹp ±0,5 EV, ±10 mired (~±300 K), ±8 tint.
 - **Độ tin** là tích các hệ số phạt; mỗi lý do là một `Issue`. Dưới 0,5 thì UI đưa vào danh sách "Cần duyệt".

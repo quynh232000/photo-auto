@@ -1,8 +1,9 @@
 //! Ảnh đo: bản thu nhỏ 512 px của ảnh làm việc (Rec.2020 tuyến tính, chưa áp recipe), lưu ở
-//! `<project>/cache/normalize/<file_hash>.rgb9e5`.
+//! `<project>/cache/normalize/<tên>.rgb9e5`, tên theo [`crate::develop::cache_name`].
 //!
-//! Smart Normalize dùng nó cho hai việc mà không phải mở lại RAW:
+//! Nó thay RAW trong ba việc:
 //! - đo da khi kết quả nhận diện mặt tới sau lần đo màu;
+//! - đo nền phơi sáng của dự án cũ ([`crate::baseline`]);
 //! - vẽ cả lưới ảnh của một cảnh trên GPU theo recipe hiện tại (tải qua `FrameServer`).
 //!
 //! Điểm ảnh ở dạng **RGB9E5**: ba kênh 9 bit chung một số mũ 5 bit, 4 byte mỗi điểm. Giữ được dải động
@@ -43,12 +44,12 @@ pub struct Proxy {
     pub rgb9e5: Vec<u8>,
 }
 
-/// Đường dẫn ảnh đo của file có băm `file_hash` trong thư mục `dir`.
-pub fn path(dir: &Path, file_hash: &str) -> PathBuf {
-    dir.join(format!("{file_hash}.{EXTENSION}"))
+/// Đường dẫn ảnh đo tên `name` trong thư mục `dir`.
+pub fn path(dir: &Path, name: &str) -> PathBuf {
+    dir.join(format!("{name}.{EXTENSION}"))
 }
 
-/// Băm của mọi ảnh đo **dùng được** trong `dir`. File dở và file do bản cũ ghi không được tính, nên ảnh
+/// Tên của mọi ảnh đo **dùng được** trong `dir`. File dở và file do bản cũ ghi không được tính, nên ảnh
 /// của chúng sẽ được đo lại. Chỉ đọc phần đầu mỗi file, song song. Thư mục chưa có thì rỗng.
 pub fn existing(dir: &Path) -> HashSet<String> {
     let files: Vec<PathBuf> = std::fs::read_dir(dir)
@@ -57,17 +58,17 @@ pub fn existing(dir: &Path) -> HashSet<String> {
         .flatten()
         .map(|e| e.path())
         .collect();
-    files.par_iter().filter_map(|f| usable_hash(f)).collect()
+    files.par_iter().filter_map(|f| usable_name(f)).collect()
 }
 
-/// Băm trong tên file `file` nếu đó là một ảnh đo còn nguyên vẹn.
-fn usable_hash(file: &Path) -> Option<String> {
-    let hash = file.file_name()?.to_str()?.strip_suffix(EXTENSION)?.strip_suffix('.')?;
+/// Tên của ảnh đo trong `file` nếu file còn nguyên vẹn.
+fn usable_name(file: &Path) -> Option<String> {
+    let name = file.file_name()?.to_str()?.strip_suffix(EXTENSION)?.strip_suffix('.')?;
     let mut opened = File::open(file).ok()?;
     let mut header = [0; HEADER_LEN];
     opened.read_exact(&mut header).ok()?;
     let (_, _, len) = parse_header(&header)?;
-    (opened.metadata().ok()?.len() == (HEADER_LEN + len) as u64).then(|| hash.to_string())
+    (opened.metadata().ok()?.len() == (HEADER_LEN + len) as u64).then(|| name.to_string())
 }
 
 /// Số cột, số hàng và số byte điểm ảnh ghi ở đầu file. `None` khi không phải ảnh đo do bản này ghi.

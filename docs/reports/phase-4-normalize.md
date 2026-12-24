@@ -62,6 +62,21 @@ Các số trên là bản release. Bản dev (`tauri:dev`) đo 149 ms mỗi ản
 
 ## Việc cần quyết định
 
-1. **Ảnh mặc định của app tối hơn JPEG của máy khoảng 1,8 EV** (P10 1,3, P90 2,3), nên lớp `normalize` phải gánh trung vị +2,4 EV. Nên cân nhắc một mức phơi sáng nền theo máy ảnh ở bước 0. Việc này đổi hình của mọi ảnh chưa cân nên là quyết định về `engine_version`, chưa làm.
+1. ~~Ảnh mặc định của app tối hơn JPEG của máy khoảng 1,8 EV.~~ **Đã làm 2026-12-24** bằng nền phơi sáng đo theo từng ảnh (engine màu 2, [05 §2](../design/05-pipeline-spec.md#2-pipeline-màu-color-pipeline)); xem mục dưới.
 2. **Màu da chuẩn** đang là một giá trị cho da châu Á. Khi có người dùng ở thị trường khác thì cần chọn được theo dự án.
 3. **Dải WB của recipe** (2000–24000 K, neo ở WB lúc chụp) không đủ cho ảnh ngoài trời chụp nhầm WB đèn vàng. Muốn sửa triệt để phải đổi cách lưu `normalize.temp`.
+
+## Bổ sung 2026-12-24: đo lại với engine màu 2
+
+Các bảng ở trên đo với engine màu 1 và bộ giải `normalize-stat@1`. Bộ giải `@2` tính cho engine 2, đo trên cùng job, cùng máy (một ảnh bị thay bằng JPEG để thử, vài cảnh người dùng đã khoá giữ nguyên):
+
+| Trung vị / P80 | Sáng, má và trán (EV) | Sáng, đầu mũi (EV) | Màu, má và trán (ΔE ab) |
+| --- | --- | --- | --- |
+| Chưa cân | 0,26 / 0,56 | 0,24 / 0,57 | 2,21 / 4,33 |
+| Chỉ cân sáng | 0,12 / 0,30 | 0,16 / 0,39 | 2,30 / 4,30 |
+| **Cân đầy đủ** | **0,12 / 0,30** | **0,16 / 0,39** | **1,93 / 3,47** |
+
+- Tiêu chí ≤ 0,15 EV vẫn đạt.
+- Số ΔE màu không so được với bảng cũ: đường cong mới cho màu đậm và tương phản hơn nên cùng một độ lệch hiện ra số lớn hơn. So trong cùng engine, phần chỉnh màu bớt được 16% (trước: 13%).
+- So bản **cân lại** với bản **chuyển từ engine cũ**: `normalize.ev` lệch trung vị 0,02 EV, P95 0,06 EV. Lệch nhiều nhất là 5 ảnh không có mặt người ở đầu buổi (+0,4 tới +0,65 EV), nay được gom chung cảnh với các ảnh có mặt chụp ngay sau.
+- Phép đo này bắt được một lỗi khi chuyển công thức: ảnh không có mặt người mà có cửa sổ cháy sáng bị kéo xuống −2,8 EV. Đã sửa, có test `a_blown_window_does_not_darken_the_room`.

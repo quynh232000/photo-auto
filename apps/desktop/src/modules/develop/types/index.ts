@@ -4,13 +4,13 @@
  */
 import type { EditRecipe } from "@photo-auto/gl-pipeline";
 
-/** Ảnh gọn từ `library_list_photos` dùng cho filmstrip. */
-export interface DevelopPhotoListItem {
+/** Phần thông tin của `Photo` mà màn này cần. */
+export interface DevelopPhoto {
   /** Định danh ảnh. */
   id: number;
   /** Đường dẫn file gốc. */
   sourcePath: string;
-  /** Mã băm hex (dùng cho URL thumbnail `pa://`). */
+  /** Mã băm hex của file (tên của thumbnail và ảnh xem trước trong cache). */
   fileHash: string;
   /** Số sao (0–5). */
   rating: number;
@@ -18,14 +18,6 @@ export interface DevelopPhotoListItem {
   flag: string;
   /** Nhãn màu. */
   colorLabel: string;
-}
-
-/** Thông tin ảnh tối thiểu gắn với khung ảnh làm việc. */
-export interface DevelopPhotoMeta {
-  /** Định danh ảnh. */
-  id: number;
-  /** Đường dẫn file gốc. */
-  sourcePath: string;
   /** Dòng máy ảnh. */
   cameraModel: string;
   /** Ống kính. */
@@ -44,6 +36,8 @@ export interface DevelopPhotoMeta {
   height: number;
   /** Mã hướng EXIF (1 = thường, 5–8 = xoay 90°). */
   orientation: number;
+  /** `preview_only`: ảnh vẽ từ file JPEG vì không có RAW hoặc máy ảnh chưa được hỗ trợ. */
+  decodeSupport: "full" | "preview_only";
 }
 
 /** Một mảng dữ liệu nhị phân tải từ `FrameServer` (ADR-09). */
@@ -59,7 +53,9 @@ export interface ArrayLink {
 /** Mô tả khung ảnh làm việc `RGBA16F` sẵn sàng tải từ `FrameServer` (kích thước tính bằng px). */
 export interface FrameDescriptor extends ArrayLink {
   /** Thông tin ảnh. */
-  photo: DevelopPhotoMeta;
+  photo: DevelopPhoto;
+  /** Nền phơi sáng của ảnh (EV), xem `SourceImage.baselineEv` của `@photo-auto/gl-pipeline`. */
+  baselineEv: number;
   /** Mask Highlights / Shadows của ảnh (`RG32F`, 05-pipeline-spec §2 bước 4). */
   mask: ArrayLink;
 }

@@ -8,9 +8,9 @@
 | --- | --- |
 | `src/index.ts` | Public API duy nhất của package |
 | `src/types.ts` | Kiểu `EditRecipe`, `HslBand`, `ToneCurve`, `Lut3DData`, `ToneMaskData` khớp `pa-color`; `SourceImage` (ảnh nguồn RGBA16F hoặc RGB9E5) |
-| `src/math.ts` | Ma trận WB Bradford + Exposure (Kim 2002), mức đổi sáng của Highlights / Shadows / Whites / Blacks và lấy mẫu Tone Curve 1024 điểm (Fritsch–Carlson); `normalizedTemp`: nhiệt độ của ảnh sau lớp Smart Normalize, trước khi cộng phần chỉnh tay (K) |
+| `src/math.ts` | Ma trận WB Bradford + Exposure (Kim 2002), mức đổi sáng của Highlights / Shadows / Whites / Blacks đường cong tone map của hai engine (`engineOf`, `filmCurve`), `NOMINAL_BASELINE_EV` và lấy mẫu Tone Curve 1024 điểm (Fritsch–Carlson); `normalizedTemp`: nhiệt độ của ảnh sau lớp Smart Normalize, trước khi cộng phần chỉnh tay (K) |
 | `src/shaders.ts` | Vertex shader toàn màn hình, fragment shader nướng LUT 65³ (bước 7–10) và fragment shader hiển thị (bước 2–6 + nội suy tứ diện + sRGB) |
-| `src/gl-pipeline.ts` | Lớp `GlColorPipeline`: quản lý ngữ cảnh WebGL2, nạp ảnh làm việc `RGBA16F` kèm mask tông `RG32F` do Rust tính, nướng LUT 65³ vào atlas `RGBA32F` và vẽ lên canvas; `createImage` / `bindImage` / `deleteImage` giữ sẵn nhiều ảnh nhỏ trên GPU cho lưới; `setCrop` (vùng cắt/xoay qua ma trận UV `uUvXform`), `setOutsideColor` (màu vùng ngoài ảnh khi xoay, alpha 0, bỏ khỏi histogram) |
+| `src/gl-pipeline.ts` | Lớp `GlColorPipeline`: quản lý ngữ cảnh WebGL2, nạp ảnh làm việc `RGBA16F` kèm mask tông `RG32F` do Rust tính, nướng LUT 65³ vào atlas `RGBA32F` và vẽ lên canvas; `createImage` / `bindImage` / `deleteImage` giữ sẵn nhiều ảnh trên GPU; `createImageSmoothly` nạp ảnh lớn theo dải để giao diện không khựng; `createImageFromDisplay` dựng ảnh từ JPEG xem trước; mipmap để vẽ thu nhỏ không răng cưa; `computeHistogram` đếm ở nền; `setCrop` (vùng cắt/xoay qua ma trận UV `uUvXform`), `setOutsideColor` (màu vùng ngoài ảnh khi xoay, alpha 0, bỏ khỏi histogram) |
 | `src/crop.ts` | `FULL_CROP`, `isIdentityCrop`, `cropOutputSize` (kích thước canvas sau cắt), `cropUvMatrix`: cùng quy ước với `pa-render/src/crop.rs` |
 | `golden/run-gpu.mjs` | Bước GPU của golden-image test ADR-03: đóng gói `src/` bằng esbuild, render từng recipe trong trình duyệt headless (`playwright-core`, Edge/Chrome có sẵn), ghi điểm ảnh để `pa-color` so ΔE2000 |
 

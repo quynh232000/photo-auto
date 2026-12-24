@@ -3,10 +3,13 @@
  * Filmstrip dưới cùng của Develop: nơi duy nhất để chuyển ảnh khi đang chỉnh.
  * Bên trái là nút ảnh trước/sau (phím ← →) và vị trí; giữa là dải thumbnail
  * (giữ tỉ lệ ảnh, có cờ, sao, nhãn màu); bên phải là bộ lọc nhanh Tất cả / Pick / Có sao.
+ *
+ * Dải ảnh chỉ dựng những ô đang nhìn thấy, luôn đưa ảnh đang chỉnh về giữa, và cuộn ngang được bằng con lăn chuột.
  */
-import { memo, useEffect, useRef } from "react";
+import { memo, useLayoutEffect, useRef, useState, type WheelEvent } from "react";
 import { paAssetUrl } from "@/core/ipc";
-import type { DevelopPhotoListItem } from "../types";
+import { prefersReducedMotion } from "../lib/motion";
+import type { DevelopPhoto } from "../types";
 
 /** Bộ lọc nhanh của filmstrip. */
 export type FilmstripFilter = "all" | "pick" | "rated";
@@ -16,7 +19,7 @@ export interface DevelopFilmstripProps {
   /** ID ảnh đang chỉnh. */
   currentPhotoId: number;
   /** Ảnh hiển thị (đã lọc). */
-  photos: DevelopPhotoListItem[];
+  photos: readonly DevelopPhoto[];
   /** Tổng số ảnh trong dự án (chưa lọc). */
   totalCount: number;
   /** Bộ lọc đang chọn. */
@@ -49,6 +52,78 @@ function basename(path: string): string {
   return idx >= 0 ? path.slice(idx + 1) : path;
 }
 
+/** Bề rộng một ô (px). */
+const THUMB_WIDTH = 92;
+/** Từ mép trái ô này tới mép trái ô kế tiếp (px). */
+const PITCH = THUMB_WIDTH + 4;
+/** Lề ở hai đầu dải (px). */
+const EDGE = 8;
+/** Số ô dựng thêm ở mỗi đầu, để cuộn nhanh không thấy chỗ trống. */
+const OVERSCAN = 6;
+/** Lăn chuột liên tiếp trong khoảng này thì cộng dồn vào đích đang cuộn tới (ms). */
+const WHEEL_CHAIN_MS = 250;
+/** Mức lăn nhỏ hơn thế này là bàn di chuột: đi theo ngón tay ngay, không thêm chuyển động (px). */
+const WHEEL_NOTCH = 40;
+
+/**
+ * Cuộn ngang và chọn ô cần dựng cho dải ảnh.
+ * @param count số ảnh trong dải
+ * @param current thứ tự của ảnh đang chỉnh, `-1` khi nó không có trong dải
+ */
+function useStrip(count: number, current: number) {
+  const ref = useRef<HTMLDivElement>(null);
+  // Tính theo ô chứ không theo px: cuộn trong phạm vi một ô thì không phải dựng lại gì.
+  const [first, setFirst] = useState(0);
+  const [visible, setVisible] = useState(() => Math.ceil(window.innerWidth / PITCH));
+  const placed = useRef(false);
+  const wheel = useRef({ target: 0, at: Number.NEGATIVE_INFINITY });
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => setVisible(Math.ceil(el.clientWidth / PITCH)));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  // Ảnh kế bên thì trượt tới; mở màn hình, đổi bộ lọc hoặc nhảy xa thì tới thẳng.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: đổi bộ lọc có thể chỉ đổi `count`
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || current < 0) return;
+    const left = EDGE + current * PITCH + (THUMB_WIDTH - el.clientWidth) / 2;
+    const near = Math.abs(left - el.scrollLeft) <= el.clientWidth;
+    const smooth = placed.current && near && !prefersReducedMotion();
+    placed.current = true;
+    el.scrollTo({ left, behavior: smooth ? "smooth" : "instant" });
+  }, [current, count]);
+
+  const start = Math.max(0, first - OVERSCAN);
+  const end = Math.min(count, first + visible + 1 + OVERSCAN);
+  return {
+    /** Gắn vào khung cuộn. */
+    ref,
+    /** Bề rộng cả dải (px). */
+    width: count * PITCH + 2 * EDGE,
+    /** Ô đầu tiên cần dựng. */
+    start,
+    /** Ô ngay sau ô cuối cần dựng. */
+    end,
+    onScroll: () => setFirst(Math.floor((ref.current?.scrollLeft ?? 0) / PITCH)),
+    onWheel: (e: WheelEvent<HTMLDivElement>) => {
+      if (e.ctrlKey || e.deltaX !== 0) return;
+      const el = e.currentTarget;
+      const chained = e.timeStamp - wheel.current.at < WHEEL_CHAIN_MS;
+      const from = chained ? wheel.current.target : el.scrollLeft;
+      const end = el.scrollWidth - el.clientWidth;
+      const target = Math.min(end, Math.max(0, from + 2 * e.deltaY));
+      wheel.current = { target, at: e.timeStamp };
+      const smooth = Math.abs(e.deltaY) >= WHEEL_NOTCH && !prefersReducedMotion();
+      el.scrollTo({ left: target, behavior: smooth ? "smooth" : "instant" });
+    },
+  };
+}
+
 /** Một ô thumbnail trong filmstrip (memo để không vẽ lại cả dải khi đổi ảnh). */
 const FilmstripThumb = memo(function FilmstripThumb({
   photo,
@@ -56,25 +131,21 @@ const FilmstripThumb = memo(function FilmstripThumb({
   isCurrent,
   onSelect,
 }: {
-  photo: DevelopPhotoListItem;
+  photo: DevelopPhoto;
   index: number;
   isCurrent: boolean;
   onSelect: (id: number) => void;
 }) {
-  const ref = useRef<HTMLButtonElement>(null);
   const labelClass = LABEL_COLORS[photo.colorLabel];
-
-  useEffect(() => {
-    if (isCurrent) ref.current?.scrollIntoView({ block: "nearest", inline: "center" });
-  }, [isCurrent]);
 
   return (
     <button
-      ref={ref}
       type="button"
       onClick={() => onSelect(photo.id)}
       title={basename(photo.sourcePath)}
-      className={`group relative flex h-full w-[92px] shrink-0 flex-col overflow-hidden rounded-sm border transition-colors ${
+      aria-current={isCurrent}
+      style={{ left: EDGE + index * PITCH, width: THUMB_WIDTH }}
+      className={`group absolute inset-y-1.5 flex flex-col overflow-hidden rounded-sm border transition-colors ${
         isCurrent
           ? "border-neutral-300 bg-neutral-700"
           : "bg-raised border-transparent hover:bg-neutral-700"
@@ -89,7 +160,7 @@ const FilmstripThumb = memo(function FilmstripThumb({
         <img
           src={paAssetUrl("thumbs", photo.fileHash)}
           alt=""
-          loading="lazy"
+          decoding="async"
           draggable={false}
           className={`max-h-full max-w-full object-contain transition-[filter] ${
             isCurrent ? "" : "brightness-[.8] group-hover:brightness-100"
@@ -116,6 +187,7 @@ export const DevelopFilmstrip = memo(function DevelopFilmstrip({
 }: DevelopFilmstripProps) {
   const index = photos.findIndex((p) => p.id === currentPhotoId);
   const current = index >= 0 ? photos[index] : undefined;
+  const strip = useStrip(photos.length, index);
 
   return (
     <div className="bg-panel flex h-[104px] shrink-0 flex-col border-t border-black/50">
@@ -168,18 +240,26 @@ export const DevelopFilmstrip = memo(function DevelopFilmstrip({
       </div>
 
       {/* Dải thumbnail */}
-      <div className="flex min-h-0 flex-1 items-stretch gap-1 overflow-x-auto px-2 py-1.5">
-        {photos.map((photo, i) => (
-          <FilmstripThumb
-            key={photo.id}
-            photo={photo}
-            index={i}
-            isCurrent={photo.id === currentPhotoId}
-            onSelect={onSelectPhoto}
-          />
-        ))}
-        {photos.length === 0 && (
-          <span className="self-center px-2 text-[12px] text-neutral-600">
+      <div
+        ref={strip.ref}
+        onScroll={strip.onScroll}
+        onWheel={strip.onWheel}
+        className="min-h-0 flex-1 overflow-x-auto overflow-y-hidden"
+      >
+        {photos.length > 0 ? (
+          <div className="relative h-full" style={{ width: strip.width }}>
+            {photos.slice(strip.start, strip.end).map((photo, i) => (
+              <FilmstripThumb
+                key={photo.id}
+                photo={photo}
+                index={strip.start + i}
+                isCurrent={photo.id === currentPhotoId}
+                onSelect={onSelectPhoto}
+              />
+            ))}
+          </div>
+        ) : (
+          <span className="flex h-full items-center px-4 text-[12px] text-neutral-600">
             Không có ảnh nào khớp bộ lọc.
           </span>
         )}

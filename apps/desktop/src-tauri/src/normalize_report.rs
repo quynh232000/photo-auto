@@ -8,6 +8,7 @@
 //! đó: độ lệch đo ở mũi không thể xuống thấp hơn, kể cả khi cân hoàn hảo.
 
 use crate::ai::KIND_FACES;
+use crate::baseline::Baselines;
 use crate::normalize;
 use crate::proxy::{self, Proxy};
 use pa_ai::{Analyzer, Face};
@@ -26,10 +27,11 @@ const VARIANTS: [&str; 4] = ["chưa cân", "chỉ cân sáng", "màu chung cả 
 /// Một vùng da: màu Rec.2020 tuyến tính và trọng số theo diện tích mặt.
 type Patch = ([f32; 3], f32);
 
-/// Hai vùng da của mọi mặt trong một ảnh, cùng kết quả cân của ảnh.
+/// Hai vùng da của mọi mặt trong một ảnh, cùng nền phơi sáng (EV) và kết quả cân của ảnh.
 struct Photo {
     nose: Vec<Patch>,
     cheeks: Vec<Patch>,
+    baseline_ev: f32,
     adjust: NormalizeAdjust,
 }
 
@@ -71,10 +73,11 @@ fn cheeks(view: ImageView<'_>, face: &Face) -> Option<[f32; 3]> {
     Some(ratio.map(|v| v * sample.luminance / luminance(ratio)))
 }
 
-/// Da của ảnh sau khi áp `recipe`: trung bình các mặt theo diện tích mặt.
-fn skin_after(patches: &[Patch], recipe: &EditRecipe) -> Skin {
-    let wb = wb_exposure_matrix(recipe.effective_temp(), recipe.effective_tint(), recipe.effective_ev());
-    let pipeline = ColorPipeline::build(recipe, None);
+/// Da của ảnh có nền `baseline_ev` sau khi áp `recipe`: trung bình các mặt theo diện tích mặt.
+fn skin_after(patches: &[Patch], baseline_ev: f32, recipe: &EditRecipe) -> Skin {
+    let ev = recipe.exposure_with_baseline(baseline_ev);
+    let wb = wb_exposure_matrix(recipe.effective_temp(), recipe.effective_tint(), ev);
+    let pipeline = ColorPipeline::build(recipe, baseline_ev, None);
     let total: f32 = patches.iter().map(|&(_, weight)| weight).sum();
     let mut out = Skin { ev: 0.0, lab: [0.0; 3] };
     for &(rgb, weight) in patches {
@@ -135,6 +138,7 @@ fn spread(values: &[f32]) -> String {
 
 /// Đọc hai vùng da của các ảnh trong một cảnh; ảnh không có mặt đủ lớn bị bỏ qua.
 async fn photos_of(cat: &Catalog, ids: &[PhotoId], faces: &HashMap<PhotoId, Vec<Face>>) -> Vec<Photo> {
+    let baselines = Baselines::load(cat).await.expect("nền phơi sáng");
     let mut out = Vec::new();
     for id in ids {
         let photo = cat.photo(*id).await.expect("ảnh");
@@ -164,6 +168,7 @@ async fn photos_of(cat: &Catalog, ids: &[PhotoId], faces: &HashMap<PhotoId, Vec<
         out.push(Photo {
             nose: noses,
             cheeks: cheek,
+            baseline_ev: baselines.get(&photo).expect("ảnh đã cân thì đã có nền"),
             adjust: recipe.normalize,
         });
     }
@@ -171,6 +176,8 @@ async fn photos_of(cat: &Catalog, ids: &[PhotoId], faces: &HashMap<PhotoId, Vec<
 }
 
 /// Cân dự án rồi in từng cảnh và độ đều của da trong cảnh, theo từng cách cân.
+///
+/// "Chưa cân" là hình mặc định của engine 2: đã có nền phơi sáng của máy, chưa có phần cân.
 ///
 /// Mở catalog sẽ chạy migration và cân sẽ ghi recipe, nên **chỉ trỏ vào bản sao** đã đo và đã Phân
 /// tích AI: `PA_NORMALIZE_PROJECT=<bản sao> cargo test -p pa-desktop --lib normalize_report -- --ignored --nocapture`
@@ -226,7 +233,7 @@ async fn report_on_project() {
                 photos
                     .iter()
                     .zip(&recipes)
-                    .map(|(p, r)| skin_after(patches(p), &r[k]))
+                    .map(|(p, r)| skin_after(patches(p), p.baseline_ev, &r[k]))
                     .collect()
             };
             let (nose, cheek) = (skins(|p| &p.nose), skins(|p| &p.cheeks));

@@ -7,8 +7,6 @@
 export const developKeys = {
   /** Gốc chung của module. */
   all: ["develop"] as const,
-  /** Khung ảnh làm việc của một ảnh. */
-  frame: (photoId: number) => [...developKeys.all, "frame", photoId] as const,
   /** Gốc của recipe mọi ảnh. */
   recipes: () => [...developKeys.all, "recipe"] as const,
   /** Recipe hiện tại của một ảnh. */
@@ -21,6 +19,6 @@ export const developKeys = {
   lut: (hash: string) => [...developKeys.all, "lut", hash] as const,
   /** Danh sách preset của dự án hiện tại. */
   presets: () => [...developKeys.all, "presets"] as const,
-  /** Danh sách ảnh trong dự án (dùng cho sidebar trái và filmstrip). */
+  /** Danh sách ảnh trong dự án. */
   photoList: () => [...developKeys.all, "photoList"] as const,
 };

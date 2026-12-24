@@ -121,7 +121,8 @@ P7 Body reshape                                                       ███�
   - **2026-12-22, bản đầu chạy trọn trong app:** crate `pa-normalize` (đo, chia cảnh, giải EV/WB, độ tin kèm lý do), bảng `scene`/`scene_photo` (migration 0007), job đo ảnh, lệnh `normalize_*`, màn **Cảnh** (`/normalize`): duyệt theo cảnh, chỉnh cả cảnh, khoá, tách, gộp, trước/sau, mục tiêu chung; mục "Cân theo cảnh" và "áp cho cả cảnh" ở Chỉnh màu. Đặc tả: [05 §5](./05-pipeline-spec.md#5-smart-normalize).
   - **Số đo trên máy dev, một job cưới 349 ảnh** ([báo cáo](../reports/phase-4-normalize.md)): 31 cảnh; độ lệch sáng da trong cảnh 0,27 → **0,13 EV** (tiêu chí ≤ 0,15); cân lần đầu 314 ảnh mất 40 s, cân lại ~0,1 s; kéo thanh trượt cả cảnh giữ 60 fps trên Intel UHD.
   - **Kèm theo:** đọc RAW nay phát hiện file bị cụt (chép dở từ thẻ nhớ) và báo tên file cùng số MB thiếu, thay vì cho ra ảnh hỏng.
-  - Còn lại: hiệu chỉnh trên nhiều job và nhiều máy ảnh; tiêu chí ≥ 70% cần photographer dùng thử; quyết định mức phơi sáng nền (ảnh mặc định tối hơn JPEG của máy ~1,8 EV); chọn màu da chuẩn theo dự án; closed beta, kênh phản hồi, crash report.
+  - **2026-12-24, nền phơi sáng theo ảnh (engine màu 2):** ảnh vừa mở sáng như JPEG của máy; dự án cũ giữ nguyên hình tới khi người dùng chuyển. Kèm theo ở Chỉnh màu: ảnh lên ngay từ JPEG rồi đổi êm sang RAW, tải sẵn ảnh kề, giữ mức phóng khi chuyển ảnh, gõ số vào thanh trượt, dải ảnh ảo hoá. Đặc tả: [05 §2](./05-pipeline-spec.md#2-pipeline-màu-color-pipeline).
+  - Còn lại: hiệu chỉnh trên nhiều job và nhiều máy ảnh; tiêu chí ≥ 70% cần photographer dùng thử; thay CLIP bằng model embedding nhỏ (đã duyệt từ báo cáo Phase 0, chưa làm); chọn màu da chuẩn theo dự án; closed beta, kênh phản hồi, crash report.
 
 ### Phase 5 — Thương mại hoá (3–4 tuần)
 - **Mục tiêu:** bán được, cài được, tự cập nhật.

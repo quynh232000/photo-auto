@@ -16,6 +16,7 @@ crate-type = ["rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+fs4 = { version = "1.1", default-features = false }
 half = "2.7"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 pa-ai = { path = "../../../crates/pa-ai" }

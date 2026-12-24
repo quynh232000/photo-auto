@@ -2,7 +2,7 @@
  * @module core/lib/shortcuts
  * Kiểu mô tả phím tắt để hiện trong bảng phím tắt. Mỗi module khai báo phím của màn mình cạnh
  * chỗ xử lý phím; tầng `app` gom lại. Đây là **mô tả**: việc bắt phím vẫn do từng màn làm, nên
- * đổi phím thì sửa cả hai nơi.
+ * đổi phím thì sửa cả hai nơi. Kèm {@link isTyping} cho chỗ bắt phím.
  */
 
 /**
@@ -26,6 +26,16 @@ export interface ShortcutGroup {
   title: string;
   /** Các phím trong nhóm. */
   items: ReadonlyArray<Shortcut>;
+}
+
+/**
+ * Người dùng đang gõ chữ trong một ô nhập liệu, nên phím chữ không phải phím tắt. Thanh trượt và ô đánh dấu
+ * không tính: vừa kéo thanh trượt xong thì phím tắt vẫn phải chạy.
+ * @param target `event.target` của sự kiện bàn phím
+ */
+export function isTyping(target: EventTarget | null): boolean {
+  if (target instanceof HTMLInputElement) return !["range", "checkbox"].includes(target.type);
+  return target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement;
 }
 
 /** Mọi phím của một màn hình hoặc chế độ. */

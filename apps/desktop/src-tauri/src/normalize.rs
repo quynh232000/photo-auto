@@ -20,15 +20,27 @@
 //!
 //! Chạy ngay trong lệnh, không qua hàng đợi: bước giải mất ~10 ms cho 350 ảnh (đo trên i5-10300H), còn
 //! lại là đọc và ghi catalog.
+//!
+//! EV của cảnh cộng thêm vào nền phơi sáng của ảnh ([`crate::baseline`]), nên 0 là "sáng như JPEG của máy".
+//! Cảnh cân bằng bản app cũ (`normalize-stat@1`) mang giá trị của engine màu 1 và recipe của chúng giữ engine
+//! đó cho tới khi cảnh được tính lại hoặc cả dự án được chuyển ([`crate::engine`]): ghi giá trị của cảnh nào
+//! thì recipe nhận engine của cảnh đó ([`Recipes::apply_scene`]).
 
 use crate::ai::KIND_EMBEDDING;
+use crate::baseline::{self, Baselines, Depth};
+use crate::develop::cache_name;
 use crate::frame_server::{FrameServer, ProxyLinks};
 use crate::measure;
 use crate::sidecar;
 use pa_ai::{CLIP_VIT_B32, from_f16_bytes};
-use pa_catalog::{Catalog, Flag, NewRecipe, Photo, PhotoFilter, PhotoId, Scene, ScenePhoto};
-use pa_color::{ENGINE_VERSION, EditRecipe, NEUTRAL_TEMP_RANGE, NormalizeAdjust, SCHEMA_VERSION};
-use pa_normalize::{Issue, NormalizeTarget, Normalizer, PhotoInput, SOLVER_REF, SceneDetail, SceneSolution, ev100};
+use pa_catalog::{Catalog, DecodeSupport, Flag, NewRecipe, Photo, PhotoFilter, PhotoId, Scene, ScenePhoto};
+use pa_color::{
+    EditRecipe, Engine, NEUTRAL_TEMP_RANGE, NOMINAL_BASELINE_EV, NormalizeAdjust, SCHEMA_VERSION, ToneMap,
+    engine_upgrade_offset, engine_upgrade_shift,
+};
+use pa_normalize::{
+    Issue, NormalizeTarget, Normalizer, PhotoInput, SOLVER_REF, SceneDetail, SceneSolution, ev100, solver_engine,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::time::Duration;
@@ -51,7 +63,7 @@ const USER_LIMITS: Offsets = Offsets {
 const MIN_STRENGTH: f32 = 0.05;
 
 /// Các thao tác đọc-sửa-ghi trên cảnh chạy lần lượt: hai lệnh của UI chồng nhau không ghi đè nhau.
-static LOCK: Mutex<()> = Mutex::const_new(());
+pub(crate) static LOCK: Mutex<()> = Mutex::const_new(());
 
 /// Thiết lập cân của dự án.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -75,7 +87,7 @@ impl Default for NormalizeSettings {
 
 /// Phần người dùng chỉnh cho cả cảnh.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Offsets {
+pub(crate) struct Offsets {
     ev: f64,
     warmth: f64,
     tint: f64,
@@ -96,7 +108,18 @@ impl Offsets {
         }
     }
 
-    fn set(self, s: &mut Scene) {
+    /// Phần chỉnh của cảnh ở thang phơi sáng hiện tại. Cảnh cân bằng app cũ được quy đổi để da vẫn sáng như cũ;
+    /// `display` là mức da đích (`NormalizeTarget::skin_display`).
+    pub(crate) fn current(s: &Scene, display: f32) -> Self {
+        let mut offsets = Self::of(s);
+        if solver_engine(&s.solver_ref) == Engine::V1 {
+            offsets.ev = f64::from(engine_upgrade_offset(offsets.ev as f32, display));
+            offsets.ev = (offsets.ev * 100.0).round() / 100.0;
+        }
+        offsets
+    }
+
+    pub(crate) fn set(self, s: &mut Scene) {
         let limit = USER_LIMITS;
         s.user_ev = self.ev.clamp(-limit.ev, limit.ev);
         s.user_warmth = self.warmth.clamp(-limit.warmth, limit.warmth);
@@ -123,6 +146,8 @@ pub struct ScenePhotoView {
     pub photo: Photo,
     /// Recipe hiện tại (mặc định nếu ảnh chưa chỉnh gì).
     pub recipe: EditRecipe,
+    /// Nền phơi sáng của ảnh (EV).
+    pub baseline_ev: f32,
     /// URL ảnh đo và mask của nó.
     #[serde(flatten)]
     pub proxy: ProxyLinks,
@@ -227,8 +252,16 @@ impl Inputs {
     /// Đọc số đo của mọi ảnh đã đo mà không bị loại, cùng các ảnh đang thuộc `scenes` (người dùng có
     /// thể vừa loại một ảnh của cảnh đã khoá).
     async fn load(catalog: &Catalog, scenes: &[Scene]) -> Result<Self, String> {
+        let grouped: HashSet<PhotoId> = members(scenes).collect();
+        let mut photos = catalog
+            .photos(&PhotoFilter::default())
+            .await
+            .map_err(|e| e.to_string())?;
         let mut colors = measure::color_records(catalog).await?;
-        let mut skins = measure::skin_samples(catalog).await?;
+        photos.retain(|p| colors.contains_key(&p.id) && (p.flag != Flag::Reject || grouped.contains(&p.id)));
+        let mut skins = measure::skin_samples(catalog, &photos).await?;
+        // Dự án cũ chưa có nền phơi sáng: đo từ ảnh đo đã lưu, một lần.
+        let baselines = baseline::fill(catalog, &photos, Depth::Cache).await?;
         let mut embeddings: HashMap<PhotoId, Vec<f32>> = catalog
             .analyses_of_kind(KIND_EMBEDDING, &CLIP_VIT_B32.model_ref())
             .await
@@ -236,15 +269,10 @@ impl Inputs {
             .into_iter()
             .filter_map(|r| Some((r.photo_id, from_f16_bytes(&r.data?))))
             .collect();
-        let grouped: HashSet<PhotoId> = members(scenes).collect();
-        let all = catalog
-            .photos(&PhotoFilter::default())
-            .await
-            .map_err(|e| e.to_string())?;
-        let photos: Vec<PhotoInput> = all
+        let photos: Vec<PhotoInput> = photos
             .into_iter()
-            .filter(|p| p.flag != Flag::Reject || grouped.contains(&p.id))
             .filter_map(|p| {
+                let baseline_ev = baselines.get(&p)?;
                 let color = colors.remove(&p.id)?;
                 let value = |v: Option<f64>| v.unwrap_or(0.0) as f32;
                 Some(PhotoInput {
@@ -252,6 +280,7 @@ impl Inputs {
                     camera: format!("{} {} {}", p.camera_make, p.camera_model, color.body_serial),
                     capture_time: p.capture_time,
                     ev100: ev100(value(p.aperture), value(p.shutter_s), value(p.iso)),
+                    baseline_ev,
                     path: p.source_path,
                     color: color.stats,
                     skin: skins.remove(&p.id).unwrap_or_default(),
@@ -362,32 +391,126 @@ fn combine(scene: &Scene, photo: &ScenePhoto, strength: f32) -> NormalizeAdjust 
 }
 
 /// Recipe của mọi ảnh đã chỉnh, ghi nhớ ảnh nào thật sự đổi.
-struct Recipes {
+pub(crate) struct Recipes {
     by_id: HashMap<PhotoId, EditRecipe>,
     changed: BTreeSet<PhotoId>,
+    old: OldEngine,
+}
+
+/// Những gì cần để quy đổi phơi sáng của recipe engine 1 sang engine 2. Rỗng khi dự án không còn recipe cũ.
+#[derive(Default)]
+struct OldEngine {
+    /// Ảnh làm việc sau khi cộng nền phơi sáng sáng hơn ảnh làm việc của engine 1 bao nhiêu (EV).
+    lift: HashMap<PhotoId, f32>,
+    /// Mức hiển thị của da người (tuyến tính) mà bộ cân nhắm tới.
+    target: f32,
+    /// Mức đó ở những ảnh mà cả cảnh đã được người dùng chỉnh sáng hoặc tối thêm.
+    moved: HashMap<PhotoId, f32>,
+}
+
+impl OldEngine {
+    async fn load(catalog: &Catalog) -> Result<Self, String> {
+        let baselines = Baselines::load(catalog).await?;
+        let photos = catalog.photos(&PhotoFilter::default()).await;
+        let lift = |p: &Photo| match p.decode_support {
+            DecodeSupport::Full => baselines.get(p).unwrap_or(NOMINAL_BASELINE_EV),
+            // Ảnh nguồn JPEG: engine 2 gỡ tone map rồi cộng lại đúng nền, nên quanh xám giữa không sáng hơn.
+            DecodeSupport::PreviewOnly => 0.0,
+        };
+        let target = settings(catalog).await?.target.skin_display();
+        let old = ToneMap::reinhard(0.0);
+        let mut moved = HashMap::new();
+        for scene in load_scenes(catalog).await? {
+            if scene.user_ev != 0.0 && solver_engine(&scene.solver_ref) == Engine::V1 {
+                let level = old.eval(old.inverse(target) * (scene.user_ev as f32).exp2());
+                moved.extend(scene.photos.iter().map(|p| (p.photo_id, level)));
+            }
+        }
+        Ok(Self {
+            lift: photos
+                .map_err(|e| e.to_string())?
+                .iter()
+                .map(|p| (p.id, lift(p)))
+                .collect(),
+            target,
+            moved,
+        })
+    }
 }
 
 impl Recipes {
     /// Đọc từ catalog. Recipe không đọc được là lỗi: coi nó như trống rồi ghi lại sẽ xoá mất phần
     /// người dùng đã chỉnh.
-    async fn load(catalog: &Catalog) -> Result<Self, String> {
+    pub(crate) async fn load(catalog: &Catalog) -> Result<Self, String> {
         let rows = catalog.recipes().await.map_err(|e| e.to_string())?;
-        let by_id = rows
+        let by_id: HashMap<PhotoId, EditRecipe> = rows
             .into_iter()
             .map(|(id, value)| match serde_json::from_value(value) {
                 Ok(recipe) => Ok((id, recipe)),
                 Err(e) => Err(format!("Ảnh #{}: recipe đã lưu bị hỏng: {e}", id.0)),
             })
             .collect::<Result<_, _>>()?;
+        let old = if by_id.values().any(|r| r.engine() == Engine::V1) {
+            OldEngine::load(catalog).await?
+        } else {
+            OldEngine::default()
+        };
         Ok(Self {
             by_id,
             changed: BTreeSet::new(),
+            old,
         })
     }
 
     /// Recipe hiện tại của ảnh; mặc định nếu ảnh chưa chỉnh gì.
-    fn get(&self, id: PhotoId) -> EditRecipe {
+    pub(crate) fn get(&self, id: PhotoId) -> EditRecipe {
         self.by_id.get(&id).cloned().unwrap_or_default()
+    }
+
+    /// Số ảnh đã đổi.
+    pub(crate) fn changed(&self) -> usize {
+        self.changed.len()
+    }
+
+    /// Các ảnh có recipe thuộc `engine`.
+    pub(crate) fn with_engine(&self, engine: Engine) -> impl Iterator<Item = PhotoId> + '_ {
+        self.by_id
+            .iter()
+            .filter(move |(_, r)| r.engine() == engine)
+            .map(|(id, _)| *id)
+    }
+
+    /// EV cộng vào giá trị mà bộ cân engine 1 tính cho ảnh, để thành giá trị engine 2 cho cùng độ sáng da.
+    pub(crate) fn upgrade_shift(&self, id: PhotoId) -> f32 {
+        engine_upgrade_shift(self.lift(id), self.old.target)
+    }
+
+    fn lift(&self, id: PhotoId) -> f32 {
+        self.old.lift.get(&id).copied().unwrap_or(NOMINAL_BASELINE_EV)
+    }
+
+    /// Đưa recipe của ảnh về `engine`, giữ độ sáng da khi lên engine 2 ([`EditRecipe::upgrade_engine`]).
+    /// Chiều ngược lại chỉ gặp khi recipe của máy khác được khôi phục vào một cảnh cân bằng app cũ: phần cân
+    /// sắp được ghi đè bằng giá trị của cảnh, nên chỉ đổi tên engine.
+    pub(crate) fn convert(&mut self, id: PhotoId, engine: Engine) {
+        let lift = self.lift(id);
+        let display = self.old.moved.get(&id).copied().unwrap_or(self.old.target);
+        self.edit(id, |r| match engine {
+            Engine::V2 => r.upgrade_engine(lift, display),
+            Engine::V1 if r.engine() != engine => r.engine_version = engine.version().to_string(),
+            Engine::V1 => {}
+        });
+    }
+
+    /// Đặt phần cân của ảnh theo cảnh của nó, và engine theo engine mà cảnh được tính cho. Ảnh đã được cân giữ
+    /// độ mạnh riêng; ảnh mới nhận `strength` (hoặc giữ nguyên khi `None`).
+    pub(crate) fn apply_scene(&mut self, scene: &Scene, photo: &ScenePhoto, strength: Option<f32>) {
+        self.convert(photo.photo_id, solver_engine(&scene.solver_ref));
+        self.edit(photo.photo_id, |r| {
+            let normalized = r.normalize.scene_cluster_id.is_some();
+            let strength = strength.filter(|_| !normalized).unwrap_or(r.normalize.strength);
+            r.normalize = combine(scene, photo, strength);
+        });
     }
 
     /// Sửa recipe của một ảnh.
@@ -407,7 +530,7 @@ impl Recipes {
             Ok(NewRecipe {
                 photo_id: *id,
                 schema_version: i64::from(SCHEMA_VERSION),
-                engine_version: ENGINE_VERSION.to_string(),
+                engine_version: self.by_id[id].engine_version.clone(),
                 recipe: recipe_json(&self.by_id[id])?,
             })
         };
@@ -435,25 +558,27 @@ async fn commit(
 ) -> Result<(), String> {
     for scene in new {
         for photo in &scene.photos {
-            recipes.edit(photo.photo_id, |r| {
-                let normalized = r.normalize.scene_cluster_id.is_some();
-                let strength = if normalized { r.normalize.strength } else { strength };
-                r.normalize = combine(scene, photo, strength);
-            });
+            recipes.apply_scene(scene, photo, Some(strength));
         }
     }
     let kept: HashSet<PhotoId> = members(new).collect();
     for id in members(old).filter(|id| !kept.contains(id)) {
         recipes.edit(id, |r| r.normalize = NormalizeAdjust::default());
     }
-    save(catalog, recipes, old, new).await
+    save(catalog, recipes, old, new, LABEL).await
 }
 
-/// Ghi cảnh và các recipe đã đổi, rồi cập nhật sidecar nếu dự án bật tự ghi.
-async fn save(catalog: &Catalog, recipes: &Recipes, old: &[Scene], new: &[Scene]) -> Result<(), String> {
+/// Ghi cảnh và các recipe đã đổi (mục lịch sử nhãn `label`), rồi cập nhật sidecar nếu dự án bật tự ghi.
+pub(crate) async fn save(
+    catalog: &Catalog,
+    recipes: &Recipes,
+    old: &[Scene],
+    new: &[Scene],
+    label: &str,
+) -> Result<(), String> {
     let removed: Vec<i64> = old.iter().map(|s| s.id).collect();
     catalog
-        .replace_scenes(&removed, new, &recipes.rows()?, LABEL, MERGE_WITHIN)
+        .replace_scenes(&removed, new, &recipes.rows()?, label, MERGE_WITHIN)
         .await
         .map_err(|e| e.to_string())?;
     let changed: Vec<PhotoId> = recipes.changed.iter().copied().collect();
@@ -462,7 +587,7 @@ async fn save(catalog: &Catalog, recipes: &Recipes, old: &[Scene], new: &[Scene]
 }
 
 /// Mọi cảnh của dự án, theo thứ tự chụp.
-async fn load_scenes(catalog: &Catalog) -> Result<Vec<Scene>, String> {
+pub(crate) async fn load_scenes(catalog: &Catalog) -> Result<Vec<Scene>, String> {
     catalog.scenes().await.map_err(|e| e.to_string())
 }
 
@@ -527,10 +652,16 @@ pub async fn set_settings(catalog: &Catalog, new: NormalizeSettings) -> Result<(
         strength: new.strength.clamp(0.0, 1.0),
         ..new
     };
-    catalog.set_setting(SETTING, &new).await.map_err(|e| e.to_string())?;
-
     let scenes = load_scenes(catalog).await?;
+    // Theo đúng thứ tự này: quy đổi recipe engine cũ cần nền phơi sáng mà `Inputs::load` đo, và mức da đích mà
+    // các cảnh hiện tại được cân theo.
+    let inputs = if new.target == old.target {
+        None
+    } else {
+        Some(Inputs::load(catalog, &scenes).await?)
+    };
     let mut recipes = Recipes::load(catalog).await?;
+    catalog.set_setting(SETTING, &new).await.map_err(|e| e.to_string())?;
     if new.strength != old.strength {
         for id in members(&scenes) {
             recipes.edit(id, |r| {
@@ -540,16 +671,16 @@ pub async fn set_settings(catalog: &Catalog, new: NormalizeSettings) -> Result<(
             });
         }
     }
-    if new.target == old.target {
-        return save(catalog, &recipes, &[], &[]).await;
-    }
-    let inputs = Inputs::load(catalog, &scenes).await?;
+    let Some(inputs) = inputs else {
+        return save(catalog, &recipes, &[], &[], LABEL).await;
+    };
     let follow: Vec<Scene> = scenes.into_iter().filter(|s| !s.locked).collect();
+    let display = old.target.skin_display();
     let plans = follow
         .iter()
         .map(|s| Plan {
             photos: inputs.positions(s.photos.iter().map(|p| p.photo_id)),
-            offsets: Offsets::of(s),
+            offsets: Offsets::current(s, display),
             locked: false,
         })
         .collect();
@@ -598,24 +729,25 @@ pub async fn regroup(catalog: &Catalog, photo_ids: &[PhotoId]) -> Result<i64, St
         return Err("Chưa chọn ảnh nào đã được đo".to_string());
     }
 
+    let settings = settings(catalog).await?;
+    let offsets = |s: &Scene| Offsets::current(s, settings.target.skin_display());
     let taken = |s: &Scene| s.photos.iter().filter(|p| chosen.contains(&p.photo_id)).count();
     let affected: Vec<Scene> = scenes.into_iter().filter(|s| taken(s) > 0).collect();
     // `max_by_key` lấy phần tử cuối khi bằng nhau; đi ngược để ưu tiên cảnh đứng trước.
     let main = affected.iter().rev().max_by_key(|s| taken(s));
     let mut plans = vec![Plan {
         photos,
-        offsets: main.map_or(Offsets::NONE, Offsets::of),
+        offsets: main.map_or(Offsets::NONE, offsets),
         locked: true,
     }];
     for s in &affected {
         let rest = s.photos.iter().map(|p| p.photo_id).filter(|id| !chosen.contains(id));
         plans.push(Plan {
             photos: inputs.positions(rest),
-            offsets: Offsets::of(s),
+            offsets: offsets(s),
             locked: s.locked,
         });
     }
-    let settings = settings(catalog).await?;
     let new = solve(inputs, settings.target, plans).await?;
     let id = new.first().map(|s| s.id).ok_or("Không tính được cảnh mới")?;
     let mut recipes = Recipes::load(catalog).await?;
@@ -635,7 +767,7 @@ pub async fn clear(catalog: &Catalog) -> Result<(), String> {
     for id in edited {
         recipes.edit(id, |r| r.normalize = NormalizeAdjust::default());
     }
-    save(catalog, &recipes, &scenes, &[]).await
+    save(catalog, &recipes, &scenes, &[], LABEL).await
 }
 
 /// "Áp cho cả cảnh": đặt phần chỉnh của cảnh sao cho ảnh này trông y như hiện tại, rồi đưa phơi sáng,
@@ -643,7 +775,8 @@ pub async fn clear(catalog: &Catalog) -> Result<(), String> {
 /// được khoá. Trả recipe mới của ảnh.
 ///
 /// # Errors
-/// Ảnh chưa thuộc cảnh nào hoặc đang tắt cân (độ mạnh gần 0), hoặc lỗi catalog, dạng chuỗi.
+/// Ảnh chưa thuộc cảnh nào, đang tắt cân (độ mạnh gần 0), hoặc khác engine màu với cảnh; hoặc lỗi catalog, dạng
+/// chuỗi.
 pub async fn apply_from_photo(catalog: &Catalog, photo_id: PhotoId) -> Result<EditRecipe, String> {
     let _guard = LOCK.lock().await;
     let scenes = load_scenes(catalog).await?;
@@ -654,6 +787,13 @@ pub async fn apply_from_photo(catalog: &Catalog, photo_id: PhotoId) -> Result<Ed
     let recipe = recipes.get(photo_id);
     if recipe.normalize.strength < MIN_STRENGTH {
         return Err("Ảnh này đang tắt cân theo cảnh (độ mạnh bằng 0), nên không áp cho cả cảnh được".to_string());
+    }
+    // Ảnh vừa quay về một mốc lịch sử của engine cũ: hai loại giá trị EV không trừ cho nhau được.
+    if recipe.engine() != solver_engine(&old.solver_ref) {
+        return Err(
+            "Ảnh này và cảnh của nó dùng hai bản nền màu khác nhau. Hãy chuyển cả dự án sang nền màu mới trước"
+                .to_string(),
+        );
     }
 
     // Giá trị `normalize` cho ra đúng hình hiện tại mà không cần chỉnh tay. Khi vẽ, `normalize` được
@@ -706,6 +846,7 @@ pub async fn overview(catalog: &Catalog, server: &FrameServer) -> Result<Normali
         .filter(|p| p.flag != Flag::Reject && !grouped.contains(&p.id))
         .count();
 
+    let baselines = Baselines::load(catalog).await?;
     let mut views = Vec::with_capacity(scenes.len());
     for s in &scenes {
         let report: Report =
@@ -736,7 +877,7 @@ pub async fn overview(catalog: &Catalog, server: &FrameServer) -> Result<Normali
             camera: photo.camera_model.clone(),
             start: time(s.photos.first()),
             end: time(s.photos.last()),
-            cover: view(catalog, server, photo.clone()).await?,
+            cover: view(catalog, server, &baselines, photo.clone()).await?,
         });
     }
     Ok(NormalizeOverview {
@@ -752,10 +893,11 @@ pub async fn overview(catalog: &Catalog, server: &FrameServer) -> Result<Normali
 /// Cảnh không còn, hoặc lỗi catalog, dạng chuỗi.
 pub async fn scene_photos(catalog: &Catalog, server: &FrameServer, id: i64) -> Result<ScenePhotos, String> {
     let scene = find(load_scenes(catalog).await?, |s| s.id == id).ok_or(STALE_SCENE)?;
+    let baselines = Baselines::load(catalog).await?;
     let mut views = Vec::with_capacity(scene.photos.len());
     for p in &scene.photos {
         let photo = catalog.photo(p.photo_id).await.map_err(|e| e.to_string())?;
-        views.push(view(catalog, server, photo).await?);
+        views.push(view(catalog, server, &baselines, photo).await?);
     }
     Ok(ScenePhotos {
         user_ev: scene.user_ev,
@@ -765,37 +907,53 @@ pub async fn scene_photos(catalog: &Catalog, server: &FrameServer, id: i64) -> R
     })
 }
 
-/// Ghép ảnh với recipe hiện tại và URL ảnh đo của nó.
-async fn view(catalog: &Catalog, server: &FrameServer, photo: Photo) -> Result<ScenePhotoView, String> {
+/// Ghép ảnh với recipe hiện tại, nền phơi sáng và URL ảnh đo của nó.
+///
+/// Ảnh có recipe engine 2 luôn đã được đo nền trước khi cân. Ảnh chưa đo chỉ gặp với recipe engine 1, vốn không
+/// dùng tới nền.
+async fn view(
+    catalog: &Catalog,
+    server: &FrameServer,
+    baselines: &Baselines,
+    photo: Photo,
+) -> Result<ScenePhotoView, String> {
     let stored = catalog.recipe(photo.id).await.map_err(|e| e.to_string())?;
-    let recipe = match stored {
+    let recipe: EditRecipe = match stored {
         Some(r) => {
             serde_json::from_value(r.recipe).map_err(|e| format!("Ảnh #{}: recipe đã lưu bị hỏng: {e}", photo.id.0))?
         }
         None => EditRecipe::default(),
     };
-    let proxy = server.proxy_links(&catalog.paths().normalize, &photo.file_hash);
-    Ok(ScenePhotoView { photo, recipe, proxy })
+    let name = cache_name(&photo, recipe.engine());
+    Ok(ScenePhotoView {
+        baseline_ev: baselines.get(&photo).unwrap_or(NOMINAL_BASELINE_EV),
+        proxy: server.proxy_links(&catalog.paths().normalize, &name),
+        photo,
+        recipe,
+    })
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod testutil {
     use super::*;
-    use crate::measure::testutil::seed;
-    use pa_catalog::{FlagSource, NewPhoto};
+    use crate::{baseline, measure};
+    use pa_catalog::NewPhoto;
 
     /// Ánh sáng ban ngày và ánh sáng vàng, tính bằng sắc độ của vật xám.
     const DAY: [f32; 2] = [0.0, 0.0];
     const TUNGSTEN: [f32; 2] = [0.35, -0.6];
+    /// Nền phơi sáng của mọi ảnh thử (EV).
+    pub const BASELINE: f32 = 1.1;
 
-    struct Project {
+    /// Dự án thử đã đo xong, chưa cân.
+    pub struct Project {
         _tmp: tempfile::TempDir,
-        cat: Catalog,
-        ids: Vec<PhotoId>,
+        pub cat: Catalog,
+        pub ids: Vec<PhotoId>,
     }
 
     /// Hai cảnh cách nhau một giờ: ảnh 0–4 dưới ánh sáng ban ngày, ảnh 5–9 dưới đèn vàng và tối hơn.
-    async fn project() -> Project {
+    pub async fn project() -> Project {
         let tmp = tempfile::tempdir().expect("tempdir");
         let cat = Catalog::create(&tmp.path().join("Dự án"), "cân")
             .await
@@ -816,28 +974,50 @@ mod tests {
         let ids = cat.upsert_photos(source, &photos).await.expect("ảnh");
         for (i, &id) in ids.iter().enumerate() {
             let (gray, skin) = if i < 5 { (DAY, 0.2) } else { (TUNGSTEN, 0.08) };
-            seed(&cat, id, &format!("{i:016x}"), gray, skin, Some(skin)).await;
+            measure::testutil::seed(&cat, id, &format!("{i:016x}"), gray, skin, Some(skin)).await;
+            baseline::testutil::seed(&cat, id, BASELINE).await;
         }
         Project { _tmp: tmp, cat, ids }
     }
 
     impl Project {
         /// Recipe hiện tại của ảnh thứ `i`.
-        async fn recipe(&self, i: usize) -> EditRecipe {
+        pub async fn recipe(&self, i: usize) -> EditRecipe {
             Recipes::load(&self.cat).await.expect("recipe").get(self.ids[i])
         }
 
         /// Ghi recipe như màn Develop.
-        async fn save(&self, i: usize, r: &EditRecipe) {
+        pub async fn save(&self, i: usize, r: &EditRecipe) {
             let value = recipe_json(r).expect("JSON");
             let saved = self
                 .cat
-                .save_recipe(self.ids[i], 1, ENGINE_VERSION, &value, "Chỉnh tay");
+                .save_recipe(self.ids[i], 1, &r.engine_version, &value, "Chỉnh tay");
             saved.await.expect("ghi");
         }
 
+        /// Cân dự án rồi đưa kết quả về đúng thứ mà bản app dùng engine màu 1 đã lưu cho cùng độ sáng da:
+        /// mọi cảnh có solver `@1`, mọi recipe có engine `1.0.0`.
+        pub async fn balance_with_the_old_app(&self) {
+            run(&self.cat).await.expect("cân");
+            let shift = engine_upgrade_shift(BASELINE, NormalizeTarget::default().skin_display());
+            let scenes = self.cat.scenes().await.expect("cảnh");
+            let mut recipes = Recipes::load(&self.cat).await.expect("recipe");
+            let mut aged = scenes.clone();
+            for scene in &mut aged {
+                scene.solver_ref = "normalize-stat@1".to_string();
+                scene.ev -= f64::from(shift);
+                for photo in &mut scene.photos {
+                    photo.ev -= f64::from(shift);
+                }
+                for photo in &scene.photos {
+                    recipes.apply_scene(scene, photo, None);
+                }
+            }
+            save(&self.cat, &recipes, &scenes, &aged, LABEL).await.expect("ghi");
+        }
+
         /// Vị trí ảnh của từng cảnh, và cảnh có khoá không.
-        async fn groups(&self) -> Vec<(Vec<usize>, bool)> {
+        pub async fn groups(&self) -> Vec<(Vec<usize>, bool)> {
             let at = |id: PhotoId| self.ids.iter().position(|&x| x == id).expect("ảnh của dự án");
             let scenes = self.cat.scenes().await.expect("cảnh");
             scenes
@@ -846,17 +1026,27 @@ mod tests {
                 .collect()
         }
 
-        async fn scene_ids(&self) -> Vec<i64> {
+        /// Id các cảnh theo thứ tự chụp.
+        pub async fn scene_ids(&self) -> Vec<i64> {
             self.cat.scenes().await.expect("cảnh").iter().map(|s| s.id).collect()
         }
     }
 
-    fn patch(ev: f64) -> ScenePatch {
+    /// Chỉnh phơi sáng của một cảnh.
+    pub fn patch(ev: f64) -> ScenePatch {
         ScenePatch {
             user_ev: Some(ev),
             ..ScenePatch::default()
         }
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::testutil::{BASELINE, patch, project};
+    use super::*;
+    use pa_catalog::{FlagSource, NewPhoto};
+    use pa_color::ENGINE_VERSION;
 
     /// Mỗi ánh sáng một cảnh; ảnh tối được nâng nhiều hơn, ảnh vàng bị kéo về lạnh; chỉnh tay còn
     /// nguyên; ảnh bị loại đứng ngoài. Cân lại không thêm mục lịch sử.
@@ -1068,6 +1258,76 @@ mod tests {
         assert!(apply_from_photo(&p.cat, p.ids[5]).await.is_err());
     }
 
+    /// Dự án cân bằng bản app cũ: chỉnh cảnh, đổi độ mạnh vẫn tính trên engine cũ, nên hình chỉ đổi đúng phần
+    /// vừa chỉnh. Cảnh được tính lại thì sang engine mới; cảnh khoá đứng yên ở engine cũ.
+    #[tokio::test]
+    async fn scenes_of_the_old_engine_stay_there_until_solved_again() {
+        let p = project().await;
+        p.balance_with_the_old_app().await;
+        let engines = async |i: usize, j: usize| (p.recipe(i).await.engine(), p.recipe(j).await.engine());
+        assert_eq!(engines(0, 5).await, (Engine::V1, Engine::V1));
+        let before = p.recipe(0).await;
+        let [first, _] = p.scene_ids().await[..] else {
+            panic!("phải có 2 cảnh")
+        };
+        update_scene(&p.cat, first, patch(0.5)).await.expect("chỉnh");
+        let edited = p.recipe(0).await;
+        assert!((edited.normalize.ev - before.normalize.ev - 0.5).abs() < 0.011);
+        let softer = NormalizeSettings {
+            strength: 0.8,
+            ..NormalizeSettings::default()
+        };
+        set_settings(&p.cat, softer).await.expect("đổi độ mạnh");
+        assert_eq!(engines(0, 5).await, (Engine::V1, Engine::V1));
+
+        // Cảnh đầu đã khoá vì vừa được chỉnh; cảnh sau được chia lại và tính lại.
+        let old = p.recipe(5).await;
+        run(&p.cat).await.expect("cân lại");
+        assert_eq!(engines(0, 5).await, (Engine::V1, Engine::V2));
+        assert_eq!(p.recipe(0).await.normalize.ev, edited.normalize.ev);
+        let new = p.recipe(5).await;
+        assert_eq!(new.normalize.model_ref.as_deref(), Some(SOLVER_REF));
+        assert_eq!(new.engine_version, ENGINE_VERSION);
+        // Cùng mức da: phần cân bớt đúng lượng mà nền đã làm sáng sẵn. Độ mạnh riêng của ảnh còn nguyên.
+        let shift = engine_upgrade_shift(BASELINE, NormalizeTarget::default().skin_display());
+        let moved = new.normalize.ev - old.normalize.ev;
+        assert!((moved - shift).abs() < 0.03, "{moved} so với {shift}");
+        assert_eq!((new.normalize.strength, new.basic.exposure), (0.8, 0.0));
+        let stored = p.cat.recipe(p.ids[5]).await.expect("đọc").expect("có recipe");
+        assert_eq!(stored.engine_version, ENGINE_VERSION, "cột trong catalog theo recipe");
+    }
+
+    /// Ảnh vừa quay về mốc lịch sử của engine cũ trong một cảnh mới: không áp cho cả cảnh được.
+    #[tokio::test]
+    async fn a_photo_of_the_other_engine_cannot_drive_its_scene() {
+        let p = project().await;
+        run(&p.cat).await.expect("cân");
+        let mut old = p.recipe(0).await;
+        old.engine_version = "1.0.0".into();
+        p.save(0, &old).await;
+        let error = apply_from_photo(&p.cat, p.ids[0]).await.expect_err("phải từ chối");
+        assert!(error.contains("nền màu"), "{error}");
+        assert_eq!(p.recipe(0).await, old);
+        assert!(p.groups().await.iter().all(|(_, locked)| !locked));
+    }
+
+    /// Ảnh chưa có nền phơi sáng và cũng không còn gì trong cache để đo thì chưa cân được.
+    #[tokio::test]
+    async fn photos_without_a_baseline_are_skipped() {
+        let p = project().await;
+        let source = p.cat.add_source(std::path::Path::new("E:/Ảnh")).await.expect("nguồn");
+        let new = NewPhoto {
+            source_path: "E:/Ảnh/10.ARW".into(),
+            file_hash: "000000000000000a".into(),
+            capture_time: Some(1_700_000_002),
+            ..NewPhoto::default()
+        };
+        let id = p.cat.upsert_photos(source, &[new]).await.expect("ảnh")[0];
+        measure::testutil::seed(&p.cat, id, "000000000000000a", [0.0; 2], 0.2, None).await;
+        let summary = run(&p.cat).await.expect("cân");
+        assert_eq!((summary.photos, summary.skipped), (10, 1));
+    }
+
     /// Dữ liệu cho UI: cảnh theo thứ tự chụp, ảnh kèm recipe và URL, số ảnh chưa vào cảnh.
     #[tokio::test]
     async fn overview_describes_scenes() {
@@ -1099,7 +1359,7 @@ mod tests {
         let scene = scene_photos(&p.cat, &server, warm.id).await.expect("ảnh của cảnh");
         let photos = &scene.photos;
         assert_eq!((photos.len(), scene.user_ev), (5, 0.3));
-        assert_eq!(photos[0].photo.id, p.ids[5]);
+        assert_eq!((photos[0].photo.id, photos[0].baseline_ev), (p.ids[5], BASELINE));
         assert!(photos[0].proxy.proxy_url.contains("/proxy/0000000000000005?token="));
         assert!(scene_photos(&p.cat, &server, 999_999).await.is_err());
 
@@ -1107,7 +1367,7 @@ mod tests {
         let v = serde_json::to_value(&scene).expect("JSON");
         let first = &v["photos"][0];
         assert!(v["userWarmth"].is_number() && first["proxyMaskUrl"].is_string());
-        assert!(first["recipe"]["normalize"]["ev"].is_number());
+        assert!(first["recipe"]["normalize"]["ev"].is_number() && first["baselineEv"].is_number());
         let v = serde_json::to_value(o.settings).expect("JSON");
         assert_eq!(v["skinLightness"], 67.0);
     }

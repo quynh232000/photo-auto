@@ -10,6 +10,15 @@ Phím tắt: `←`/`→` ảnh trước/sau, `\` Trước/Sau toàn ảnh, `Y` b
 
 Công cụ Cắt & Xoay: kéo cạnh/góc để đổi khung (`Shift` giữ tỉ lệ đang có, `Alt` đối xứng quanh tâm), kéo trong khung để di chuyển, kéo ngoài khung để căn thẳng (`Shift` bắt theo độ nguyên), nhấp đúp trong khung hoặc `Enter`/`R` để xong, `Esc` huỷ, `X` đảo dọc/ngang, `O` đổi lưới (1/3, tỉ lệ vàng, lưới, đường chéo), mũi tên dịch khung (`Shift` ×10). Khung luôn nằm trong ảnh khi xoay; vùng cắt lưu trong `recipe.crop` và áp khi xuất (`pa-render/src/crop.rs`).
 
+## Xem ảnh
+
+- **Chuyển ảnh:** JPEG của máy lên trước sau vài chục ms và chỉnh được ngay, rồi đổi êm sang ảnh giải mã từ RAW. Ảnh kề được tải sẵn; lướt nhanh thì chưa giải mã RAW cho tới khi dừng.
+- **Mức phóng và chỗ đang xem** giữ nguyên khi chuyển ảnh, để so độ nét của hai tấm liền nhau. "100%" tính theo ảnh làm việc (nửa cỡ RAW).
+- **Nền phơi sáng** của ảnh hiện cạnh nhãn "Tông". Ảnh chỉ có JPEG ghi "Chỉnh trên JPEG"; ảnh của engine cũ ghi "Nền màu cũ" (xem [`engine`](../engine/README.md)). Dán chỉnh sửa giữ engine của ảnh đích.
+- **Thanh trượt:** kéo, gõ số, hoặc nhấp đúp để đặt lại (`core/ui` `SliderRow`). Thả chuột là nhả focus, nên mũi tên sau đó chuyển ảnh.
+
+Đo trên bản release, máy dev (i5-10300H, Intel UHD, cửa sổ 1400×844): RAW 24 MP mở lần đầu ~1 s; bấm qua 8 ảnh chưa có cache và kéo Phơi sáng đều không có khung hình nào quá 17 ms; giữ phím → lướt 51 ảnh trong 4 s, khung trễ nhất 50 ms.
+
 ## Kết quả cân theo cảnh
 
 Ảnh đã cân ở màn Cảnh có thêm lớp `recipe.normalize`, cộng vào phần chỉnh tay `basic`:
@@ -18,7 +27,7 @@ Công cụ Cắt & Xoay: kéo cạnh/góc để đổi khung (`Shift` giữ tỉ
 - thanh **Nhiệt độ** hiện Kelvin cuối cùng: kết quả cân cộng phần chỉnh tay. Mốc 6500 K là cân bằng trắng lúc chụp. Đặt lại thì về kết quả cân, không phải về 6500 K;
 - "Đặt lại tất cả", áp preset và dán chỉnh sửa đều giữ nguyên `normalize` của ảnh đang mở.
 
-Module này không import `normalize`: sau mỗi lần lưu nó làm mới khoá `["normalize","results"]` để lưới bên Cảnh vẽ lại.
+Module này import `engine` (dải nhắc chuyển nền màu), không import `normalize`: sau mỗi lần lưu nó làm mới khoá `["normalize","results"]` để lưới bên Cảnh vẽ lại.
 
 ## Tệp
 
@@ -32,11 +41,21 @@ Module này không import `normalize`: sau mỗi lần lưu nó làm mới khoá
 | `lib/crop-geometry.ts` | Hình học vùng cắt thuần (không React): đổi `CropRect` ↔ khung theo pixel, ràng buộc khung trong ảnh xoay, resize/di chuyển/xoay, tỉ lệ khung, nhãn kích thước |
 | `lib/temperature.ts` | Thang của thanh Nhiệt độ: chạy theo log₂ Kelvin, 2000–25000 K, làm tròn 10 K |
 | `lib/shortcuts.ts` | Mô tả phím tắt cho bảng phím tắt; sửa cùng chỗ xử lý phím |
+| `lib/photo-source.ts` | Hai nguồn hình của một ảnh: bản nháp từ JPEG xem trước, bản đầy đủ từ `FrameServer` |
+| `lib/photo-images.ts` | Kho hình trên GPU của ảnh đang mở và ảnh kề: thứ tự tải, bỏ ảnh lâu không xem |
+| `lib/motion.ts` | Đọc cài đặt giảm chuyển động của hệ điều hành |
+| `hooks/use-gpu.ts` | Pipeline màu và kho hình của canvas, dựng lại khi driver khởi động lại |
+| `hooks/use-photo-sources.ts` | Nguồn hình của ảnh đang mở và ảnh kề, theo engine của từng recipe |
+| `hooks/use-painter.ts` | Vẽ ảnh, chuyển êm từ nháp sang đầy đủ, chụp ảnh "Trước", đếm histogram |
+| `hooks/use-zoom.ts` | Phóng to và di chuyển, giữ chỗ đang xem khi chuyển ảnh |
+| `hooks/use-crop-keys.ts` | Phím của công cụ Cắt |
 | `hooks/use-creative-lut-sync.ts` | Giữ LUT trên GPU khớp `recipe.lut_ref.hash` (mở ảnh, áp preset, hoàn tác, dán): đọc LUT từ kho của dự án qua `develop_load_lut`, cache React Query theo hash |
 | `components/develop-workspace.tsx` | Component gốc của route `/develop/:photoId`: ghép bố cục, tải dữ liệu, tự lưu (sau 800 ms, và ngay khi chuyển ảnh hoặc rời màn hình; các lần lưu chạy lần lượt, giữ nguyên ngăn xếp Hoàn tác), phím tắt, chuyển ảnh, quay về màn đã mở nó (`core/lib/back-target`) |
 | `components/develop-toolbar.tsx` | Thanh trên: quay lại, tên ảnh + vị trí, Undo/Redo, ẩn/hiện panel, sidecar, trạng thái lưu, nút "Xuất…" (mở hộp thoại Xuất qua prop `onExport`) |
 | `components/develop-left-panel.tsx` | Panel trái: Preset (tìm, áp, tạo, nhập `.xmp`, xoá), Lịch sử, Sao chép/Dán |
-| `components/develop-canvas.tsx` | Vùng ảnh WebGL2 bọc `GlColorPipeline`: tải ảnh làm việc và mask tông từ `FrameServer`, canvas theo kích thước vùng đã cắt, zoom Vừa khung/1:1/`Ctrl`+lăn quanh con trỏ, kéo để di chuyển, thanh Trước/Sau, phím của công cụ Cắt |
+| `components/develop-canvas.tsx` | Vùng ảnh WebGL2: ghép hình, khung, zoom, Trước/Sau và công cụ Cắt; canvas lớn bằng chỗ ảnh chiếm trên màn hình |
+| `components/view-bar.tsx` | Thanh dưới vùng ảnh: Trước/Sau, thanh quét, mức phóng, kích thước file xuất; gợi ý phím khi đang cắt |
+| `components/base-info.tsx` | Nền phơi sáng của ảnh, hoặc lý do không có |
 | `components/crop-overlay.tsx` | Lớp SVG của công cụ Cắt chồng lên canvas: phủ tối ngoài khung, 8 tay nắm, lưới hướng dẫn, kéo để resize/di chuyển/xoay, nhãn kích thước/góc |
 | `components/crop-panel.tsx` | Mục "Cắt & Xoay" ở panel phải: tỉ lệ khung, đảo hướng, thanh Căn thẳng ±45°, xoay 90°, lưới, Đặt lại/Huỷ/Xong |
 | `components/develop-controls.tsx` | Panel phải: Histogram + thông số chụp, Cắt & Xoay, Cân theo cảnh, Cơ bản, Tone Curve (điểm/tham số), HSL 8 kênh, LUT `.cube`, Đặt lại tất cả |
@@ -45,4 +64,4 @@ Module này không import `normalize`: sau mỗi lần lưu nó làm mới khoá
 | `components/scene-section.tsx` | Mục "Cân theo cảnh": mức đang bù, độ mạnh riêng, áp cho cả cảnh; ẩn khi ảnh không thuộc cảnh nào |
 | `components/collapsible-section.tsx` | Mục thu gọn dùng chung cho hai panel, có nút đặt lại mục |
 | `components/histogram-chart.tsx` | Biểu đồ Histogram RGB + Luma (SVG) cập nhật trực tiếp từ WebGL2 |
-| `components/develop-filmstrip.tsx` | Filmstrip dưới: ← →, vị trí, thumbnail (cờ, sao, nhãn màu), lọc Tất cả / Giữ / Có sao |
+| `components/develop-filmstrip.tsx` | Filmstrip dưới, ảo hoá nên giữ được cả dự án, lăn chuột để cuộn: ← →, vị trí, thumbnail (cờ, sao, nhãn màu), lọc Tất cả / Giữ / Có sao |

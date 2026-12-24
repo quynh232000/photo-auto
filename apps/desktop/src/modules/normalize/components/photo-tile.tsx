@@ -36,26 +36,25 @@ export function PhotoTile({ view, recipe, width, height }: PhotoTileProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const tileRef = useRef<Tile | null>(null);
   const [status, setStatus] = useState<TileStatus>("loading");
-  const { proxyUrl, proxyMaskUrl } = view;
-  const { fileHash, sourcePath } = view.photo;
+  const { proxyUrl, proxyMaskUrl, baselineEv } = view;
 
   useEffect(() => {
     if (!renderer || !canvasRef.current) return;
-    const source = { key: fileHash, url: proxyUrl, maskUrl: proxyMaskUrl };
+    const source = { url: proxyUrl, maskUrl: proxyMaskUrl, baselineEv };
     const tile = renderer.attach(canvasRef.current, source, setStatus);
     tileRef.current = tile;
     return () => {
       tileRef.current = null;
       tile.detach();
     };
-  }, [renderer, fileHash, proxyUrl, proxyMaskUrl]);
+  }, [renderer, proxyUrl, proxyMaskUrl, baselineEv]);
 
   // Chạy sau effect gắn ô, nên ô vừa gắn nhận recipe ngay.
   // biome-ignore lint/correctness/useExhaustiveDependencies: gắn lại ô (đổi renderer hoặc ảnh) thì phải vẽ lại
   useEffect(() => {
     const ratio = window.devicePixelRatio;
     tileRef.current?.draw(recipe, Math.round(width * ratio), Math.round(height * ratio));
-  }, [recipe, width, height, renderer, fileHash, proxyUrl, proxyMaskUrl]);
+  }, [recipe, width, height, renderer, proxyUrl, proxyMaskUrl, baselineEv]);
 
   const problem = PROBLEM[status];
   return (
@@ -63,7 +62,7 @@ export function PhotoTile({ view, recipe, width, height }: PhotoTileProps) {
       <canvas
         ref={canvasRef}
         role="img"
-        aria-label={basename(sourcePath)}
+        aria-label={basename(view.photo.sourcePath)}
         style={{ width, height }}
         className={`block transition-opacity duration-100 ${status === "ready" ? "opacity-100" : "opacity-0"}`}
       />

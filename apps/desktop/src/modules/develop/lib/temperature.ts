@@ -5,14 +5,25 @@
  * 6500 K nằm gần giữa.
  */
 
+import type { SliderUnit } from "@/core/ui";
+
 /** Khoảng mà pipeline nhận (Kelvin), khớp `EditRecipe::effective_temp` ở `pa-color`. */
 const MIN = 2000;
 const MAX = 25_000;
+/** Số gõ vào nhỏ hơn mức này là nghìn Kelvin: người chụp quen viết "5.6" hay "5,6K" cho 5600 K. */
+const KILO_BELOW = 100;
+
+/** Gõ thẳng số Kelvin vào ô giá trị. */
+const unit: SliderUnit = {
+  show: (position) => TEMPERATURE_SCALE.fromPosition(position),
+  read: (typed) => Math.log2(Math.max(1, typed < KILO_BELOW ? typed * 1000 : typed)),
+  step: 50,
+};
 
 /** Đổi giữa Kelvin và vị trí trên thanh trượt. */
 export const TEMPERATURE_SCALE = {
-  /** `min`, `max`, `step` cho `SliderRow`; một bước ≈ 0,7 % (~45 K ở 6500 K). */
-  slider: { min: Math.log2(MIN), max: Math.log2(MAX), step: 0.01 },
+  /** `min`, `max`, `step`, `unit` cho `SliderRow`; một bước ≈ 0,7 % (~45 K ở 6500 K). */
+  slider: { min: Math.log2(MIN), max: Math.log2(MAX), step: 0.01, unit },
   /** Kẹp vào khoảng pipeline nhận. */
   clamp: (kelvin: number) => Math.min(MAX, Math.max(MIN, kelvin)),
   /** Vị trí của một nhiệt độ màu. */

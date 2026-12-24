@@ -9,8 +9,9 @@
 | `src/lib.rs` | Export công khai và tóm tắt thứ tự pipeline |
 | `src/recipe.rs` | Schema `EditRecipe` v1 (`normalize`, `basic`, `tone_curve`, `hsl`, `lut_ref`, `crop`) và quy tắc `apply_preset` |
 | `src/matrix.rs` | Ma trận Rec.2020 ↔ Rec.709/XYZ, WB Bradford từ Temp/Tint (Kim 2002) gộp Exposure; chiều ngược cho Smart Normalize (`neutral_to_temp_tint`, `temp_tint_to_neutral`) và `invert_mat` |
+| `src/tone.rs` | Bước 5–6: `Engine` (suy từ `engine_version`), `ToneMap` (đường cong của engine 1 và 2, cả chiều ngược), `NOMINAL_BASELINE_EV`, các hàm quy đổi phơi sáng khi chuyển engine |
 | `src/highlight.rs` | Bước 0: `HighlightRecovery` đưa vùng cháy về trắng trung tính (không ám hồng), chạy trên camera RGB đã nhân WB as-shot |
-| `src/zones.rs` | Bước 4: `ToneMask` (hệ số guided filter trên lưới 512, dùng chung cho preview và export, đọc theo dải bằng `MaskBand`), `LocalTone` (Highlights / Shadows cục bộ), Whites / Blacks theo từng kênh |
+| `src/zones.rs` | Bước 4: `ToneMask` (hệ số guided filter trên lưới 512, dùng chung cho preview và export, đọc theo dải bằng `MaskBand`), `LocalTone` (Highlights / Shadows cục bộ), Whites / Blacks theo từng kênh (mức nâng của Blacks theo engine) |
 | `src/curve.rs` | Đường cong tham số + spline Fritsch–Carlson đơn điệu (1024 mẫu) |
 | `src/oklch.rs` | Chuyển đổi Oklab/OkLCh, HSL 8 dải raised-cosine và Vibrance bảo vệ tông da |
 | `src/lut.rs` | Bộ đọc file `.cube`, nội suy tứ diện (bản miền `[0,1]` không rẽ nhánh), nướng LUT hiển thị 65³ cho bước 7–10 |
@@ -19,7 +20,7 @@
 | `src/delta_e.rs` | Đo sai lệch màu CIEDE2000 (ΔE2000) và OETF sRGB |
 | `src/xmp.rs` | Bộ đọc preset Lightroom / Camera Raw (`.xmp`) quy đổi sang `EditRecipe` |
 | `src/error.rs` | Kiểu lỗi `ColorError` |
-| `examples/golden.rs` | Golden-image test ADR-03: `export` (ảnh test sinh bằng thuật toán, 15 recipe, mask tông, kết quả CPU) và `compare` (ΔE2000 với kết quả GPU, `report.json`) |
+| `examples/golden.rs` | Golden-image test ADR-03: `export` (ảnh test sinh bằng thuật toán, 32 ca của cả hai engine, mask tông, kết quả CPU) và `compare` (ΔE2000 với kết quả GPU, `report.json`) |
 
 ## Kiểm tra
 
