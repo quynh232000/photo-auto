@@ -64,7 +64,7 @@ Thời gian trung vị 0,75–0,97 giây mỗi ảnh khi chạy 4 ảnh cùng l�
 - Ảnh giả lập tạo từ chính preview trong thư viện, và chỉ đổi màu đồng đều trên cả ảnh. File studio gửi khách được render từ RAW bằng phần mềm khác.
 - Thư viện chỉ có 89 ảnh. Job 3.000 ảnh sẽ cần lấy nhiều hơn 8 ứng viên.
 - Chưa thử trường hợp ảnh **không** có trong thư viện, nên chưa có ngưỡng cho nhóm "không thấy".
-- Đo bằng CLIP, model sẽ bị thay ở Phase 3 vì điều kiện sử dụng. Đổi model thì phải đo lại.
+- Đo bằng CLIP, model đã được thay bằng MobileNetV3 (2026-12-24). Phải đo lại trước khi làm.
 
 **Rủi ro:** app không dùng OpenCV ([ADR-06](./01-architecture.md#adr-06--vai-trò-của-libraw-libvips-opencv)), nên bước căn khớp phải viết bằng Rust. Phần lớn ảnh khách gửi chỉ bị co giãn và cắt, có thể đủ với cách đơn giản hơn SIFT.
 

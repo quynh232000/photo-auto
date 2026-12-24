@@ -1,9 +1,9 @@
-//! Phân tích một ảnh cho culling (05 §4.1): mặt (YuNet), mắt (Face Landmarker v2 + blendshape), embedding (CLIP), độ
+//! Phân tích một ảnh cho culling (05 §4.1): mặt (YuNet), mắt (Face Landmarker v2 + blendshape), embedding (MobileNetV3), độ
 //! nét, phơi sáng.
 //!
 //! Chia hai pha để gọi từ nhiều luồng mà vẫn tận dụng GPU:
 //!
-//! 1. [`prepare`] (CPU, chạy song song được): ảnh xám, chỉ số toàn ảnh, tensor YuNet + CLIP.
+//! 1. [`prepare`] (CPU, chạy song song được): ảnh xám, chỉ số toàn ảnh, tensor YuNet + embedding.
 //! 2. [`Analyzer::analyze`] (gửi worker; [`Supervisor`] tuần tự hoá các yêu cầu): suy luận rồi
 //!    giải mã mặt, đo độ nét trên từng mặt, chạy landmarker + blendshape cho các mặt đủ lớn, chuẩn hoá
 //!    embedding.
@@ -11,13 +11,13 @@
 //! Nhiều luồng gọi `prepare` cho ảnh kế tiếp trong khi ảnh hiện tại đang suy luận, nên phần tiền
 //! xử lý (nút cổ chai ở spike D4) chồng lên phần GPU.
 
-use crate::embedding::{clip_input, l2_normalize};
+use crate::embedding::{embedding_input, l2_normalize};
 use crate::face::{DEFAULT_SCORE_THRESHOLD, DecodeError, Face, YunetInput, decode_yunet, yunet_input};
 use crate::landmark::{
     BLENDSHAPES_OUTPUT, LANDMARKS_OUTPUT, PRESENCE_OUTPUT, blendshape_input, decode_blendshapes, decode_mesh,
     mesh_batch, mesh_eligible,
 };
-use crate::models::{CLIP_VIT_B32, FACE_BLENDSHAPES, FACE_LANDMARKER, ModelError, ModelSpec, YUNET, resolve_model};
+use crate::models::{FACE_BLENDSHAPES, FACE_LANDMARKER, IMAGE_EMBEDDING, ModelError, ModelSpec, YUNET, resolve_model};
 use crate::protocol::{InferBatch, LoadModel, ModelInfo, Tensor, TensorData, TensorSource};
 use crate::quality::{GlobalQuality, face_sharpness, global_quality, luma};
 use crate::supervisor::{AiError, Supervisor};
@@ -26,8 +26,8 @@ use serde::Serialize;
 use std::path::PathBuf;
 use std::time::Instant;
 
-/// Tên đầu ra embedding của bản ONNX CLIP (Xenova).
-const CLIP_OUTPUT: &str = "image_embeds";
+/// Tên đầu ra của model embedding.
+const EMBEDDING_OUTPUT: &str = "embedding";
 /// Số mặt tối đa chạy landmarker mỗi ảnh (lớn trước). Ảnh đám đông không cần mắt của mọi người:
 /// chấm điểm chỉ dùng mặt chủ thể.
 pub const MAX_MESH_FACES: usize = 8;
@@ -58,7 +58,7 @@ pub enum AnalyzeError {
 pub struct Prepared {
     rgb: RgbImage,
     yunet: YunetInput,
-    clip: Tensor,
+    embedding: Tensor,
     gray: GrayImage,
     quality: GlobalQuality,
     prepare_ms: f64,
@@ -80,11 +80,11 @@ pub fn prepare(img: &RgbImage) -> Prepared {
     let gray = luma(img);
     let quality = global_quality(&gray);
     let yunet = yunet_input(img);
-    let clip = clip_input(img);
+    let embedding = embedding_input(img);
     Prepared {
         rgb: img.clone(),
         yunet,
-        clip,
+        embedding,
         gray,
         quality,
         prepare_ms: t0.elapsed().as_secs_f64() * 1e3,
@@ -101,7 +101,7 @@ pub struct AnalysisTimings {
     pub faces_ms: f64,
     /// Cắt mặt + suy luận landmarker (một lô) + blendshape (từng mặt) cho các mặt đủ lớn.
     pub eyes_ms: f64,
-    /// Gửi + suy luận CLIP.
+    /// Gửi + suy luận embedding.
     pub embedding_ms: f64,
 }
 
@@ -127,7 +127,7 @@ pub struct Analyzer {
     yunet_input: String,
     mesh_input: String,
     blendshape_input: String,
-    clip_input: String,
+    embedding_input: String,
     face_threshold: f32,
 }
 
@@ -137,7 +137,7 @@ impl Analyzer {
     /// - `sup`: supervisor đã khởi động.
     /// - `model_dirs`: thư mục tìm file model, theo thứ tự ưu tiên.
     ///
-    /// Mất ~1 s băm CLIP + 0,3–2 s mở session DirectML: gọi một lần, giữ lại dùng cho cả phiên.
+    /// Mất 0,3–2 s mở session DirectML: gọi một lần, giữ lại dùng cho cả phiên.
     ///
     /// # Errors
     /// [`AnalyzeError::Model`] khi thiếu/sai file; [`AnalyzeError::Ai`] khi worker không mở được.
@@ -152,20 +152,18 @@ impl Analyzer {
         let yunet = load(&YUNET)?;
         let mesh = load(&FACE_LANDMARKER)?;
         let blend = load(&FACE_BLENDSHAPES)?;
-        let clip = load(&CLIP_VIT_B32)?;
+        let embed = load(&IMAGE_EMBEDDING)?;
         let first_input = |m: &ModelInfo| {
             m.inputs
                 .first()
                 .map(|i| i.name.clone())
                 .ok_or_else(|| AnalyzeError::Output(format!("{} không có đầu vào", m.model)))
         };
-        if !clip.outputs.iter().any(|o| o.name == CLIP_OUTPUT) {
-            return Err(AnalyzeError::Output(format!("CLIP thiếu đầu ra {CLIP_OUTPUT}")));
-        }
         for (m, name) in [
             (&mesh, LANDMARKS_OUTPUT),
             (&mesh, PRESENCE_OUTPUT),
             (&blend, BLENDSHAPES_OUTPUT),
+            (&embed, EMBEDDING_OUTPUT),
         ] {
             if !m.outputs.iter().any(|o| o.name == name) {
                 return Err(AnalyzeError::Output(format!("{} thiếu đầu ra {name}", m.model)));
@@ -175,8 +173,8 @@ impl Analyzer {
             yunet_input: first_input(&yunet)?,
             mesh_input: first_input(&mesh)?,
             blendshape_input: first_input(&blend)?,
-            clip_input: first_input(&clip)?,
-            models: vec![yunet, mesh, blend, clip],
+            embedding_input: first_input(&embed)?,
+            models: vec![yunet, mesh, blend, embed],
             sup,
             face_threshold: DEFAULT_SCORE_THRESHOLD,
         })
@@ -194,7 +192,7 @@ impl Analyzer {
 
     /// `model_ref` của từng loại kết quả: `(mặt, embedding)`.
     pub fn model_refs() -> (String, String) {
-        (Self::faces_model_ref(), CLIP_VIT_B32.model_ref())
+        (Self::faces_model_ref(), IMAGE_EMBEDDING.model_ref())
     }
 
     /// `model_ref` của kết quả mặt: `yunet@2023mar+face-landmarker@v2+face-blendshapes@v2`. Kết
@@ -220,7 +218,7 @@ impl Analyzer {
         let Prepared {
             rgb,
             mut yunet,
-            clip,
+            embedding,
             gray,
             quality,
             prepare_ms,
@@ -286,22 +284,7 @@ impl Analyzer {
         let eyes_ms = t_eyes.elapsed().as_secs_f64() * 1e3;
 
         let t1 = Instant::now();
-        let out = self.sup.infer(InferBatch {
-            model: CLIP_VIT_B32.name.to_string(),
-            inputs: vec![(self.clip_input.clone(), TensorSource::Inline { tensor: clip })],
-        })?;
-        let emb = out
-            .outputs
-            .into_iter()
-            .find(|o| o.name == CLIP_OUTPUT)
-            .ok_or_else(|| AnalyzeError::Output(format!("thiếu {CLIP_OUTPUT}")))?;
-        let TensorData::F32(mut embedding) = emb.tensor.data else {
-            return Err(AnalyzeError::Output(format!("{CLIP_OUTPUT} không phải f32")));
-        };
-        if embedding.is_empty() {
-            return Err(AnalyzeError::Output(format!("{CLIP_OUTPUT} rỗng")));
-        }
-        l2_normalize(&mut embedding);
+        let embedding = self.embed(embedding)?;
         let embedding_ms = t1.elapsed().as_secs_f64() * 1e3;
 
         Ok(PhotoAnalysis {
@@ -315,5 +298,30 @@ impl Analyzer {
                 embedding_ms,
             },
         })
+    }
+
+    /// Chỉ tính embedding (chuẩn hoá L2) từ tensor của [`embedding_input`]. Dùng khi ảnh đã có kết
+    /// quả mặt và độ nét còn hợp lệ, chỉ thiếu embedding (vd. vừa đổi model embedding).
+    ///
+    /// # Errors
+    /// [`AnalyzeError::Ai`] (kể cả sập trên CPU), [`AnalyzeError::Output`].
+    pub fn embed(&self, tensor: Tensor) -> Result<Vec<f32>, AnalyzeError> {
+        let out = self.sup.infer(InferBatch {
+            model: IMAGE_EMBEDDING.name.to_string(),
+            inputs: vec![(self.embedding_input.clone(), TensorSource::Inline { tensor })],
+        })?;
+        let emb = out
+            .outputs
+            .into_iter()
+            .find(|o| o.name == EMBEDDING_OUTPUT)
+            .ok_or_else(|| AnalyzeError::Output(format!("thiếu {EMBEDDING_OUTPUT}")))?;
+        let TensorData::F32(mut embedding) = emb.tensor.data else {
+            return Err(AnalyzeError::Output(format!("{EMBEDDING_OUTPUT} không phải f32")));
+        };
+        if embedding.is_empty() {
+            return Err(AnalyzeError::Output(format!("{EMBEDDING_OUTPUT} rỗng")));
+        }
+        l2_normalize(&mut embedding);
+        Ok(embedding)
     }
 }

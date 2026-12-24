@@ -166,7 +166,7 @@ Spike D3 đã dùng **giá trị tạm v0** cho các mục trên, liệt kê tro
 1. **Phát hiện mặt** (YuNet / BlazeFace, đầu vào ~640 px): bbox, 5 điểm, điểm tin cậy.
 2. **Landmark mặt + biểu cảm** (MediaPipe Face Landmarker v2: landmarker 478 điểm + model blendshape 52 hệ số, ONNX) cho mặt có cạnh ≥ 64 px trên preview và diện tích ≥ 15% mặt lớn nhất, tối đa 8 mặt: cắt hình vuông 1,5 × khung YuNet, xoay cho hai mắt nằm ngang, 256 px, lô cố định 4 mặt. Lưu `presence`, `eyeBlink`, `eyeLookDown`, `eyeSquint` từng mắt, cười, roll.
    - *Đã thử và bỏ (2026-12-20):* Face Mesh v1 + EAR. Mesh v1 luôn vẽ mi hé mở: mắt nhắm rõ cho EAR 0,17–0,25, ngang mắt mở (trung vị 0,25) và cao hơn cười híp (0,12–0,15).
-3. **Embedding ảnh** (MobileNetV3 / CLIP-ViT nhỏ, 224 px): vector 512–768 chiều, lưu f16, chuẩn hoá L2.
+3. **Embedding ảnh** (MobileNetV3-Large, đầu ra lớp gộp trung bình, 224 px): vector 960 chiều, lưu f16, chuẩn hoá L2. Dự án phân tích bằng model cũ chỉ tính lại phần này, không chạy lại mặt và mắt.
 4. **Độ nét:**
    - Toàn cục: phương sai Laplacian trên ảnh xám 1024 px, chia theo lưới 4×4, lấy P90 các ô (chủ thể thường chỉ chiếm vài ô).
    - Trên mặt: phương sai Laplacian của crop mặt resize về 128 px, chuẩn hoá theo ISO (hệ số hiệu chỉnh nhiễu).
@@ -175,9 +175,9 @@ Spike D3 đã dùng **giá trị tạm v0** cho các mục trên, liệt kê tro
 
 ### 4.2 Gom burst
 1. Sắp ảnh theo `capture_time` (sub-second nếu có), tách theo thân máy (serial) khi có nhiều máy.
-2. Ứng viên cùng burst: Δt ≤ `T` (3 s) **và** cosine(embedding) ≥ `S` (0,90). Giá trị ban đầu 2 s / 0,92 bỏ sót các cặp cùng khoảnh khắc có cosine ~0,91 trên bộ ảnh cưới thử nghiệm.
+2. Ứng viên cùng burst: Δt ≤ `T` (3 s) **và** cosine(embedding) ≥ `S` (0,86). `S` gắn với model embedding, hiệu chỉnh trên 59 cặp gán nhãn bằng mắt ([báo cáo](../reports/embedding-model.md)).
 3. Nối chuỗi liền kề; chuỗi dài > 30 ảnh bị cắt dần ở mối nối có cosine thấp nhất.
-4. Ảnh không có thời gian chụp: union-find theo embedding trong cửa sổ 20 ảnh theo tên file, cosine ≥ 0,95 (chặt hơn vì thiếu bằng chứng thời gian).
+4. Ảnh không có thời gian chụp: union-find theo embedding trong cửa sổ 20 ảnh theo tên file, cosine ≥ 0,94 (chặt hơn vì thiếu bằng chứng thời gian).
 5. Hiện tách theo hãng + dòng máy (catalog chưa lưu serial): hai thân máy cùng dòng chưa tách được.
 
 ### 4.3 Điểm tổng & chọn best
@@ -294,7 +294,7 @@ full-res    ─► vùng ảnh hưởng = dilate(alpha, d) quanh eo/đùi/chân
 |---|---|---|---|---|---|
 | Phát hiện mặt | YuNet | 640 | MIT | core (trong bộ cài) | BlazeFace |
 | Landmark mặt + biểu cảm | MediaPipe Face Landmarker v2 (landmarker + blendshape, `tools/model-export/tflite_to_onnx.py`) | 256 / 146 điểm | Apache-2.0 (đã xác minh) | core | không chấm mắt |
-| Embedding ảnh | MobileNetV3-Large / CLIP ViT-B/32 | 224 | Apache-2.0 / MIT | core | pHash + histogram màu |
+| Embedding ảnh | MobileNetV3-Large (12 MB) | 224 | Apache-2.0 | core | pHash + histogram màu |
 | Embedding mặt (chọn người) | TBD (cần model license thương mại) | 112 | ⚠️ tránh ArcFace/InsightFace trọng số phi thương mại | retouch | chọn thủ công |
 | Segmentation da/người | TBD (MediaPipe multiclass segmenter hoặc tự train) | 256–512 | Apache-2.0 (nếu MediaPipe) | retouch | mask màu da + landmark |
 | Pose | RTMPose-m (body 17 điểm) + detector người | 256×192 | Apache-2.0 | reshape | — (tắt tính năng) |

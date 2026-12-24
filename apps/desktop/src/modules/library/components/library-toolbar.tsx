@@ -58,6 +58,7 @@ export function LibraryToolbar({ project, totalPhotos, sources, onExport }: Libr
 
   const total = analysis?.total ?? 0;
   const analyzed = analysis?.analyzed ?? 0;
+  const outdated = analysis?.outdated ?? 0;
   /** Đã đi hết các bước chọn ảnh: việc tiếp theo là xuất. */
   const readyToExport = total > 0 && analyzed >= total && scored >= analyzed;
   const count = (n: number) => n.toLocaleString("vi-VN");
@@ -112,9 +113,12 @@ export function LibraryToolbar({ project, totalPhotos, sources, onExport }: Libr
         <>
           <div className="bg-bar flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-1.5 text-[13px]">
             <AnalysisControl />
-            {analyzed > 0 ? <Icon name="right" className="h-3 w-3 text-neutral-600" /> : null}
+            {analyzed + outdated > 0 ? (
+              <Icon name="right" className="h-3 w-3 text-neutral-600" />
+            ) : null}
             <CullingBar
               analyzed={analyzed}
+              outdated={outdated}
               analyzing={(analysis?.pending ?? 0) > 0}
               isNext={analyzed >= total}
               onApplied={() => void qc.invalidateQueries({ queryKey: libraryKeys.photosRoot() })}

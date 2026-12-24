@@ -17,7 +17,7 @@ stdout chỉ chứa khung giao thức; log ghi stderr. Mở model trên EP đư�
 | `src/session.rs` | `Worker`: môi trường ORT, mở session (DirectML: tắt memory pattern, chạy tuần tự, `error_on_failure`), hạ về CPU khi lỗi mềm, đổi tensor giao thức ↔ `ort` (inline hoặc file little-endian, kiểm kích thước), `TestAbort` khi có `PA_AI_WORKER_TEST_OPS` |
 | `src/adapters.rs` | Liệt kê GPU qua DXGI (tên, vendor/device id, VRAM riêng, cờ phần mềm); chỉ đọc mô tả, không tạo thiết bị |
 | `examples/analyze_bench.rs` | Đo thông lượng phân tích trên một thư mục JPEG (`--max`, `--threads`, `--cpu`) |
-| `tests/analyzer.rs` | `Analyzer` với YuNet + CLIP thật: embedding, sập giả lập, kết quả giữ nguyên sau khi hạ về CPU (bỏ qua nếu thiếu model) |
+| `tests/analyzer.rs` | `Analyzer` với các model culling thật: embedding, sập giả lập, kết quả giữ nguyên sau khi hạ về CPU (bỏ qua nếu thiếu model) |
 | `tests/supervisor.rs` | Test tích hợp `Supervisor` + worker thật: probe, sập cứng giả lập → hạ EP → chạy lại → phục hồi; với YuNet thật (`PA_AI_MODELS`, mặc định `D:\dev\models`, bỏ qua nếu thiếu) so kết quả GPU và CPU sau khi hạ EP |
 
 ## Phụ thuộc
@@ -40,5 +40,7 @@ Thông lượng phân tích (release, máy dev, 349 preview 1616×1080, giải m
 | CPU | – | – | 7,3 ảnh/s |
 
 Thêm Face Landmarker v2 + blendshape (2026-12-20, cùng bộ ảnh, 2 luồng, 934 mặt có kết quả mắt, ~2,7 mặt/ảnh): **DirectML 15,7 ảnh/s**, CPU 8,5 ảnh/s. Phần mắt ~48 ms/ảnh trên DirectML. Landmarker chạy lô cố định 4 mặt (đệm 0): để cỡ lô đổi theo số mặt thì DirectML chậm gấp ~2.
+
+Thay CLIP bằng MobileNetV3 (2026-12-24, cùng bộ ảnh, 2 luồng): **DirectML 18,3 ảnh/s**, CPU 14,4 ảnh/s (150 ảnh đầu); embedding ~7 ms/ảnh trên DirectML, ~11 ms trên CPU.
 
 Số đo khác trên máy dev (i5-10300H, Intel UHD + GTX 1650 Ti, 2026-12-20): kế hoạch tự động `[DirectML #1, CPU]` (bỏ Intel UHD và Basic Render Driver); mở YuNet trên DirectML ~2,1 s (bản debug, gồm biên dịch shader); sau khi giả lập sập, worker CPU nạp lại YuNet và kết quả lệch tối đa 4,3e-6 so với DirectML.

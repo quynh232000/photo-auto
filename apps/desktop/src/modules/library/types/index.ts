@@ -164,6 +164,8 @@ export interface AnalysisStarted {
 export interface AnalysisProgress {
   /** Số ảnh đã đủ kết quả. */
   analyzed: number;
+  /** Số ảnh đã phân tích bằng bản AI cũ, chỉ cần cập nhật phần so ảnh giống nhau (nhanh). */
+  outdated: number;
   /** Tổng số ảnh. */
   total: number;
   /** Số ảnh đang chờ hoặc đang phân tích. */

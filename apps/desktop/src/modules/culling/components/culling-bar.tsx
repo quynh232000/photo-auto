@@ -11,6 +11,11 @@ import { useClearCulling, useCullingOverview, useRunCulling } from "../hooks/use
 export interface CullingBarProps {
   /** Số ảnh đã phân tích AI (ảnh chưa phân tích không chấm được). */
   analyzed: number;
+  /**
+   * Số ảnh phân tích bằng bản AI cũ. Còn ảnh như vậy thì khoá lọc lại: lọc lúc này sẽ bỏ sót chúng
+   * và xoá mất nhóm, điểm đang có.
+   */
+  outdated: number;
   /** Đang phân tích dở: tạm khoá nút lọc. */
   analyzing: boolean;
   /** Gọi khi cờ ảnh đã đổi, để làm mới lưới. */
@@ -22,13 +27,20 @@ export interface CullingBarProps {
 }
 
 /** Thanh điều khiển lọc tự động; ẩn khi chưa có ảnh nào được phân tích. */
-export function CullingBar({ analyzed, analyzing, isNext, onApplied, onReview }: CullingBarProps) {
+export function CullingBar({
+  analyzed,
+  outdated,
+  analyzing,
+  isNext,
+  onApplied,
+  onReview,
+}: CullingBarProps) {
   const { data } = useCullingOverview();
   const run = useRunCulling(onApplied);
   const clear = useClearCulling(onApplied);
   /** Vị trí thanh khi đang kéo; `null` = theo giá trị đã lưu của dự án. */
   const [draft, setDraft] = useState<number | null>(null);
-  if (analyzed === 0 || !data) return null;
+  if (analyzed + outdated === 0 || !data) return null;
 
   const strictness = draft ?? data.strictness;
   const scores = data.scores;
@@ -37,12 +49,13 @@ export function CullingBar({ analyzed, analyzing, isNext, onApplied, onReview }:
   const firstBurst = bursts.size > 0 ? Math.min(...bursts) : null;
   const unscored = analyzed - scores.length;
   const busy = run.isPending || clear.isPending;
+  const locked = analyzing || outdated > 0;
   const error = run.error ?? clear.error;
 
   const apply = (value: number) => run.mutate(value, { onSettled: () => setDraft(null) });
   /** Thả thanh trượt: đã lọc rồi thì lọc lại ngay, chưa lọc thì chờ bấm nút. */
   const commit = () => {
-    if (draft !== null && draft !== data.strictness && scores.length > 0 && !analyzing) {
+    if (draft !== null && draft !== data.strictness && scores.length > 0 && !locked) {
       apply(draft);
     }
   };
@@ -52,12 +65,14 @@ export function CullingBar({ analyzed, analyzing, isNext, onApplied, onReview }:
       <Button
         variant={isNext && unscored > 0 ? "primary" : "secondary"}
         icon="sparkle"
-        disabled={busy || analyzing}
+        disabled={busy || locked}
         onClick={() => apply(strictness)}
         title={
           analyzing
             ? "Chờ phân tích AI xong"
-            : "Gom ảnh chụp liên tiếp, chấm điểm và gợi ý giữ/loại. Ảnh bạn đã tự chọn được giữ nguyên."
+            : outdated > 0
+              ? "Cập nhật phân tích trước khi lọc lại"
+              : "Gom ảnh chụp liên tiếp, chấm điểm và gợi ý giữ/loại. Ảnh bạn đã tự chọn được giữ nguyên."
         }
       >
         {run.isPending ? "Đang lọc…" : scores.length > 0 ? "Lọc lại" : "Lọc tự động"}
@@ -72,7 +87,7 @@ export function CullingBar({ analyzed, analyzing, isNext, onApplied, onReview }:
           min={0}
           max={100}
           step={5}
-          disabled={busy || analyzing}
+          disabled={busy || locked}
           value={Math.round(strictness * 100)}
           onChange={(e) => setDraft(Number(e.target.value) / 100)}
           onPointerUp={(e) => {

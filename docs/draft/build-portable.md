@@ -70,7 +70,7 @@ Trong thư mục `<CARGO_TARGET_DIR>\release\`, bắt buộc phải copy **đủ
 - `pa-ai-worker.exe` (tiến trình AI)
 - `DirectML.dll`
 
-Muốn dùng **Phân tích AI** thì thêm thư mục `models\` cạnh `pa-desktop.exe`, chứa `face_detection_yunet_2023mar.onnx` và `clip-vit-b32-vision.onnx` (~350 MB, lấy từ `D:\dev\models`). Thiếu model thì app vẫn chạy, chỉ nút này báo lỗi.
+Muốn dùng **Phân tích AI** thì thêm thư mục `models\` cạnh `pa-desktop.exe`, chứa 4 file (~19 MB, lấy từ `D:\dev\models`): `face_detection_yunet_2023mar.onnx`, `face_landmarker_v2.onnx`, `face_blendshapes_v2.onnx`, `mobilenetv3_large_embed.onnx`. Thiếu model thì app vẫn chạy, chỉ nút này báo lỗi.
 
 Có thể dùng đoạn PowerShell sau để gom nhanh và nén `.zip`:
 
@@ -96,7 +96,8 @@ foreach ($f in $files) {
 }
 
 New-Item -ItemType Directory -Force -Path "$outDir\models" | Out-Null
-Copy-Item D:\dev\models\face_detection_yunet_2023mar.onnx, D:\dev\models\clip-vit-b32-vision.onnx "$outDir\models" -Force
+$models = 'face_detection_yunet_2023mar.onnx', 'face_landmarker_v2.onnx', 'face_blendshapes_v2.onnx', 'mobilenetv3_large_embed.onnx'
+foreach ($m in $models) { Copy-Item "D:\dev\models\$m" "$outDir\models" -Force }
 
 Compress-Archive -Path "$outDir\*" -DestinationPath 'D:\dev\dist-portable\photo-auto-win-x64.zip' -Force
 ```

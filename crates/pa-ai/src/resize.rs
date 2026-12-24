@@ -12,7 +12,7 @@ use image::{GrayImage, RgbImage};
 pub(crate) enum Filter {
     /// Tam giác (bilinear có xét diện tích khi thu nhỏ): nhanh, đủ cho phát hiện mặt và đo nét.
     Bilinear,
-    /// Catmull-Rom (bicubic): bản tham chiếu tiền xử lý CLIP.
+    /// Catmull-Rom (bicubic): cách thu ảnh model embedding được huấn luyện cùng.
     CatmullRom,
 }
 
