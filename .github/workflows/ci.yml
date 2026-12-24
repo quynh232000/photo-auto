@@ -9,6 +9,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      macos:
+        description: Build cả app macOS (phút macOS đắt gấp 10 lần)
+        type: boolean
+        default: true
 
 jobs:
   ts:
@@ -73,8 +78,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ github.event_name == 'workflow_dispatch' && fromJSON('["windows-latest","macos-latest"]') || fromJSON('["windows-latest"]') }}
+        os: ${{ inputs.macos && fromJSON('["windows-latest","macos-latest"]') || fromJSON('["windows-latest"]') }}
     runs-on: ${{ matrix.os }}
+    env:
+      # Commit vcpkg quyết định phiên bản LibRaw (0.22.3, cùng bản với máy dev). Đổi commit
+      # thì cache tự làm mới.
+      VCPKG_COMMIT: d07e37a8b507a250a09696253b41e1a82df0240e
     steps:
       - uses: actions/checkout@v5
       # mise-action cần `unzip`, runner Windows không có: dùng action chính thức.
@@ -89,6 +98,33 @@ jobs:
       - run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - run: pnpm install --frozen-lockfile
+      # pa-raw trên Windows cần LibRaw (vcpkg, bản OpenMP) và libclang (LLVM có sẵn trên runner).
+      # Build LibRaw từ nguồn khá lâu nên cache riêng, lưu ngay cả khi bước build app sau đó hỏng.
+      - if: runner.os == 'Windows'
+        id: libraw
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/vcpkg/installed
+          key: vcpkg-libraw-openmp-x64-windows-${{ env.VCPKG_COMMIT }}
+      - if: runner.os == 'Windows' && steps.libraw.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          git init -q "$RUNNER_TEMP/vcpkg"
+          cd "$RUNNER_TEMP/vcpkg"
+          git fetch -q --depth 1 https://github.com/microsoft/vcpkg "$VCPKG_COMMIT"
+          git checkout -q FETCH_HEAD
+          ./bootstrap-vcpkg.sh -disableMetrics
+          ./vcpkg.exe install "libraw[openmp]:x64-windows" --vcpkg-root . --clean-after-build
+      - if: runner.os == 'Windows' && steps.libraw.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/vcpkg/installed
+          key: ${{ steps.libraw.outputs.cache-primary-key }}
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          "VCPKG_ROOT=$env:RUNNER_TEMP\vcpkg" >> $env:GITHUB_ENV
+          "LIBCLANG_PATH=$env:ProgramFiles\LLVM\bin" >> $env:GITHUB_ENV
       - run: pnpm --filter @photo-auto/desktop tauri:build --no-bundle
 
   commitlint:
