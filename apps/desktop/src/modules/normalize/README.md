@@ -11,13 +11,15 @@ Module Cân theo cảnh (W3, Smart Normalize): màn **Cảnh** (`/normalize`). A
 │ ảnh đại diện   │ vẽ trực tiếp theo     │ lý do cần duyệt, khoá              │
 │ giờ, số ảnh, K │ recipe của từng ảnh   │ Phơi sáng, Lạnh/Ấm, Lục/Hồng       │
 │ Cần duyệt/Khoá │                       │ gộp cảnh trước / sau               │
-│                │ [thanh ảnh đang chọn] │ Cả buổi chụp: da, tông, độ mạnh    │
+│                │                       │ Cả buổi chụp: ảnh màu da chuẩn,    │
+│                │ [thanh ảnh đang chọn] │ da, hai thanh tông, độ mạnh        │
 └────────────────┴───────────────────────┴────────────────────────────────────┘
 ```
 
 - **Cân** đo những ảnh chưa đo (chạy nền trong hàng đợi, rời màn vẫn chạy tiếp) rồi chia cảnh và tính. **Cân lại** tính lại mọi cảnh chưa khoá. App tắt giữa chừng thì lần mở dự án sau đo tiếp phần còn lại; vào màn Cảnh lúc còn đang đo thì đo xong app tự cân.
 - **Kéo thanh trượt** của cảnh thì mọi ảnh đang hiện đổi ngay (giao diện tự tính, `lib/preview.ts`); thả tay mới ghi. Cảnh vừa chỉnh, tách hay gộp thì tự khoá, để lần Cân lại sau không xoá công của người dùng.
 - **Tách, gom, chuyển, gộp** đều là một lệnh `normalize_regroup` với danh sách ảnh khác nhau.
+- **Màu da chuẩn** (nút trên thanh chọn, hoặc `R`): lấy da của một ảnh, đúng như đang hiện ra, rồi cân mọi cảnh chưa khoá cho giống. Ảnh đó giữ nguyên hình, cảnh của nó tự khoá. Ảnh nhiều người thì app lấy mặt lớn nhất trong vùng nét. Kéo thanh trượt sau đó không làm mất ảnh chuẩn, nhấp đúp thanh thì về đúng màu da của ảnh; bỏ ảnh chuẩn thì mục tiêu trở về như trước khi chọn.
 - **Mất ảnh đo:** ô vẽ từ ảnh thu nhỏ trong `cache/normalize/`. Cache bị xoá hoặc hỏng thì ô báo "Mất ảnh đo, bấm Cân lại"; lần cân đó chỉ đo lại các ảnh thiếu, xong thì ô tự vẽ lại.
 - **Cần duyệt** là cảnh có độ tin dưới 0,5 và chưa khoá. Đang lọc theo mục này thì khoá xong tự sang cảnh kế tiếp.
 - Mở một ảnh ở Chỉnh màu (`D`, `Enter` hoặc nhấp đúp), `Esc` để quay lại đúng cảnh, đúng ảnh.
@@ -54,8 +56,8 @@ Module Cân theo cảnh (W3, Smart Normalize): màn **Cảnh** (`/normalize`). A
 | `components/scene-list.tsx` | Cột trái: các cảnh, lọc cần duyệt |
 | `components/scene-grid.tsx` | Lưới ảnh ảo hoá của cảnh |
 | `components/photo-tile.tsx` | Một ô vẽ theo recipe |
-| `components/scene-selection-bar.tsx` | Thanh nổi: tách, gom, chuyển cảnh, mở Chỉnh màu |
-| `components/scene-panel.tsx` | Panel phải: chỉnh cảnh và mục tiêu cả buổi |
+| `components/scene-selection-bar.tsx` | Thanh nổi: tách, gom, chuyển cảnh, chọn màu da chuẩn, mở Chỉnh màu |
+| `components/scene-panel.tsx` | Panel phải: chỉnh cảnh, mục tiêu cả buổi và thẻ ảnh màu da chuẩn |
 
 ## Hot path
 

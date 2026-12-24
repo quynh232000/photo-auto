@@ -14,6 +14,7 @@ use crate::proxy::{self, Proxy};
 use pa_ai::{Analyzer, Face};
 use pa_catalog::{Catalog, PhotoId};
 use pa_color::{ColorPipeline, EditRecipe, NormalizeAdjust, REC2020_TO_XYZ, mul_vec, srgb_to_lab, wb_exposure_matrix};
+use pa_culling::subject_faces;
 use pa_normalize::{ImageView, measure_skin};
 use std::collections::HashMap;
 use std::path::Path;
@@ -26,6 +27,9 @@ const VARIANTS: [&str; 4] = ["chưa cân", "chỉ cân sáng", "màu chung cả 
 
 /// Một vùng da: màu Rec.2020 tuyến tính và trọng số theo diện tích mặt.
 type Patch = ([f32; 3], f32);
+
+/// Cách lấy một vùng da (mũi, hoặc má và trán) từ một ảnh.
+type Area = fn(&Photo) -> &[Patch];
 
 /// Hai vùng da của mọi mặt trong một ảnh, cùng nền phơi sáng (EV) và kết quả cân của ảnh.
 struct Photo {
@@ -286,4 +290,129 @@ async fn report_on_project() {
         q(0.5),
         q(0.9)
     );
+}
+
+/// Chỉ giữ mặt nổi bật nhất (lớn và rõ), đúng mặt mà ảnh màu da chuẩn dùng.
+fn keep_main_face(photo: &mut Photo) {
+    let main = (0..photo.nose.len()).max_by(|&a, &b| photo.nose[a].1.total_cmp(&photo.nose[b].1));
+    if let Some(i) = main {
+        photo.nose = vec![photo.nose[i]];
+        photo.cheeks = vec![photo.cheeks[i]];
+    }
+}
+
+/// Đọc lại kết quả cân đang lưu của các ảnh; vùng da không đổi nên không phải đọc lại ảnh đo.
+async fn refresh(cat: &Catalog, photos: &mut HashMap<PhotoId, Photo>) {
+    for (id, photo) in photos {
+        let stored = cat.recipe(*id).await.expect("recipe").expect("ảnh đã cân");
+        let recipe: EditRecipe = serde_json::from_value(stored.recipe).expect("JSON recipe");
+        photo.adjust = recipe.normalize;
+    }
+}
+
+/// Trung vị `[L*, a*, b*]` của da ở các ảnh `ids`, theo kết quả cân đang có trong `photos`.
+fn median_lab(photos: &HashMap<PhotoId, Photo>, ids: &[PhotoId], patches: Area) -> [f32; 3] {
+    let skins: Vec<Skin> = ids
+        .iter()
+        .map(|id| {
+            let p = &photos[id];
+            let recipe = EditRecipe {
+                normalize: p.adjust.clone(),
+                ..EditRecipe::default()
+            };
+            skin_after(patches(p), p.baseline_ev, &recipe)
+        })
+        .collect();
+    std::array::from_fn(|c| quantile(skins.iter().map(|s| s.lab[c]).collect(), 0.5))
+}
+
+/// Chọn lần lượt vài ảnh rải đều trong job làm màu da chuẩn, in da của ảnh đó cạnh da của các cảnh còn lại
+/// trước và sau khi cân theo. Đo ở mũi (vùng thuật toán không dùng) và ở má, trán.
+///
+/// Ghi vào dự án, nên **chỉ trỏ vào bản sao**: `PA_NORMALIZE_PROJECT=<bản sao> cargo test -p pa-desktop
+/// --lib reference_on_project -- --ignored --nocapture`
+#[tokio::test]
+#[ignore = "cần PA_NORMALIZE_PROJECT trỏ tới bản sao một dự án đã đo và đã phân tích AI"]
+async fn reference_on_project() {
+    /// Số ảnh đem thử.
+    const TRIES: usize = 8;
+    let dir = std::env::var("PA_NORMALIZE_PROJECT").expect("PA_NORMALIZE_PROJECT");
+    let cat = Catalog::open(Path::new(&dir)).await.expect("catalog");
+    normalize::run(&cat).await.expect("cân");
+    let mut faces: HashMap<PhotoId, Vec<Face>> = HashMap::new();
+    for row in cat
+        .analyses_of_kind(KIND_FACES, &Analyzer::faces_model_ref())
+        .await
+        .expect("khuôn mặt")
+    {
+        let found: Vec<Face> = serde_json::from_value(row.payload["faces"].clone()).expect("JSON khuôn mặt");
+        // Cùng luật chọn chủ thể với ảnh chuẩn: bỏ khách mờ ở tiền cảnh.
+        faces.insert(row.photo_id, subject_faces(&found).into_iter().cloned().collect());
+    }
+    let mut photos: HashMap<PhotoId, Photo> = HashMap::new();
+    let mut candidates = Vec::new();
+    for scene in cat.scenes().await.expect("cảnh").iter().filter(|s| !s.locked) {
+        for p in &scene.photos {
+            if let Some(mut photo) = photos_of(&cat, &[p.photo_id], &faces).await.pop() {
+                keep_main_face(&mut photo);
+                photos.insert(p.photo_id, photo);
+                candidates.push(p.photo_id);
+            }
+        }
+    }
+    let show = |lab: [f32; 3]| format!("({:5.1} {:5.1} {:5.1})", lab[0], lab[1], lab[2]);
+    for k in 0..TRIES.min(candidates.len()) {
+        let id = candidates[(2 * k + 1) * candidates.len() / (2 * TRIES)];
+        let scenes = cat.scenes().await.expect("cảnh");
+        let own = scenes
+            .iter()
+            .find(|s| s.photos.iter().any(|p| p.photo_id == id))
+            .expect("cảnh của ảnh")
+            .id;
+        let others: Vec<PhotoId> = scenes
+            .iter()
+            .filter(|s| !s.locked && s.id != own)
+            .flat_map(|s| s.photos.iter().map(|p| p.photo_id))
+            .filter(|id| photos.contains_key(id))
+            .collect();
+        let areas: [(&str, Area); 2] = [("mũi", |p| &p.nose), ("má, trán", |p| &p.cheeks)];
+        let before = areas.map(|(_, area)| median_lab(&photos, &others, area));
+        let ev_before: Vec<f32> = others.iter().map(|id| photos[id].adjust.ev).collect();
+        let t = Instant::now();
+        let summary = match normalize::set_reference(&cat, id).await {
+            Ok(s) => s,
+            Err(e) => {
+                println!("ảnh {id:?}: từ chối: {e}");
+                continue;
+            }
+        };
+        let took = t.elapsed().as_secs_f64() * 1e3;
+        refresh(&cat, &mut photos).await;
+        let used = normalize::settings(&cat).await.expect("thiết lập");
+        println!("ảnh {id:?}: {summary:?} trong {took:.0} ms; {:?}", used.reference);
+        for ((name, area), before) in areas.into_iter().zip(before) {
+            println!(
+                "    {name:<9} ảnh chuẩn {}  job trước {}  job sau {}",
+                show(median_lab(&photos, &[id], area)),
+                show(before),
+                show(median_lab(&photos, &others, area))
+            );
+        }
+        normalize::clear_reference(&cat).await.expect("bỏ ảnh chuẩn");
+        let unlock = normalize::ScenePatch {
+            user_ev: None,
+            user_warmth: None,
+            user_tint: None,
+            locked: Some(false),
+        };
+        normalize::update_scene(&cat, own, unlock).await.expect("mở khoá");
+        // Bỏ ảnh chuẩn phải trả các cảnh về đúng như trước.
+        refresh(&cat, &mut photos).await;
+        let gaps = others
+            .iter()
+            .zip(&ev_before)
+            .map(|(id, ev)| (photos[id].adjust.ev - ev).abs());
+        let worst = gaps.fold(0.0f32, f32::max);
+        println!("    bỏ ảnh chuẩn: lệch xa nhất so với trước {worst:.4} EV");
+    }
 }

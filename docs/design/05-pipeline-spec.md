@@ -224,7 +224,12 @@ Bản đang chạy: phép đo `color-stat@1`, bộ giải `normalize-stat@2` (`c
    | Màu xám khung hình | 16/√w | 13/√w | w = phần khung hình ủng hộ |
    | WB lúc chụp; riêng tint thêm quỹ tích Planck | 60 | 12 và 14 | thiếu bằng chứng thì gần như giữ WB lúc chụp |
 
-   Người dùng cộng thêm độ ấm chung cho cả buổi. Màu da chuẩn cho da châu Á, đổi theo thị trường là việc về sau.
+   Người dùng cộng thêm độ ấm (±30 mired) và độ hồng (±20 tint) chung cho cả buổi.
+
+   Màu da trong bảng đo trên da châu Á. Để hợp với người trong ảnh và gu của người chụp, người dùng chọn **một ảnh màu da chuẩn** cho dự án:
+   - Đo da của ảnh đó như đang hiện ra (nền phơi sáng + cân + chỉnh tay phơi sáng, WB; không kể preset, đường cong, LUT). Ảnh nhiều người lấy mặt lớn nhất trong vùng nét.
+   - Tìm mục tiêu (L\*, độ ấm, độ hồng) để **trung vị** da của các cảnh chưa khoá bằng ảnh đó: cân thử, bù phần lệch, 4 lượt. Mục tiêu bị kẹp trong dải của thanh trượt; chạm dải thì UI báo.
+   - Ảnh chuẩn giữ nguyên hình, cảnh của nó bị khoá. Bỏ ảnh chuẩn thì mục tiêu trở về như trước khi chọn.
 2. **EV:** đưa da về **L\* 67** trên ảnh hiển thị (đổi ngược qua tone map của engine 2), rồi trừ nền phơi sáng của từng ảnh vì pipeline đã cộng sẵn; người dùng chỉnh được 55–78. Mặt lớn và rõ có trọng số cao hơn. Ảnh không có mặt suy từ độ sáng giữa khung: `0,68·log2(0,18/Y) + b`, `b` lấy theo các ảnh có mặt của chính job đó (dưới số tối thiểu thì theo độ sáng JPEG của máy, tức nền phơi sáng), không nâng P99 quá L\* 92 (phần chặn này không bao giờ làm ảnh tối hơn JPEG của máy, để cửa sổ cháy sáng không kéo tối cả phòng); độ tin chỉ 0,15. Độ dốc < 1 giữ cảnh tối vẫn hơi tối.
 3. **Từng ảnh** = giá trị cụm + phần lệch riêng, kẹp ±0,5 EV, ±10 mired (≈ ±300 K quanh 5500 K), ±8 tint. Phần lệch được **làm mượt theo các ảnh giống nó và chụp gần nó** (σ 25 s, cosine embedding) rồi co lại (0,7 cho EV, 0,5 cho màu) trước khi kẹp. Nếu chỉ kẹp từng ảnh, hai tấm gần như trùng nhau vẫn nhấp nháy tới 1 EV (P80 0,34); có làm mượt thì P80 còn 0,145.
 4. **Độ tin** của cụm là tích các hệ số phạt; mỗi hệ số kèm một lý do cho người duyệt. Dưới 0,5 là "cần duyệt".

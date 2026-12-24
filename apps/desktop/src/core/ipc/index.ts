@@ -15,7 +15,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
-/** Lỗi khi gọi lệnh Rust: tên lệnh + thông điệp gốc từ Rust (hoặc lỗi của webview). */
+/**
+ * Lỗi khi gọi lệnh Rust. `message` là câu gốc từ Rust (hoặc lỗi của webview), hiện thẳng cho người dùng
+ * được; tên lệnh nằm riêng ở `command` để tra lỗi.
+ */
 export class IpcError extends Error {
   /** Tên lệnh Tauri đã gọi. */
   readonly command: string;
@@ -25,7 +28,7 @@ export class IpcError extends Error {
    * @param cause lỗi gốc (Rust trả về chuỗi; webview có thể ném `Error`)
    */
   constructor(command: string, cause: unknown) {
-    super(`${command}: ${cause instanceof Error ? cause.message : String(cause)}`);
+    super(cause instanceof Error ? cause.message : String(cause));
     this.name = "IpcError";
     this.command = command;
   }

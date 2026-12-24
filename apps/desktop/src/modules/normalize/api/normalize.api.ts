@@ -10,6 +10,7 @@ import type {
   NormalizeSettings,
   NormalizeSummary,
   OpenProject,
+  ReferenceSummary,
   ScenePatch,
   ScenePhotos,
 } from "../types";
@@ -46,6 +47,16 @@ export const runNormalize = () => command<NormalizeSummary>("normalize_run");
 /** Đổi mục tiêu và độ mạnh của dự án, áp ngay lên các cảnh chưa khoá. */
 export const setSettings = (settings: NormalizeSettings) =>
   command<void>("normalize_settings_set", { settings });
+
+/**
+ * Lấy da của một ảnh, đúng như đang hiện ra, làm màu da chuẩn và cân mọi cảnh chưa khoá theo.
+ * @throws khi ảnh không có khuôn mặt đủ rõ, hoặc không còn cảnh nào khác để cân
+ */
+export const setReference = (photoId: number) =>
+  command<ReferenceSummary>("normalize_reference_set", { photoId });
+
+/** Bỏ ảnh màu da chuẩn, trả mục tiêu về như trước khi chọn. */
+export const clearReference = () => command<void>("normalize_reference_clear");
 
 /** Chỉnh, khoá hoặc mở khoá một cảnh. */
 export const updateScene = (sceneId: number, patch: ScenePatch) =>

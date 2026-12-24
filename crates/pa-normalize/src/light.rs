@@ -14,8 +14,8 @@ use serde::{Deserialize, Serialize};
 pub struct LightSource {
     /// Nhiệt độ màu nghịch đảo (mired = 1e6 / Kelvin). Lớn hơn là ánh sáng vàng hơn.
     pub mired: f32,
-    /// Lệch khỏi quỹ tích Planck, cùng thang với `tint` của recipe: âm là ánh sáng ngả lục, dương là
-    /// ngả hồng.
+    /// Lệch khỏi quỹ tích Planck, cùng thang với `tint` của recipe: dương là ánh sáng ngả lục (phải
+    /// kéo ảnh về hồng để trung hoà), âm là ngả hồng.
     pub tint: f32,
 }
 

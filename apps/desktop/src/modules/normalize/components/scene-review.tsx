@@ -35,7 +35,7 @@ const BACK_HERE: BackState = { from: { path: "/normalize", label: "Cảnh" } };
 /** Ba cột duyệt cảnh. */
 export function SceneReview({ overview, current, actions }: SceneReviewProps) {
   const navigate = useNavigate();
-  const { scenes, settings } = overview;
+  const { scenes, settings, reference } = overview;
   const onlyReview = useNormalizeStore((s) => s.onlyReview);
   const selectedIds = useNormalizeStore((s) => s.selectedIds);
   const activeId = useNormalizeStore((s) => s.activeId);
@@ -98,12 +98,25 @@ export function SceneReview({ overview, current, actions }: SceneReviewProps) {
   const split = activeIndex > 0 ? () => actions.regroup(ids.slice(activeIndex)) : undefined;
   const extract = selected.length < ids.length ? () => actions.regroup(selected) : undefined;
 
+  // ── Màu da chuẩn ──
+  const candidate = selected.length === 1 ? selected[0] : undefined;
+  const pickReference =
+    candidate !== undefined && candidate !== reference?.photo.id
+      ? () => actions.setReference(candidate)
+      : undefined;
+  const openReference = () => {
+    if (!reference || reference.sceneId === null) return;
+    openScene(reference.sceneId);
+    selectPhoto(reference.photo.id);
+  };
+
   useSceneShortcuts({
     onStepScene: stepScene,
     onStepPhoto: stepPhoto,
     onToggleBefore: toggleBefore,
     onToggleLock: toggleLock,
     onSplit: actions.busy ? undefined : split,
+    onReference: actions.busy ? undefined : pickReference,
     onDevelop: activeIndex >= 0 ? () => develop(ids[activeIndex] ?? 0) : undefined,
     onEscape: clearSelection,
   });
@@ -128,6 +141,7 @@ export function SceneReview({ overview, current, actions }: SceneReviewProps) {
           photos={photos}
           recipes={recipes}
           strength={settings.strength}
+          referenceId={reference?.photo.id ?? null}
           onDevelop={develop}
         />
         {selected.length > 0 ? (
@@ -138,6 +152,7 @@ export function SceneReview({ overview, current, actions }: SceneReviewProps) {
             onExtract={extract}
             onMovePrevious={joinTo(previous, selected)}
             onMoveNext={joinTo(next, selected)}
+            onReference={pickReference}
             onDevelop={() => develop(ids[activeIndex] ?? selected[0] ?? 0)}
             onClear={clearSelection}
           />
@@ -147,6 +162,8 @@ export function SceneReview({ overview, current, actions }: SceneReviewProps) {
         scene={current}
         position={{ index: at + 1, total: scenes.length }}
         settings={settings}
+        reference={reference}
+        onOpenReference={openReference}
         actions={actions}
         onToggleLock={toggleLock}
         onMergePrevious={joinTo(previous, ids)}

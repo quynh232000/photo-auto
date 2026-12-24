@@ -14,7 +14,9 @@ use crate::import;
 use crate::job_groups;
 use crate::luts;
 use crate::measure::{self, MeasureProgress, MeasureStarted};
-use crate::normalize::{self, NormalizeOverview, NormalizeSettings, NormalizeSummary, ScenePatch, ScenePhotos};
+use crate::normalize::{
+    self, NormalizeOverview, NormalizeSettings, NormalizeSummary, ReferenceSummary, ScenePatch, ScenePhotos,
+};
 use crate::presets::{self, PresetItem};
 use crate::project_settings::{self, ProjectSettings, ProjectSettingsPatch};
 use crate::sidecar::{self, RestoreReport, SidecarCandidate};
@@ -767,6 +769,23 @@ pub async fn normalize_run(state: State<'_, AppState>) -> Result<NormalizeSummar
 pub async fn normalize_settings_set(state: State<'_, AppState>, settings: NormalizeSettings) -> Result<(), String> {
     let catalog = state.catalog().await?;
     normalize::set_settings(&catalog, settings).await
+}
+
+/// Lấy da của một ảnh, đúng như đang hiện ra, làm màu da chuẩn rồi cân mọi cảnh chưa khoá theo.
+#[tauri::command]
+pub async fn normalize_reference_set(
+    state: State<'_, AppState>,
+    photo_id: PhotoId,
+) -> Result<ReferenceSummary, String> {
+    let catalog = state.catalog().await?;
+    normalize::set_reference(&catalog, photo_id).await
+}
+
+/// Bỏ ảnh màu da chuẩn, trả mục tiêu về như trước khi chọn.
+#[tauri::command]
+pub async fn normalize_reference_clear(state: State<'_, AppState>) -> Result<(), String> {
+    let catalog = state.catalog().await?;
+    normalize::clear_reference(&catalog).await
 }
 
 /// Chỉnh phơi sáng, độ ấm, tint của cả cảnh, hoặc khoá / mở khoá.

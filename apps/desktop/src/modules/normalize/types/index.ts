@@ -19,12 +19,45 @@ export interface NormalizeSettings {
   skinLightness: number;
   /** Ấm hơn (dương) hoặc lạnh hơn (âm) so với trung tính, đơn vị mired. */
   warmth: number;
+  /** Hồng hơn (dương) hoặc lục hơn (âm) so với trung tính. */
+  tint: number;
   /** Độ mạnh 0..1: 0 = không chỉnh, 1 = theo đúng kết quả cân. */
   strength: number;
+  /** Ảnh màu da chuẩn đang dùng; Rust bỏ qua trường này khi lưu thiết lập. */
+  reference: SkinReference | null;
+}
+
+/** Mục tiêu màu da của cả dự án (khớp `NormalizeTarget`). */
+export type SkinTarget = Pick<NormalizeSettings, "skinLightness" | "warmth" | "tint">;
+
+/** Ảnh được chọn làm màu da chuẩn (khớp `SkinReference`). */
+export interface SkinReference {
+  /** Id ảnh. */
+  photoId: number;
+  /** Mục tiêu suy ra lúc chọn. */
+  target: SkinTarget;
+  /** Mục tiêu trước khi chọn, được trả lại khi bỏ ảnh chuẩn. */
+  previous: SkinTarget;
+  /** Da của ảnh nằm ngoài dải cho phép, các cảnh khác chỉ tới gần. */
+  clamped: boolean;
+}
+
+/** Kết quả chọn ảnh màu da chuẩn (khớp `ReferenceSummary`). */
+export interface ReferenceSummary {
+  /** Số cảnh vừa được cân theo ảnh chuẩn. */
+  scenes: number;
+  /** Số cảnh đã khoá từ trước nên đứng yên. */
+  locked: number;
 }
 
 /** Thiết lập mặc định (khớp `NormalizeSettings::default` ở Rust), để đặt lại từng thanh trượt. */
-export const DEFAULT_SETTINGS: NormalizeSettings = { skinLightness: 67, warmth: 0, strength: 1 };
+export const DEFAULT_SETTINGS: NormalizeSettings = {
+  skinLightness: 67,
+  warmth: 0,
+  tint: 0,
+  strength: 1,
+  reference: null,
+};
 
 /** Tiến độ đo ảnh (khớp `MeasureProgress`), chỉ tính ảnh không bị loại. */
 export interface MeasureProgress {
@@ -114,7 +147,7 @@ export interface SceneView extends SceneOffsets {
   id: number;
   /** Nhiệt độ màu của ánh sáng (Kelvin). */
   kelvin: number;
-  /** Tint của ánh sáng: âm ngả lục, dương ngả hồng. */
+  /** Tint của ánh sáng: dương ngả lục, âm ngả hồng. */
   lightTint: number;
   /** Bù sáng trung vị (EV), chưa cộng `userEv`. */
   ev: number;
@@ -144,4 +177,12 @@ export interface NormalizeOverview {
   scenes: SceneView[];
   /** Số ảnh không bị loại mà chưa thuộc cảnh nào. */
   unassigned: number;
+  /** Ảnh màu da chuẩn để vẽ; `null` khi chưa chọn hoặc ảnh không còn trong dự án. */
+  reference: ReferenceView | null;
+}
+
+/** Ảnh màu da chuẩn (khớp `ReferenceView`). */
+export interface ReferenceView extends ScenePhotoView {
+  /** Cảnh đang chứa ảnh. */
+  sceneId: number | null;
 }

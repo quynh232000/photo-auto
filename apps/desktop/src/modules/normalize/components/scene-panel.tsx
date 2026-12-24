@@ -3,16 +3,18 @@
  * Panel phải của màn Cảnh: chỉnh cảnh đang xem (phơi sáng, ấm / lạnh, tint, khoá, gộp) và mục tiêu
  * chung của cả buổi chụp. Kéo thanh trượt thì ảnh đổi ngay; giá trị được ghi khi thả tay.
  */
-import { Button, Icon, PERCENT, SliderRow } from "@/core/ui";
+import { Button, Icon, IconButton, PERCENT, SliderRow } from "@/core/ui";
 import type { SceneActions } from "../hooks/use-normalize";
-import { count, ISSUE_TEXT, needsReview, signed, timeRange } from "../lib/labels";
+import { basename, count, ISSUE_TEXT, needsReview, signed, timeRange } from "../lib/labels";
 import { useNormalizeStore } from "../store/normalize.store";
 import {
   DEFAULT_SETTINGS,
   type NormalizeSettings,
+  type ReferenceView,
   type SceneOffsets,
   type SceneView,
 } from "../types";
+import { PhotoTile } from "./photo-tile";
 
 /** Dải màu của thanh ấm / lạnh và thanh tint, cùng kiểu với màn Chỉnh màu. */
 const WARMTH_TRACK = "linear-gradient(to right, #3b6fd6, #d9d9d9, #e0b331)";
@@ -26,6 +28,10 @@ export interface ScenePanelProps {
   position: { index: number; total: number };
   /** Thiết lập đang lưu của dự án. */
   settings: NormalizeSettings;
+  /** Ảnh màu da chuẩn, nếu đã chọn. */
+  reference: ReferenceView | null;
+  /** Mở cảnh có ảnh chuẩn. */
+  onOpenReference: () => void;
   /** Các thao tác ghi kết quả. */
   actions: SceneActions;
   /** Khoá hoặc mở khoá cảnh đang xem. */
@@ -41,7 +47,7 @@ export function ScenePanel(props: ScenePanelProps) {
   return (
     <aside className="bg-panel flex w-[300px] shrink-0 flex-col overflow-y-auto border-l border-black/40">
       <CurrentScene {...props} />
-      <ProjectTarget settings={props.settings} actions={props.actions} />
+      <ProjectTarget {...props} />
     </aside>
   );
 }
@@ -178,7 +184,12 @@ function CurrentScene({
 }
 
 /** Mục tiêu chung của cả buổi chụp. */
-function ProjectTarget({ settings, actions }: Pick<ScenePanelProps, "settings" | "actions">) {
+function ProjectTarget({
+  settings,
+  reference,
+  actions,
+  onOpenReference,
+}: Pick<ScenePanelProps, "settings" | "reference" | "actions" | "onOpenReference">) {
   const draft = useNormalizeStore((s) => s.settingsDraft);
   const dragSettings = useNormalizeStore((s) => s.dragSettings);
   const settleSettings = useNormalizeStore((s) => s.settleSettings);
@@ -190,13 +201,15 @@ function ProjectTarget({ settings, actions }: Pick<ScenePanelProps, "settings" |
     await actions.saveSettings({ ...settings, ...pending });
     settleSettings(pending);
   };
-  const slider = (key: keyof NormalizeSettings) => ({
+  // Đã có ảnh chuẩn thì mốc để đặt lại là màu da của ảnh đó, không phải mặc định của app.
+  const origin = { ...DEFAULT_SETTINGS, ...settings.reference?.target };
+  const slider = (key: Exclude<keyof NormalizeSettings, "reference">) => ({
     value: shown[key],
-    origin: DEFAULT_SETTINGS[key],
+    origin: origin[key],
     onChange: (v: number) => dragSettings({ [key]: v }),
     onCommitEnd: () => void commit(),
     onReset: () => {
-      dragSettings({ [key]: DEFAULT_SETTINGS[key] });
+      dragSettings({ [key]: origin[key] });
       void commit();
     },
   });
@@ -209,6 +222,13 @@ function ProjectTarget({ settings, actions }: Pick<ScenePanelProps, "settings" |
           Mục tiêu chung cho mọi cảnh chưa khoá.
         </p>
       </div>
+      <ReferenceCard
+        reference={reference}
+        clamped={settings.reference?.clamped ?? false}
+        busy={actions.busy}
+        onOpen={onOpenReference}
+        onClear={actions.clearReference}
+      />
       <div className="flex flex-col gap-1.5">
         <SliderRow
           {...slider("skinLightness")}
@@ -227,6 +247,14 @@ function ProjectTarget({ settings, actions }: Pick<ScenePanelProps, "settings" |
           track={WARMTH_TRACK}
         />
         <SliderRow
+          {...slider("tint")}
+          label="Tông lục / hồng"
+          hint="0 là màu trắng trung tính"
+          min={-20}
+          max={20}
+          track={TINT_TRACK}
+        />
+        <SliderRow
           {...slider("strength")}
           label="Độ mạnh"
           hint="0% là ảnh như chưa cân, 100% là theo đúng kết quả cân"
@@ -238,5 +266,65 @@ function ProjectTarget({ settings, actions }: Pick<ScenePanelProps, "settings" |
         />
       </div>
     </section>
+  );
+}
+
+/** Cỡ ảnh nhỏ trong thẻ ảnh chuẩn (px). */
+const REFERENCE_SIZE = { width: 84, height: 60 } as const;
+
+/** Thẻ ảnh màu da chuẩn: ảnh đang dùng, hoặc cách chọn khi chưa có. */
+function ReferenceCard({
+  reference,
+  clamped,
+  busy,
+  onOpen,
+  onClear,
+}: {
+  reference: ReferenceView | null;
+  clamped: boolean;
+  busy: boolean;
+  onOpen: () => void;
+  onClear: () => void;
+}) {
+  if (!reference) {
+    return (
+      <p className="bg-well flex gap-2 rounded-md px-3 py-2.5 text-[12.5px] leading-[18px] text-neutral-400">
+        <Icon name="face" className="mt-px h-4 w-4 shrink-0" />
+        Có ảnh nào da đã ưng ý? Chọn ảnh đó rồi bấm Màu da chuẩn để các cảnh khác theo.
+      </p>
+    );
+  }
+  return (
+    <div className="bg-well rounded-md p-2">
+      <div className="flex items-center gap-2.5">
+        <button
+          type="button"
+          title="Mở cảnh có ảnh này"
+          disabled={reference.sceneId === null}
+          onClick={onOpen}
+          className="shrink-0 overflow-hidden rounded"
+        >
+          <PhotoTile view={reference} recipe={reference.recipe} {...REFERENCE_SIZE} />
+        </button>
+        <span className="min-w-0 flex-1 text-[12.5px] leading-[18px]">
+          <span className="block font-medium text-neutral-200">Màu da chuẩn</span>
+          <span className="block truncate text-neutral-400">
+            {basename(reference.photo.sourcePath)}
+          </span>
+        </span>
+        <IconButton
+          icon="close"
+          label="Bỏ ảnh chuẩn, trả mục tiêu về như trước"
+          disabled={busy}
+          onClick={onClear}
+        />
+      </div>
+      {clamped ? (
+        <p className="mt-2 flex gap-1.5 px-1 text-[12px] leading-4 text-amber-200">
+          <Icon name="warning" className="h-4 w-4 shrink-0" />
+          Da trong ảnh này lệch nhiều so với cả buổi, nên các cảnh khác chỉ tới gần.
+        </p>
+      ) : null}
+    </div>
   );
 }

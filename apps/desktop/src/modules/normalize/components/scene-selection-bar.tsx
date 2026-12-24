@@ -1,7 +1,7 @@
 /**
  * @module modules/normalize/components/scene-selection-bar
  * Thanh thao tác nổi dưới lưới, hiện khi có ảnh được chọn: chia lại cảnh quanh các ảnh đó (tách, gom
- * riêng, chuyển sang cảnh bên cạnh) hoặc mở ảnh ở Chỉnh màu.
+ * riêng, chuyển sang cảnh bên cạnh), lấy ảnh làm màu da chuẩn, hoặc mở ảnh ở Chỉnh màu.
  */
 import { Button, IconButton } from "@/core/ui";
 import { count } from "../lib/labels";
@@ -20,6 +20,8 @@ export interface SceneSelectionBarProps {
   onMovePrevious?: () => void;
   /** Chuyển ảnh đang chọn sang cảnh sau; không có khi đây là cảnh cuối. */
   onMoveNext?: () => void;
+  /** Lấy ảnh đang chọn làm màu da chuẩn; không có khi chọn nhiều ảnh, hoặc nó đang là ảnh chuẩn. */
+  onReference?: () => void;
   /** Mở ảnh đang trỏ ở Chỉnh màu. */
   onDevelop: () => void;
   /** Bỏ chọn. */
@@ -32,8 +34,8 @@ export function SceneSelectionBar(props: SceneSelectionBarProps) {
   const regroup = [
     ["Tách từ đây", "Ảnh đang trỏ và mọi ảnh sau nó thành cảnh mới (S)", onSplit],
     ["Tách riêng", "Chỉ các ảnh đang chọn thành một cảnh mới", onExtract],
-    ["Sang cảnh trước", "Chuyển các ảnh đang chọn sang cảnh đứng trước", onMovePrevious],
-    ["Sang cảnh sau", "Chuyển các ảnh đang chọn sang cảnh đứng sau", onMoveNext],
+    ["← Cảnh trước", "Chuyển các ảnh đang chọn sang cảnh đứng trước", onMovePrevious],
+    ["Cảnh sau →", "Chuyển các ảnh đang chọn sang cảnh đứng sau", onMoveNext],
   ] as const;
 
   return (
@@ -59,13 +61,25 @@ export function SceneSelectionBar(props: SceneSelectionBarProps) {
           </Button>
         ))}
         <Button
-          icon="sliders"
-          title="Mở ảnh đang trỏ ở Chỉnh màu (D)"
-          className="ml-1 bg-neutral-700 hover:bg-neutral-600"
-          onClick={props.onDevelop}
+          icon="face"
+          variant="ghost"
+          className="hover:bg-neutral-700"
+          title={
+            props.onReference
+              ? "Cân mọi cảnh chưa khoá cho da giống ảnh này (R)"
+              : "Chọn đúng một ảnh, chưa phải ảnh chuẩn, để lấy màu da"
+          }
+          disabled={busy || !props.onReference}
+          onClick={props.onReference}
         >
-          Chỉnh màu
+          Màu da chuẩn
         </Button>
+        <IconButton
+          icon="sliders"
+          label="Mở ảnh đang trỏ ở Chỉnh màu (D)"
+          className="hover:bg-neutral-700"
+          onClick={props.onDevelop}
+        />
         <IconButton
           icon="close"
           label="Bỏ chọn (Esc)"

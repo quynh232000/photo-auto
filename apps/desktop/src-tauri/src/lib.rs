@@ -102,6 +102,8 @@ pub fn run() {
             commands::normalize_scene,
             commands::normalize_run,
             commands::normalize_settings_set,
+            commands::normalize_reference_set,
+            commands::normalize_reference_clear,
             commands::normalize_scene_update,
             commands::normalize_regroup,
             commands::normalize_clear,

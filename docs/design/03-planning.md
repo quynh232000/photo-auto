@@ -123,7 +123,8 @@ P7 Body reshape                                                       ███�
   - **Kèm theo:** đọc RAW nay phát hiện file bị cụt (chép dở từ thẻ nhớ) và báo tên file cùng số MB thiếu, thay vì cho ra ảnh hỏng.
   - **2026-12-24, nền phơi sáng theo ảnh (engine màu 2):** ảnh vừa mở sáng như JPEG của máy; dự án cũ giữ nguyên hình tới khi người dùng chuyển. Kèm theo ở Chỉnh màu: ảnh lên ngay từ JPEG rồi đổi êm sang RAW, tải sẵn ảnh kề, giữ mức phóng khi chuyển ảnh, gõ số vào thanh trượt, dải ảnh ảo hoá. Đặc tả: [05 §2](./05-pipeline-spec.md#2-pipeline-màu-color-pipeline).
   - **2026-12-24, thay CLIP bằng MobileNetV3** cho embedding ảnh: gói model culling ~359 → ~19 MB, gom thêm 7 nhóm CLIP bỏ sót trên job thử, phân tích nhanh hơn; dự án cũ chỉ cập nhật phần embedding ([báo cáo](../reports/embedding-model.md)).
-  - Còn lại: hiệu chỉnh trên nhiều job và nhiều máy ảnh; tiêu chí ≥ 70% cần photographer dùng thử; chọn màu da chuẩn theo dự án; closed beta, kênh phản hồi, crash report.
+  - **2026-12-24, màu da chuẩn theo dự án:** chọn một ảnh có da ưng ý, mọi cảnh chưa khoá được cân cho giống; thêm thanh tông lục / hồng chung. Đặc tả: [05 §5.2](./05-pipeline-spec.md#52-ước-lượng-cho-mỗi-cụm); số đo: [báo cáo](../reports/phase-4-normalize.md).
+  - Còn lại: hiệu chỉnh trên nhiều job và nhiều máy ảnh; tiêu chí ≥ 70% cần photographer dùng thử; closed beta, kênh phản hồi, crash report.
 
 ### Phase 5 — Thương mại hoá (3–4 tuần)
 - **Mục tiêu:** bán được, cài được, tự cập nhật.

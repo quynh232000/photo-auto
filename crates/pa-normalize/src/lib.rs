@@ -20,12 +20,14 @@
 //! | `measure` | [`measure_color`], [`measure_skin`]: số đo của một ảnh |
 //! | `cues` | từ số đo ra bằng chứng về nguồn sáng và lượng sáng cần bù, kèm trọng số |
 //! | `segment` | chia dãy ảnh thành cảnh bằng quy hoạch động |
+//! | `reference` | [`SkinLook`], [`match_skin`]: suy mục tiêu của cả job từ một ảnh có màu da ưng ý |
 //! | `solve` | giải một cảnh: nguồn sáng, mức sáng, phần chỉnh nhỏ của từng ảnh, độ tin |
 //! | `stats` | phân vị và trung vị có trọng số |
 
 mod cues;
 mod light;
 mod measure;
+mod reference;
 mod segment;
 mod solve;
 mod stats;
@@ -33,6 +35,7 @@ mod target;
 
 pub use light::{CameraWhite, LightSource};
 pub use measure::{ColorStats, ImageView, PERCENTILES, SkinSample, measure_color, measure_skin};
+pub use reference::{SkinLook, match_skin};
 pub use target::NormalizeTarget;
 
 use cues::Cues;
