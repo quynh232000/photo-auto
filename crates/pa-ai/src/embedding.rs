@@ -1,34 +1,35 @@
-//! Embedding ảnh (05 §4.1 bước 3): tiền xử lý CLIP, chuẩn hoá L2, lưu f16, cosine.
+//! Embedding ảnh (05 §4.1 bước 3): tiền xử lý, chuẩn hoá L2, lưu f16, cosine.
 //!
 //! - **Vào:** cạnh ngắn thu về 224 (bicubic Catmull-Rom), cắt giữa 224×224, RGB,
-//!   `(giá trị/255 − mean) / std` theo kênh (mean/std của CLIP).
-//! - **Ra:** vector 512 chiều (`image_embeds`), chuẩn hoá L2 để tích vô hướng = cosine.
-//! - **Lưu:** f16 little-endian (1 KiB/ảnh với 512 chiều), đủ chính xác cho so cosine (sai số
-//!   ~1e-3, ngưỡng gom burst 0,92).
+//!   `(giá trị/255 − mean) / std` theo kênh (mean/std của ImageNet).
+//! - **Ra:** vector 960 chiều (đầu ra `embedding` của [`IMAGE_EMBEDDING`]), chuẩn hoá L2 để tích vô hướng = cosine.
+//! - **Lưu:** f16 little-endian (1,9 KiB/ảnh với 960 chiều), đủ chính xác cho so cosine (sai
+//!   số ~1e-3).
 
+use crate::models::IMAGE_EMBEDDING;
 use crate::protocol::Tensor;
 use crate::resize::{Filter, resize_rgb};
 use half::f16;
 use image::RgbImage;
 
-/// Cạnh đầu vào CLIP (px).
-pub const CLIP_EDGE: u32 = 224;
-/// Mean theo kênh RGB của CLIP (OpenAI).
-const CLIP_MEAN: [f32; 3] = [0.481_454_66, 0.457_827_5, 0.408_210_73];
-/// Std theo kênh RGB của CLIP (OpenAI).
-const CLIP_STD: [f32; 3] = [0.268_629_5, 0.261_302_6, 0.275_777_1];
+/// Cạnh đầu vào (px).
+const EDGE: u32 = IMAGE_EMBEDDING.input_edge;
+/// Mean theo kênh RGB của ImageNet.
+const MEAN: [f32; 3] = [0.485, 0.456, 0.406];
+/// Std theo kênh RGB của ImageNet.
+const STD: [f32; 3] = [0.229, 0.224, 0.225];
 
-/// Dựng tensor đầu vào CLIP `1×3×224×224` từ ảnh RGB 8-bit (kích thước bất kỳ, khác 0).
+/// Dựng tensor đầu vào model embedding `1×3×224×224` từ ảnh RGB 8-bit (kích thước bất kỳ, khác 0).
 ///
 /// Chi phí: vài ms với preview 2048 px (resize bicubic SIMD).
-pub fn clip_input(img: &RgbImage) -> Tensor {
+pub fn embedding_input(img: &RgbImage) -> Tensor {
     let (w0, h0) = img.dimensions();
-    let s = CLIP_EDGE as f32 / w0.min(h0).max(1) as f32;
-    let w = ((w0 as f32 * s).round() as u32).max(CLIP_EDGE);
-    let h = ((h0 as f32 * s).round() as u32).max(CLIP_EDGE);
+    let s = EDGE as f32 / w0.min(h0).max(1) as f32;
+    let w = ((w0 as f32 * s).round() as u32).max(EDGE);
+    let h = ((h0 as f32 * s).round() as u32).max(EDGE);
     let small = resize_rgb(img, w, h, Filter::CatmullRom);
-    let (ox, oy) = ((w - CLIP_EDGE) / 2, (h - CLIP_EDGE) / 2);
-    let e = CLIP_EDGE as usize;
+    let (ox, oy) = ((w - EDGE) / 2, (h - EDGE) / 2);
+    let e = EDGE as usize;
     let n = e * e;
     let mut t = vec![0f32; 3 * n];
     for y in 0..e {
@@ -36,11 +37,11 @@ pub fn clip_input(img: &RgbImage) -> Tensor {
             let p = small.get_pixel(x as u32 + ox, y as u32 + oy);
             let i = y * e + x;
             for c in 0..3 {
-                t[c * n + i] = (f32::from(p[c]) / 255.0 - CLIP_MEAN[c]) / CLIP_STD[c];
+                t[c * n + i] = (f32::from(p[c]) / 255.0 - MEAN[c]) / STD[c];
             }
         }
     }
-    let edge = i64::from(CLIP_EDGE);
+    let edge = i64::from(EDGE);
     Tensor::f32(vec![1, 3, edge, edge], t)
 }
 
@@ -84,11 +85,11 @@ mod tests {
                 image::Rgb([255, 255, 255])
             };
         }
-        let t = clip_input(&img);
+        let t = embedding_input(&img);
         assert_eq!(t.shape, vec![1, 3, 224, 224]);
         let TensorData::F32(v) = &t.data else { panic!() };
-        assert!((v[0] - (-CLIP_MEAN[0] / CLIP_STD[0])).abs() < 1e-3);
-        assert!((v[223] - (1.0 - CLIP_MEAN[0]) / CLIP_STD[0]).abs() < 1e-3);
+        assert!((v[0] - (-MEAN[0] / STD[0])).abs() < 1e-3);
+        assert!((v[223] - (1.0 - MEAN[0]) / STD[0]).abs() < 1e-3);
     }
 
     #[test]

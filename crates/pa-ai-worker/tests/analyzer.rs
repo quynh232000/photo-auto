@@ -1,12 +1,12 @@
-//! Test tích hợp: `pa_ai::Analyzer` với worker thật và model culling thật (YuNet + CLIP trong
+//! Test tích hợp: `pa_ai::Analyzer` với worker thật và model culling thật (YuNet, landmarker, embedding trong
 //! `PA_AI_MODELS`, mặc định `D:\dev\models`; bỏ qua nếu thiếu).
 //!
-//! Kiểm: model nạp được theo kế hoạch EP tự động, embedding 512 chiều chuẩn hoá L2, ảnh giống
+//! Kiểm: model nạp được theo kế hoạch EP tự động, embedding 960 chiều chuẩn hoá L2, ảnh giống
 //! nhau cho cosine ≈ 1, ảnh khác hẳn cho cosine thấp hơn rõ, và kết quả giữ nguyên sau khi worker
 //! sập và hạ về CPU.
 
 use pa_ai::protocol::TEST_OPS_ENV;
-use pa_ai::{Analyzer, CULLING_MODELS, Supervisor, SupervisorConfig, cosine, prepare};
+use pa_ai::{Analyzer, CULLING_MODELS, Supervisor, SupervisorConfig, cosine, embedding_input, prepare};
 use std::path::PathBuf;
 
 /// Thư mục model (gitignored, xem spike D4).
@@ -46,11 +46,14 @@ fn analyzer_runs_real_models_and_survives_crash() {
     }
 
     let a = analyzer.analyze(prepare(&synthetic(0))).expect("phân tích");
-    assert_eq!(a.embedding.len(), 512);
+    assert_eq!(a.embedding.len(), 960);
     assert!((cosine(&a.embedding, &a.embedding) - 1.0).abs() < 1e-4);
     assert!(a.faces.is_empty(), "ảnh tổng hợp không có mặt: {:?}", a.faces);
     assert_eq!(a.quality.sharpness_cells.len(), 16);
     eprintln!("timings {:?}", a.timings);
+
+    let only = analyzer.embed(embedding_input(&synthetic(0))).expect("chỉ embedding");
+    assert!(cosine(&a.embedding, &only) > 0.999);
 
     let same = analyzer.analyze(prepare(&synthetic(0))).expect("lần 2");
     let other = analyzer.analyze(prepare(&synthetic(3))).expect("ảnh khác");

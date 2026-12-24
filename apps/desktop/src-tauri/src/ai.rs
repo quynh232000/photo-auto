@@ -14,10 +14,10 @@
 
 use crate::job_groups;
 use pa_ai::{
-    AiError, AnalyzeError, Analyzer, CLIP_VIT_B32, ExecutionProvider, Face, GlobalQuality, Supervisor,
-    SupervisorConfig, default_worker_path, prepare, to_f16_bytes,
+    AiError, AnalyzeError, Analyzer, ExecutionProvider, Face, GlobalQuality, IMAGE_EMBEDDING, Prepared, Supervisor,
+    SupervisorConfig, Tensor, default_worker_path, embedding_input, prepare, to_f16_bytes,
 };
-use pa_catalog::{AnalysisKey, Catalog, NewAnalysis, NewJob, PhotoFilter, PhotoId, ResourceClass};
+use pa_catalog::{AnalysisKey, Catalog, NewAnalysis, NewJob, PhotoFilter, PhotoId, ResourceClass, StoredAnalysis};
 use pa_jobs::{JobContext, JobError, JobRunner};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -49,7 +49,7 @@ const BLOCKLIST_FILE: &str = "ai-blocked-adapters.json";
 pub fn required_keys() -> Vec<(String, String)> {
     vec![
         (KIND_FACES.to_string(), Analyzer::faces_model_ref()),
-        (KIND_EMBEDDING.to_string(), CLIP_VIT_B32.model_ref()),
+        (KIND_EMBEDDING.to_string(), IMAGE_EMBEDDING.model_ref()),
         (KIND_QUALITY.to_string(), QUALITY_REF.to_string()),
     ]
 }
@@ -448,6 +448,9 @@ pub async fn enqueue_missing(catalog: &Catalog, runner: &JobRunner) -> Result<An
 pub struct AnalysisProgress {
     /// Số ảnh đã đủ kết quả.
     pub analyzed: i64,
+    /// Số ảnh đã có mặt và độ nét, chỉ thiếu embedding của model hiện tại (phân tích trước khi app
+    /// đổi model). Cập nhật nhanh hơn phân tích từ đầu nhiều.
+    pub outdated: i64,
     /// Tổng số ảnh.
     pub total: i64,
     /// Số ảnh đang chờ hoặc đang phân tích.
@@ -469,9 +472,15 @@ pub async fn progress(catalog: &Catalog) -> Result<AnalysisProgress, String> {
         .analysis_progress(&key_refs, &PhotoFilter::default())
         .await
         .map_err(|e| e.to_string())?;
+    let base: Vec<AnalysisKey<'_>> = key_refs.iter().copied().filter(|(k, _)| *k != KIND_EMBEDDING).collect();
+    let (with_base, _) = catalog
+        .analysis_progress(&base, &PhotoFilter::default())
+        .await
+        .map_err(|e| e.to_string())?;
     let jobs = job_groups::state(catalog, GROUP_ANALYZE).await?;
     Ok(AnalysisProgress {
         analyzed,
+        outdated: (with_base - analyzed).max(0),
         total,
         pending: jobs.pending,
         failed: jobs.failed,
@@ -519,7 +528,8 @@ pub async fn photo_analysis(catalog: &Catalog, photo_id: PhotoId) -> Result<Phot
     Ok(view)
 }
 
-/// Handler job [`JOB_ANALYZE_PHOTO`]: preview → phân tích → ghi 3 kết quả.
+/// Handler job [`JOB_ANALYZE_PHOTO`]: preview → phân tích → ghi 3 kết quả. Ảnh đã có mặt và độ nét còn hợp lệ
+/// thì chỉ tính và ghi embedding (app vừa đổi model embedding).
 ///
 /// Ghi `result` = thời gian từng phần + số mặt.
 ///
@@ -542,17 +552,30 @@ pub fn run_analyze_photo(catalog: &Catalog, ai: &AiService, ctx: &JobContext) ->
             ))
         })?
         .into_rgb8();
+    let rows = ctx
+        .block_on(catalog.analyses(id))
+        .map_err(|e| JobError::fatal(format!("Ảnh #{}: {e}", id.0)))?;
+    let embedding_only = has_base_results(&rows, &photo.file_hash);
     ctx.check_cancelled()?;
-    let prepared = prepare(&img);
+    let input = if embedding_only {
+        Input::Embedding(embedding_input(&img))
+    } else {
+        Input::Full(Box::new(prepare(&img)))
+    };
     ctx.progress(0.3);
 
     let analyzer = ai
         .analyzer()
         .map_err(|e| JobError::fatal(format!("AI chưa sẵn sàng: {e}")))?;
     ctx.check_cancelled()?;
-    let result = analyzer.analyze(prepared);
+    let result = match input {
+        Input::Embedding(t) => analyzer.embed(t).map(|e| (e, None)),
+        Input::Full(p) => analyzer
+            .analyze(*p)
+            .map(|a| (a.embedding, Some((a.faces, a.quality, a.timings)))),
+    };
     ai.persist_blocklist(&analyzer);
-    let a = result.map_err(|e| match e {
+    let (embedding, base) = result.map_err(|e| match e {
         AnalyzeError::Ai(AiError::Crashed { .. }) => JobError::retryable(e),
         other => JobError::fatal(other),
     })?;
@@ -567,34 +590,52 @@ pub fn run_analyze_photo(catalog: &Catalog, ai: &AiService, ctx: &JobContext) ->
         payload,
         data,
     };
-    let items = [
-        item(
+    let mut items = vec![item(
+        KIND_EMBEDDING,
+        IMAGE_EMBEDDING.model_ref(),
+        json!({ "dim": embedding.len(), "encoding": "f16le" }),
+        Some(to_f16_bytes(&embedding)),
+    )];
+    let mut summary = json!({ "ep": analyzer.supervisor().current_ep().to_string() });
+    if let Some((faces, quality, timings)) = base {
+        items.push(item(
             KIND_FACES,
             Analyzer::faces_model_ref(),
-            json!({ "count": a.faces.len(), "faces": a.faces }),
+            json!({ "count": faces.len(), "faces": faces }),
             None,
-        ),
-        item(
-            KIND_EMBEDDING,
-            CLIP_VIT_B32.model_ref(),
-            json!({ "dim": a.embedding.len(), "encoding": "f16le" }),
-            Some(to_f16_bytes(&a.embedding)),
-        ),
-        item(
+        ));
+        items.push(item(
             KIND_QUALITY,
             QUALITY_REF.to_string(),
-            serde_json::to_value(&a.quality).unwrap_or_default(),
+            serde_json::to_value(&quality).unwrap_or_default(),
             None,
-        ),
-    ];
+        ));
+        summary["faces"] = json!(faces.len());
+        summary["timings"] = json!(timings);
+    }
     ctx.block_on(catalog.save_analyses(&items))
         .map_err(|e| JobError::fatal(format!("Ảnh #{}: ghi kết quả: {e}", id.0)))?;
-    ctx.set_result(json!({
-        "faces": a.faces.len(),
-        "ep": analyzer.supervisor().current_ep().to_string(),
-        "timings": a.timings,
-    }));
+    ctx.set_result(summary);
     Ok(())
+}
+
+/// Đầu vào đã tiền xử lý của một job phân tích.
+enum Input {
+    /// Phân tích trọn ảnh.
+    Full(Box<Prepared>),
+    /// Chỉ tính embedding.
+    Embedding(Tensor),
+}
+
+/// Ảnh có băm `hash` đã có kết quả mặt và độ nét của phiên bản hiện tại chưa.
+fn has_base_results(rows: &[StoredAnalysis], hash: &str) -> bool {
+    required_keys()
+        .iter()
+        .filter(|(k, _)| k != KIND_EMBEDDING)
+        .all(|(k, m)| {
+            rows.iter()
+                .any(|r| r.kind == *k && r.model_ref == *m && r.input_hash == hash)
+        })
 }
 
 #[cfg(test)]
@@ -648,13 +689,111 @@ mod tests {
         assert!(read_blocklist(&path).is_empty());
     }
 
+    #[tokio::test]
+    async fn old_embedding_marks_photo_outdated_not_unanalyzed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cat = Catalog::create(&tmp.path().join("Dự án"), "p").await.unwrap();
+        let src = cat.add_source(Path::new("E:/Ảnh")).await.unwrap();
+        let photo = pa_catalog::NewPhoto {
+            source_path: "E:/Ảnh/1.ARW".into(),
+            file_hash: "h".into(),
+            width: 6000,
+            height: 4000,
+            orientation: 1,
+            ..Default::default()
+        };
+        let id = cat.upsert_photos(src, &[photo]).await.unwrap()[0];
+        let item = |kind: &str, model_ref: String| NewAnalysis {
+            photo_id: id,
+            kind: kind.into(),
+            model_ref,
+            input_hash: "h".into(),
+            payload: json!({}),
+            data: None,
+        };
+        cat.save_analyses(&[item(KIND_EMBEDDING, "clip-vit-b32@xenova-1".into())])
+            .await
+            .unwrap();
+        let p = progress(&cat).await.unwrap();
+        assert_eq!((p.analyzed, p.outdated), (0, 0));
+        assert!(!has_base_results(&cat.analyses(id).await.unwrap(), "h"));
+
+        cat.save_analyses(&[
+            item(KIND_FACES, Analyzer::faces_model_ref()),
+            item(KIND_QUALITY, QUALITY_REF.into()),
+        ])
+        .await
+        .unwrap();
+        let p = progress(&cat).await.unwrap();
+        assert_eq!((p.analyzed, p.outdated), (0, 1));
+        let rows = cat.analyses(id).await.unwrap();
+        assert!(has_base_results(&rows, "h"));
+        assert!(!has_base_results(&rows, "file đã đổi"));
+
+        cat.save_analyses(&[item(KIND_EMBEDDING, IMAGE_EMBEDDING.model_ref())])
+            .await
+            .unwrap();
+        let p = progress(&cat).await.unwrap();
+        assert_eq!((p.analyzed, p.outdated), (1, 0));
+    }
+
+    /// Phân tích phần còn thiếu của một dự án thật rồi lọc lại, in thời gian và số nhóm trước/sau.
+    /// Ghi vào catalog nên **chỉ trỏ vào bản sao**. Cần `pa-ai-worker` đã build cùng profile:
+    /// `PA_ANALYZE_PROJECT=<bản sao> cargo test -p pa-desktop --lib analyze_report -- --ignored --nocapture`
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "cần PA_ANALYZE_PROJECT trỏ tới bản sao một dự án"]
+    async fn analyze_report() {
+        let dir = std::env::var("PA_ANALYZE_PROJECT").expect("PA_ANALYZE_PROJECT");
+        let models = std::env::var("PA_AI_MODELS").expect("PA_AI_MODELS");
+        let exe = std::env::current_exe().unwrap();
+        // Worker nằm ở target/<profile>/, test ở một thư mục con (tuỳ phiên bản cargo).
+        let worker = exe
+            .ancestors()
+            .map(|d| d.join(pa_ai::WORKER_EXE_NAME))
+            .find(|p| p.is_file())
+            .expect("chưa build pa-ai-worker");
+        let ai = Arc::new(AiService::new(AiConfig {
+            worker_exe: Some(worker),
+            model_dirs: vec![PathBuf::from(models)],
+            blocklist_path: None,
+        }));
+        let cat = Catalog::open(Path::new(&dir)).await.expect("catalog");
+        let groups = |o: crate::culling::CullingOverview| {
+            let mut sizes: std::collections::BTreeMap<i64, usize> = std::collections::BTreeMap::new();
+            for b in o.scores.iter().filter_map(|s| s.burst_id) {
+                *sizes.entry(b).or_default() += 1;
+            }
+            (sizes.len(), sizes.values().sum::<usize>())
+        };
+        let old = crate::culling::overview(&cat).await.unwrap();
+        let strictness = old.strictness;
+        println!("trước: {:?} (nhóm, ảnh trong nhóm)", groups(old));
+        println!("{:?}", progress(&cat).await.unwrap());
+
+        let runner = crate::import::start_runner(cat.clone(), ai).await.expect("runner");
+        let t = std::time::Instant::now();
+        println!("{:?}", enqueue_missing(&cat, &runner).await.unwrap());
+        let done = loop {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            let p = progress(&cat).await.unwrap();
+            if p.pending == 0 {
+                break p;
+            }
+        };
+        println!("{done:?} sau {:.1} s", t.elapsed().as_secs_f64());
+        assert_eq!((done.analyzed, done.failed), (done.total, 0), "{:?}", done.error);
+        println!("{:?}", crate::culling::run(&cat, strictness).await.unwrap());
+        println!("sau: {:?}", groups(crate::culling::overview(&cat).await.unwrap()));
+        runner.shutdown(std::time::Duration::from_secs(10)).await;
+    }
+
     #[test]
     fn required_keys_cover_three_kinds() {
         let keys = required_keys();
         assert_eq!(keys.len(), 3);
         assert!(
             keys.iter()
-                .any(|(k, m)| k == KIND_EMBEDDING && m == &CLIP_VIT_B32.model_ref())
+                .any(|(k, m)| k == KIND_EMBEDDING && m == &IMAGE_EMBEDDING.model_ref())
         );
     }
 }

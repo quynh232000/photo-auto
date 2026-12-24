@@ -39,6 +39,9 @@ Rust shell của app desktop (crate `pa-desktop`, thuộc Cargo workspace gốc)
 ```powershell
 $env:PA_NORMALIZE_PROJECT = 'D:\dev\target\photo-auto\ban-sao-du-an'
 cargo test -p pa-desktop --lib normalize_report -- --ignored --nocapture
+# phân tích phần còn thiếu của một BẢN SAO dự án rồi lọc lại (cần PA_AI_MODELS và pa-ai-worker đã build)
+$env:PA_ANALYZE_PROJECT = '<bản sao dự án>'
+cargo test -p pa-desktop --lib analyze_report -- --ignored --nocapture
 ```
 
 **Thêm lệnh mới:** viết hàm trong `src/commands.rs` (hoặc file con theo domain), thêm vào `generate_handler!`, thêm quyền vào capability nếu là lệnh plugin.

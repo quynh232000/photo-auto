@@ -122,7 +122,8 @@ P7 Body reshape                                                       ███�
   - **Số đo trên máy dev, một job cưới 349 ảnh** ([báo cáo](../reports/phase-4-normalize.md)): 31 cảnh; độ lệch sáng da trong cảnh 0,27 → **0,13 EV** (tiêu chí ≤ 0,15); cân lần đầu 314 ảnh mất 40 s, cân lại ~0,1 s; kéo thanh trượt cả cảnh giữ 60 fps trên Intel UHD.
   - **Kèm theo:** đọc RAW nay phát hiện file bị cụt (chép dở từ thẻ nhớ) và báo tên file cùng số MB thiếu, thay vì cho ra ảnh hỏng.
   - **2026-12-24, nền phơi sáng theo ảnh (engine màu 2):** ảnh vừa mở sáng như JPEG của máy; dự án cũ giữ nguyên hình tới khi người dùng chuyển. Kèm theo ở Chỉnh màu: ảnh lên ngay từ JPEG rồi đổi êm sang RAW, tải sẵn ảnh kề, giữ mức phóng khi chuyển ảnh, gõ số vào thanh trượt, dải ảnh ảo hoá. Đặc tả: [05 §2](./05-pipeline-spec.md#2-pipeline-màu-color-pipeline).
-  - Còn lại: hiệu chỉnh trên nhiều job và nhiều máy ảnh; tiêu chí ≥ 70% cần photographer dùng thử; thay CLIP bằng model embedding nhỏ (đã duyệt từ báo cáo Phase 0, chưa làm); chọn màu da chuẩn theo dự án; closed beta, kênh phản hồi, crash report.
+  - **2026-12-24, thay CLIP bằng MobileNetV3** cho embedding ảnh: gói model culling ~359 → ~19 MB, gom thêm 7 nhóm CLIP bỏ sót trên job thử, phân tích nhanh hơn; dự án cũ chỉ cập nhật phần embedding ([báo cáo](../reports/embedding-model.md)).
+  - Còn lại: hiệu chỉnh trên nhiều job và nhiều máy ảnh; tiêu chí ≥ 70% cần photographer dùng thử; chọn màu da chuẩn theo dự án; closed beta, kênh phản hồi, crash report.
 
 ### Phase 5 — Thương mại hoá (3–4 tuần)
 - **Mục tiêu:** bán được, cài được, tự cập nhật.

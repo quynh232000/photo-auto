@@ -5,7 +5,7 @@
 //! một giây với vài nghìn ảnh), nên kéo thanh "độ nghiêm" là thấy kết quả mới.
 
 use crate::ai::{KIND_EMBEDDING, KIND_FACES, KIND_QUALITY, QUALITY_REF};
-use pa_ai::{Analyzer, CLIP_VIT_B32, Face, GlobalQuality, from_f16_bytes};
+use pa_ai::{Analyzer, Face, GlobalQuality, IMAGE_EMBEDDING, from_f16_bytes};
 use pa_catalog::{Catalog, Flag, NewBurst, NewScore, Page, Photo, PhotoFilter, PhotoId, StoredAnalysis, StoredScore};
 use pa_culling::{CullingPolicy, CullingResult, PhotoSignals, SCORER_REF, Suggestion, cull};
 use serde::Serialize;
@@ -114,7 +114,7 @@ async fn load_signals(catalog: &Catalog) -> Result<(Vec<PhotoSignals>, usize), S
         Ok::<HashMap<PhotoId, StoredAnalysis>, String>(rows.into_iter().map(|r| (r.photo_id, r)).collect())
     };
     let mut faces = load(KIND_FACES, Analyzer::faces_model_ref()).await?;
-    let mut embeddings = load(KIND_EMBEDDING, CLIP_VIT_B32.model_ref()).await?;
+    let mut embeddings = load(KIND_EMBEDDING, IMAGE_EMBEDDING.model_ref()).await?;
     let mut qualities = load(KIND_QUALITY, QUALITY_REF.to_string()).await?;
 
     let mut out = Vec::with_capacity(embeddings.len());
@@ -230,7 +230,7 @@ mod tests {
             ),
             item(
                 KIND_EMBEDDING,
-                CLIP_VIT_B32.model_ref(),
+                IMAGE_EMBEDDING.model_ref(),
                 json!({}),
                 Some(to_f16_bytes(&embedding)),
             ),

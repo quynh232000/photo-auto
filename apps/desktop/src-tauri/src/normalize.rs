@@ -32,7 +32,7 @@ use crate::develop::cache_name;
 use crate::frame_server::{FrameServer, ProxyLinks};
 use crate::measure;
 use crate::sidecar;
-use pa_ai::{CLIP_VIT_B32, from_f16_bytes};
+use pa_ai::{IMAGE_EMBEDDING, from_f16_bytes};
 use pa_catalog::{Catalog, DecodeSupport, Flag, NewRecipe, Photo, PhotoFilter, PhotoId, Scene, ScenePhoto};
 use pa_color::{
     EditRecipe, Engine, NEUTRAL_TEMP_RANGE, NOMINAL_BASELINE_EV, NormalizeAdjust, SCHEMA_VERSION, ToneMap,
@@ -263,7 +263,7 @@ impl Inputs {
         // Dự án cũ chưa có nền phơi sáng: đo từ ảnh đo đã lưu, một lần.
         let baselines = baseline::fill(catalog, &photos, Depth::Cache).await?;
         let mut embeddings: HashMap<PhotoId, Vec<f32>> = catalog
-            .analyses_of_kind(KIND_EMBEDDING, &CLIP_VIT_B32.model_ref())
+            .analyses_of_kind(KIND_EMBEDDING, &IMAGE_EMBEDDING.model_ref())
             .await
             .map_err(|e| e.to_string())?
             .into_iter()

@@ -50,16 +50,20 @@ pub const YUNET: ModelSpec = ModelSpec {
     source: "OpenCV Zoo (opencv/opencv_zoo, models/face_detection_yunet)",
 };
 
-/// CLIP ViT-B/32, phần mã hoá ảnh: embedding 512 chiều, đầu vào 224×224 RGB chuẩn hoá.
-pub const CLIP_VIT_B32: ModelSpec = ModelSpec {
-    name: "clip-vit-b32",
-    version: "xenova-1",
-    file: "clip-vit-b32-vision.onnx",
-    sha256: "fd6e1402a588279d1723c7534d4bcba5bc0b14b47dfab0e46f8c47b8270d7d40",
-    size: 351_685_709,
+/// Model embedding ảnh đang dùng: MobileNetV3-Large cắt tới lớp gộp trung bình
+/// (`tools/model-export/trim_embedding.py`), 960 chiều, đầu vào 1×3×224×224 RGB chuẩn hoá ImageNet.
+///
+/// Thay CLIP ViT-B/32 (352 MB). Đổi model này thì phải hiệu chỉnh lại các ngưỡng cosine trong
+/// `pa_culling::CullingPolicy` và `pa-normalize` (mỗi model có thang cosine riêng).
+pub const IMAGE_EMBEDDING: ModelSpec = ModelSpec {
+    name: "mobilenetv3-large",
+    version: "ra-in1k-gap",
+    file: "mobilenetv3_large_embed.onnx",
+    sha256: "66d8bc8a38e7b2bad040eb3187b36fbce634ba64ff2ab52326e69d0ae8ea25df",
+    size: 11_878_785,
     input_edge: 224,
-    license: "MIT",
-    source: "Xenova/clip-vit-base-patch32 (onnx/vision_model.onnx)",
+    license: "Apache-2.0",
+    source: "timm/mobilenetv3_large_100.ra_in1k (ONNX: onnx-community), tools/model-export/trim_embedding.py",
 };
 
 /// MediaPipe Face Landmarker v2, phần điểm mốc (`face_landmarks_detector.tflite` trong
@@ -90,7 +94,7 @@ pub const FACE_BLENDSHAPES: ModelSpec = ModelSpec {
 };
 
 /// Các model của gói culling (05 §8, gói `core`).
-pub const CULLING_MODELS: [ModelSpec; 4] = [YUNET, FACE_LANDMARKER, FACE_BLENDSHAPES, CLIP_VIT_B32];
+pub const CULLING_MODELS: [ModelSpec; 4] = [YUNET, FACE_LANDMARKER, FACE_BLENDSHAPES, IMAGE_EMBEDDING];
 
 /// Lỗi khi tìm hoặc kiểm file model.
 #[derive(Debug, thiserror::Error)]
@@ -126,7 +130,7 @@ pub enum ModelError {
 /// - `dirs`: các thư mục ứng viên (vd. `PA_AI_MODELS`, `resources/models` cạnh app).
 /// - Trả đường dẫn file đầu tiên tìm thấy.
 ///
-/// Băm cả file: CLIP ~350 MB mất ~1 s, nên chỉ gọi một lần mỗi phiên (khi khởi động AI).
+/// Băm cả file (các model culling cộng lại ~19 MB), nên chỉ gọi một lần mỗi phiên, khi khởi động AI.
 ///
 /// # Errors
 /// [`ModelError::NotFound`], [`ModelError::Mismatch`], [`ModelError::Io`].
@@ -197,7 +201,7 @@ mod tests {
     #[test]
     fn model_ref_is_name_at_version() {
         assert_eq!(YUNET.model_ref(), "yunet@2023mar");
-        assert_eq!(CLIP_VIT_B32.model_ref(), "clip-vit-b32@xenova-1");
+        assert_eq!(IMAGE_EMBEDDING.model_ref(), "mobilenetv3-large@ra-in1k-gap");
         assert_eq!(FACE_LANDMARKER.model_ref(), "face-landmarker@v2");
     }
 

@@ -117,7 +117,7 @@ Danh sách model bị loại vì license (YOLOv8 AGPL, RMBG-1.4, trọng số In
 | Tối ưu pipeline màu trên CPU (SIMD, xấp xỉ nhanh) hoặc wgpu | Phase 2 | ngân sách xuất ❌ |
 | Demosaic RCD/DHT (Bayer) và Markesteijn (X-Trans) tự viết | Phase 2 | ADR-12 |
 | `pa-ai-worker`: supervisor, chạy thử EP, danh sách chặn GPU/driver, tiền xử lý song song | Phase 3 | ADR-02 |
-| Thay CLIP bằng model embedding Apache-2.0, đo lại tốc độ | Phase 3 | license |
+| Thay CLIP bằng model embedding Apache-2.0, đo lại tốc độ (xong 2026-12-24, [báo cáo](./embedding-model.md)) | Phase 3 | license |
 | Đánh giá Windows ML / OpenVINO cho GPU Intel/AMD; CUDA dạng gói tải thêm | Phase 3+ | DirectML đang ở chế độ bảo trì |
 | Đo lại trên máy tham chiếu (8 nhân, RTX 3050) và máy GPU AMD | trước Phase 3 | máy dev yếu hơn |
 

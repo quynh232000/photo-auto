@@ -84,8 +84,8 @@ Một ảnh làm việc 2560×1707 RGBA f16 ≈ 35 MB. Gửi qua `invoke` (JSON)
 | **BiSeNet face parsing** (repo phổ biến) | code MIT, nhưng train trên **CelebAMask-HQ** (chỉ cho nghiên cứu phi thương mại) | ⚠️ trọng số có rủi ro | tự train trên dataset license thương mại, hoặc dùng segmentation da/người (vd. MediaPipe selfie/multiclass segmenter, Apache-2.0) |
 | **MediaPipe Face Mesh** | Apache-2.0 | ✅ | giữ, dùng dạng ONNX/TFLite đã chuyển đổi |
 | **LaMa** | Apache-2.0 | ✅ | giữ, kiểm tra trọng số Big-LaMa |
-| **CLIP** (OpenAI) | MIT | ✅ | giữ (hoặc MobileNetV3 / DINOv2-small, Apache-2.0) |
-| **MobileNetV3** | Apache-2.0 | ✅ | giữ |
+| **CLIP** (OpenAI) | MIT | ✅ | đã thay bằng MobileNetV3 (2026-12-24) |
+| **MobileNetV3** | Apache-2.0 | ✅ | đang dùng cho embedding ảnh |
 | Phát hiện mặt | (gốc dùng MediaPipe) | | **YuNet** (OpenCV Zoo, MIT) hoặc BlazeFace (Apache-2.0). **Tránh** SCRFD/RetinaFace trọng số InsightFace (phi thương mại) |
 | **LibRaw** | LGPL-2.1 hoặc CDDL-1.0 | ✅ nếu link động / tuân CDDL | giữ, link động, kèm thông báo |
 | **libvips** | LGPL-2.1+ | ✅ nếu link động | giữ, link động |

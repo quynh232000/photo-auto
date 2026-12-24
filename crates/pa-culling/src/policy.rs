@@ -8,7 +8,9 @@ pub struct CullingPolicy {
     strictness: f32,
     /// Khoảng cách tối đa giữa hai ảnh liền kề cùng burst (giây).
     pub max_gap_s: i64,
-    /// Cosine embedding tối thiểu giữa hai ảnh liền kề cùng burst.
+    /// Cosine embedding tối thiểu giữa hai ảnh liền kề cùng burst. Hiệu chỉnh cho
+    /// `pa_ai::IMAGE_EMBEDDING` trên 59 cặp cách nhau ≤ 3 s của một job cưới, gán nhãn bằng mắt:
+    /// khác khoảnh khắc ≤ 0,85, cùng khoảnh khắc ≥ 0,87.
     pub min_similarity: f32,
     /// Cosine tối thiểu khi ảnh không có thời điểm chụp (chặt hơn vì thiếu bằng chứng thời gian).
     pub min_similarity_untimed: f32,
@@ -29,8 +31,8 @@ impl CullingPolicy {
                 strictness.clamp(0.0, 1.0)
             },
             max_gap_s: 3,
-            min_similarity: 0.90,
-            min_similarity_untimed: 0.95,
+            min_similarity: 0.86,
+            min_similarity_untimed: 0.94,
             max_burst: 30,
         }
     }

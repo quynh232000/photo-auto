@@ -1,7 +1,7 @@
 /**
  * @module modules/library/components/analysis-control
  * Bước "Phân tích AI" trên đầu trang Thư viện: bắt đầu/dừng phân tích ảnh còn thiếu (mặt,
- * embedding, độ nét), hiện tiến độ và lỗi.
+ * embedding, độ nét), hiện tiến độ và lỗi. Dự án phân tích bằng bản AI cũ thì mời cập nhật.
  */
 import { Button, Icon, ProgressBar } from "@/core/ui";
 import { useAnalysisProgress, useCancelAnalysis, useStartAnalysis } from "../hooks/use-analysis";
@@ -15,12 +15,16 @@ export function AnalysisControl() {
 
   const total = data.total.toLocaleString("vi-VN");
   const count = `${data.analyzed.toLocaleString("vi-VN")}/${total}`;
+  /** Mọi ảnh còn thiếu đều đã phân tích bằng bản cũ: chỉ cần cập nhật nhanh. */
+  const updateOnly = data.outdated > 0 && data.analyzed + data.outdated >= data.total;
   const error = start.error?.message ?? cancel.error?.message ?? null;
 
   if (data.pending > 0) {
     return (
       <span className="text-lamp-300 flex items-center gap-2.5" role="status">
-        <span className="tabular-nums">Đang phân tích {count}</span>
+        <span className="tabular-nums">
+          {updateOnly ? "Đang cập nhật" : "Đang phân tích"} {count}
+        </span>
         <ProgressBar value={data.analyzed / data.total} className="w-32" />
         <Button variant="ghost" disabled={cancel.isPending} onClick={() => cancel.mutate()}>
           Dừng
@@ -45,15 +49,27 @@ export function AnalysisControl() {
         icon="sparkle"
         disabled={start.isPending}
         onClick={() => start.mutate()}
-        title="Tìm khuôn mặt, đo độ nét và đặc trưng ảnh để chuẩn bị lọc ảnh tự động"
+        title={
+          updateOnly
+            ? "Bản AI mới gom ảnh giống nhau chính xác hơn. Ảnh bạn đã chọn được giữ nguyên."
+            : "Tìm khuôn mặt, đo độ nét và đặc trưng ảnh để chuẩn bị lọc ảnh tự động"
+        }
       >
-        {data.analyzed > 0 || data.failed > 0 ? `Phân tích tiếp (${count})` : "Phân tích AI"}
+        {updateOnly
+          ? `Cập nhật phân tích (${data.outdated.toLocaleString("vi-VN")} ảnh)`
+          : data.analyzed > 0 || data.outdated > 0 || data.failed > 0
+            ? `Phân tích tiếp (${count})`
+            : "Phân tích AI"}
       </Button>
       {error || data.failed > 0 ? (
         <span title={error ?? data.error ?? undefined} className="max-w-72 truncate text-red-300">
           {error ?? `${data.failed} ảnh lỗi: ${data.error ?? "không rõ"}`}
         </span>
-      ) : data.analyzed === 0 ? (
+      ) : updateOnly ? (
+        <span className="text-neutral-400">
+          Có bản AI mới. Cập nhật nhanh, giữ nguyên lựa chọn.
+        </span>
+      ) : data.analyzed === 0 && data.outdated === 0 ? (
         <span className="text-neutral-400">
           Bước đầu tiên: tìm khuôn mặt và đo độ nét, chạy ngay trên máy bạn.
         </span>

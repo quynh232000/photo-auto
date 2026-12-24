@@ -168,7 +168,7 @@ mod tests {
             photo(1, None, 0.0),
             photo(2, None, 1.0),
             photo(3, None, 0.1),
-            photo(4, None, 0.5), // cosine 0,92 với ảnh 3: chưa đủ 0,95
+            photo(4, None, 0.5), // cosine 0,92 với ảnh 3: chưa đủ 0,94
         ];
         assert_eq!(group_bursts(&p, &CullingPolicy::default()), vec![vec![0, 2]]);
         assert!(group_bursts(&[], &CullingPolicy::default()).is_empty());

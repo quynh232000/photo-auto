@@ -1,6 +1,6 @@
 # Phía tiến trình chính của AI (ADR-02): giao thức RPC với `pa-ai-worker`, kế hoạch EP,
 # supervisor (sinh worker, khởi động lại khi sập, hạ EP), registry model và tiền/hậu xử lý thuần
-# Rust cho culling (YuNet, CLIP, độ nét). Không link `ort`: code ONNX Runtime và driver GPU chỉ
+# Rust cho culling (YuNet, embedding, độ nét). Không link `ort`: code ONNX Runtime và driver GPU chỉ
 # chạy trong tiến trình worker.
 [package]
 name = "pa-ai"
