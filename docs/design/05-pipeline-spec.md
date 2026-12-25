@@ -33,6 +33,7 @@ Thứ tự **cố định**. Preview (GLSL) và export (Rust) đều phải theo
 |---|---|---|---|---|
 | 0 | Unpack + black/white level + demosaic | camera RGB tuyến tính | `demosaic` | LibRaw (OpenMP) **chỉ** `unpack`; phần còn lại tự viết (ADR-12). Nhân WB as-shot **trước** demosaic. Ảnh làm việc: gộp 2×2 / 3×3. Full-size: MHC (nhanh), thuật toán chất lượng cao (RCD/DHT, Phase 2) cho file xuất; Markesteijn cho X-Trans (Phase 2). Khôi phục vùng cháy: xem dưới bảng |
 | 1 | Camera → XYZ → **Rec.2020 tuyến tính** | scene-linear | `camera_profile` | ma trận LibRaw hoặc profile riêng theo dòng máy |
+| 1b | **Làm mịn da** | scene-linear | `skin.smooth/even` | nhân từng điểm theo bản đồ da dựng sẵn, xem [§6.1](#61-làm-mịn-da). Mask của bước 4 vẫn dựng từ ảnh **chưa** làm mịn |
 | 2 | **White balance** | scene-linear | `normalize.temp/tint` + `basic.temp_offset/tint_offset` | dùng Bradford CAT. Temp/Tint quy đổi qua quỹ tích Planck |
 | 3 | **Exposure** | scene-linear | `normalize.ev` + `basic.exposure` | nhân `2^EV`, `EV = nền phơi sáng + normalize.ev × strength + exposure`. Nền đo theo từng ảnh, xem dưới bảng (engine 1: không có nền) |
 | 4 | Highlights / Shadows, rồi Whites / Blacks | scene-linear | `basic.*` | Highlights / Shadows chỉnh **cục bộ** theo mask luminance (guided filter, giữ biên nên không có quầng sáng). Whites / Blacks là phép **toàn ảnh** theo từng kênh. Công thức: xem dưới bảng |
@@ -42,7 +43,6 @@ Thứ tự **cố định**. Preview (GLSL) và export (Rust) đều phải theo
 | 8 | HSL (8 dải: đỏ, cam, vàng, lục, lam ngọc, lam, tím, hồng) | OkLCh | `hsl` | trọng số dải mượt (raised cosine) |
 | 9 | Vibrance / Saturation | OkLCh | `basic.vibrance/saturation` | vibrance bảo vệ tông da |
 | 10 | **Creative 3D LUT** | display Rec.709 gamma 2.4 | `lut_ref` (gồm `lut_ref.strength`) | nội suy tứ diện, LUT 17³–65³, trộn theo `strength` |
-| 11 | Retouch cục bộ (da) | display | `retouch_ops[SkinSmooth]` | Phase 6 |
 | 12 | Chuyển gam màu đầu ra + OETF | sRGB / AdobeRGB / P3 | `export_profile` | export: hiện chỉ sRGB; `pa-render` nhúng profile ICC sRGB v2 tự sinh (`src/icc.rs`) vào JPEG/TIFF. AdobeRGB/P3: TBD. Preview: sRGB hoặc màn hình (TBD) |
 
 **Làm nét đầu ra (sau bước 12, chỉ khi xuất):** thuộc `ExportProfile.sharpen_output`, không thuộc EditRecipe, nên preview không hiển thị và không nằm trong ràng buộc tương đương của ADR-03. Thứ tự khi xuất: cắt → resize → làm nét → encode. Unsharp mask trên luma Rec.709 của giá trị sRGB đã mã hoá (cùng delta cho R, G, B), ngưỡng mềm 1/255. Bán kính tính theo **pixel đầu ra**, không theo cạnh dài (khác quy tắc của tham số recipe), vì độ mềm cần bù phụ thuộc mật độ điểm ảnh của file đích. Giá trị v1 (σ px; hệ số Nhẹ/Chuẩn/Cao): Màn hình 0,6; 0,30/0,55/0,85 · Giấy bóng 0,8; 0,45/0,80/1,15 · Giấy mờ 1,0; 0,60/1,00/1,40. In ấn chưa tính theo ppi. Code: `crates/pa-render/src/sharpen.rs`.
@@ -106,7 +106,7 @@ y = gain · x^c / (x^c + knee)
 
 **Bước 7–10 nướng thành LUT 3D (ADR-03, chốt sau D3):** tone curve, HSL, vibrance/saturation và creative LUT là một hàm thuần của giá trị display. `pa-color` lấy mẫu hàm này trên lưới **65³** rồi tra bằng nội suy tứ diện. Preview (GLSL) và export (Rust) dùng cùng cách, nên hai bên khớp tới ΔE max 0,07. Sai số của lưới 65³ so với tính trực tiếp (ΔE P99 0,31) được chấp nhận như một phần của đặc tả. Thứ tự và công thức của từng bước 7–10 vẫn giữ nguyên như bảng trên; chúng chỉ chạy lúc **nướng**, không chạy cho từng điểm ảnh.
 
-**Không gian display-referred (bước 7–11):** primaries Rec.709, hàm truyền **gamma 2.4 thuần** (BT.1886, đen = 0). Mọi phép từ Tone Curve tới retouch da đều tính trên mã này. Chỉ ở bước 12 mới đổi sang OETF của đích (sRGB piecewise, Adobe RGB 2.2, Display P3 sRGB-TRC).
+**Không gian display-referred (bước 7–10):** primaries Rec.709, hàm truyền **gamma 2.4 thuần** (BT.1886, đen = 0). Mọi phép từ Tone Curve tới LUT đều tính trên mã này. Chỉ ở bước 12 mới đổi sang OETF của đích (sRGB piecewise, Adobe RGB 2.2, Display P3 sRGB-TRC).
 
 **Ngưỡng tương đương (ADR-03):** golden set ≥ 40 ảnh × ≥ 12 recipe. So sánh **ở cùng độ phân giải**: bản CPU render từ cùng ảnh làm việc half-size với bản GLSL (không so preview half-res với file xuất full-size). Bài kiểm tra full-size và half-size riêng chỉ để xác nhận phép cục bộ không phụ thuộc độ phân giải (ngưỡng nới hơn, TBD ở Phase 0).
 
@@ -137,17 +137,17 @@ Spike D3 đã dùng **giá trị tạm v0** cho các mục trên, liệt kê tro
   "lut_ref": { "hash": "sha256:…", "name": "Warm Film 01", "strength": 0.8, "input_space": "rec709_g24" },
   "preset_ref": { "id": "pr_9", "version": 3 },
   "crop": { "x": 0.02, "y": 0.0, "w": 0.96, "h": 1.0, "angle": 0.4 },
+  "skin": { "smooth": 40, "even": 30 },     // 0–100, thiếu = 0 (tắt); bản đồ da là cache, không nằm trong recipe
   "retouch_ops": [
     { "kind": "inpaint", "mask_ref": "sha256:…", "model_ref": "lama@1", "result_ref": "sha256:…", "enabled": true },
-    { "kind": "body_reshape", "target": { "face_embedding_ref": "…" }, "params": { "waist": 0.3, "legs": 0.2 }, "model_ref": "rtmpose@1+modnet@1", "enabled": true },
-    { "kind": "skin_smooth", "amount": 0.4, "mask_ref": "sha256:…", "model_ref": "skinseg@1", "enabled": true }
+    { "kind": "body_reshape", "target": { "face_embedding_ref": "…" }, "params": { "waist": 0.3, "legs": 0.2 }, "model_ref": "rtmpose@1+modnet@1", "enabled": true }
   ]
 }
 ```
 
 **`normalize`:** `ev` theo stop, tính từ nền phơi sáng của ảnh (engine 2); `temp` neo ở **6500 = WB lúc chụp** (lớn hơn là ấm hơn), `tint` cộng thêm vào WB lúc chụp. `strength` nhân vào cả ba. Giá trị cuối của ảnh là `normalize` cộng `basic`.
 
-**Quy tắc merge Preset → Recipe:** Preset chỉ chứa `basic` (trừ `exposure`, `temp_offset`, `tint_offset`, trừ khi preset được đánh dấu `include_wb_exposure`), `tone_curve`, `hsl`, `lut_ref`. Không bao giờ đụng tới `normalize`, `crop`, `retouch_ops`.
+**Quy tắc merge Preset → Recipe:** Preset chỉ chứa `basic` (trừ `exposure`, `temp_offset`, `tint_offset`, trừ khi preset được đánh dấu `include_wb_exposure`), `tone_curve`, `hsl`, `lut_ref`. Không bao giờ đụng tới `normalize`, `crop`, `skin`, `retouch_ops`.
 
 **Migration:** mỗi lần tăng `schema_version` có một hàm `migrate_vN_to_vN+1` thuần, có test. `engine_version` tăng major khi thuật toán làm đổi pixel. Recipe cũ vẫn render bằng nhánh tương thích, ra đúng từng điểm ảnh như trước.
 
@@ -261,11 +261,25 @@ Mỗi lần người dùng chỉnh lại `basic.exposure/temp_offset` sau normal
 ## 6. Retouch da & Inpainting (Phase 6)
 
 ### 6.1 Làm mịn da
-1. Mask da = segmentation da/người (model license thương mại) ∩ màu da hợp lệ, trừ mắt/môi/lông mày (từ landmark), làm mềm viền (feather).
-2. Tách tần số trên luminance: `low = guided_filter(Y, r)`, `high = Y − low`, với `r = k · kích_thước_mặt` (vd. k = 0,03).
-3. Làm mịn lớp low (bilateral/guided mạnh hơn) và giảm nhẹ biên độ high ở dải trung (vết thâm). **Giữ dải high nhỏ nhất** (lỗ chân lông).
-4. `out = Y_low_smoothed + high·(1 − amount·α_mid)`, blend bằng mask.
-5. Có cả bản GLSL (preview) và CPU (export), cùng golden test.
+
+Đã cài đặt 2026-12-24: `pa-retouch` (dựng bản đồ), `pa-ai/src/skin.rs` (tìm da), `pa-color/src/skin.rs` và `SKIN_GLSL` (áp bản đồ). Số đo: [báo cáo](../reports/phase-6-skin.md).
+
+**Bản đồ da** (`SkinMap`) là lượng đổi của từng điểm ở độ mạnh tối đa: `[ΔY, Δ(R/G), Δ(B/G)]` tính bằng EV, 8-bit, ±0,75 EV, lưới cạnh dài 2048. Mỗi ảnh dựng một lần, lưu `cache/skin/<ảnh>.<MAP_VERSION>.png`; preview và export đọc cùng file. Trên mỗi điểm, trước cân bằng trắng:
+
+```text
+gain = 2^( smooth/100 · ΔY + even/100 · [Δ(R/G), 0, Δ(B/G)] )
+```
+
+**Dựng bản đồ**, mọi độ dài tính theo bề rộng khuôn mặt `f`:
+1. **Tìm da** bằng model (da mặt + da cơ thể): cả ảnh một lượt, thêm một lượt quanh mỗi mặt. Xác suất 0,5 → 0,9 thành mask 0 → 1, trừ mắt kèm lông mày và môi.
+2. **Loang sáng tối:** trên `log2` của độ sáng, chênh giữa ảnh lọc nhẹ (σ = 0,009·f) và guided filter (bán kính 0,06·f) là phần cần bỏ. Mọi phép lọc chỉ tính các điểm trong mask. Chênh lớn (nốt ruồi đậm, nếp cằm, viền mũi) thì trả lại dần.
+3. **Vân da:** chi tiết nhỏ hơn mức lọc nhẹ chỉ giảm 40%, nên lỗ chân lông vẫn còn.
+4. **Loang màu:** tỉ lệ R/G và B/G kéo về trung bình trong bán kính 0,035·f. Má hồng rộng hơn thế nên còn nguyên.
+5. **Nhiều người:** các mặt chia tối đa 4 nhóm theo cỡ, mỗi nhóm lọc theo cỡ của nó, trộn theo khoảng cách tới các mặt.
+
+Ảnh không có mặt cho bản đồ rỗng. Người quay lưng không được làm mịn, vì không có mặt thì không biết cỡ và model dễ nhận nhầm gỗ, cát là da.
+
+**Khác bản thiết kế đầu:** không chạy phép lọc trong shader và không chạy lại lúc xuất. Nhờ đó hai bên khớp nhau tuyệt đối về phép lọc, và kéo thanh trượt không tốn thêm gì. Phép này đứng trước cân bằng trắng chứ không ở sau LUT, nên đổi preset hay phơi sáng không phải tính lại.
 
 ### 6.2 Inpainting (LaMa)
 1. Bbox của mask, nới rộng thêm 50% (tối thiểu 256 px gốc), làm tròn bội 8.
@@ -301,7 +315,7 @@ full-res    ─► vùng ảnh hưởng = dilate(alpha, d) quanh eo/đùi/chân
 | Landmark mặt + biểu cảm | MediaPipe Face Landmarker v2 (landmarker + blendshape, `tools/model-export/tflite_to_onnx.py`) | 256 / 146 điểm | Apache-2.0 (đã xác minh) | core | không chấm mắt |
 | Embedding ảnh | MobileNetV3-Large (12 MB) | 224 | Apache-2.0 | core | pHash + histogram màu |
 | Embedding mặt (chọn người) | TBD (cần model license thương mại) | 112 | ⚠️ tránh ArcFace/InsightFace trọng số phi thương mại | retouch | chọn thủ công |
-| Segmentation da/người | TBD (MediaPipe multiclass segmenter hoặc tự train) | 256–512 | Apache-2.0 (nếu MediaPipe) | retouch | mask màu da + landmark |
+| Tìm da | MediaPipe selfie multiclass (16 MB, `tools/model-export/tflite_to_onnx.py`) | 256, cả ảnh + quanh từng mặt | Apache-2.0 (đã xác minh) | retouch | không làm mịn được, báo thiếu model |
 | Pose | RTMPose-m (body 17 điểm) + detector người | 256×192 | Apache-2.0 | reshape | — (tắt tính năng) |
 | Matting | MODNet | 512 | Apache-2.0 | retouch | — |
 | Inpainting | Big-LaMa (ONNX, FP16) | 512 | Apache-2.0 | retouch | — |

@@ -27,7 +27,15 @@ import {
   sampleToneCurve1024,
 } from "./math";
 import { BAKE_LUT_FRAG, DISPLAY_FRAG, FULLSCREEN_VERT, SCENE_FROM_DISPLAY_FRAG } from "./shaders";
-import type { CropRect, EditRecipe, Lut3DData, SourceImage, ToneMaskData } from "./types";
+import {
+  type CropRect,
+  type EditRecipe,
+  type Lut3DData,
+  type SkinMapData,
+  type SourceImage,
+  skinOf,
+  type ToneMaskData,
+} from "./types";
 
 function compileShader(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader {
   const shader = gl.createShader(type);
@@ -86,6 +94,8 @@ export interface GpuImage {
   readonly texture: WebGLTexture;
   /** Texture mask Highlights / Shadows (dành cho pipeline); `null` = mask trung tính. */
   readonly mask: WebGLTexture | null;
+  /** Texture bản đồ da (dành cho pipeline); `null` = chưa có, phần chỉnh da của recipe chưa có tác dụng. */
+  readonly skin: WebGLTexture | null;
 }
 
 /** `GpuImage` nhìn từ bên trong pipeline: sửa được. */
@@ -103,6 +113,13 @@ const ANY_LOD = 1000;
 /** Mask một điểm `a = 1, b = 0`: nền sáng của mỗi điểm ảnh là chính luminance của nó. */
 const NEUTRAL_MASK: ToneMaskData = { width: 1, height: 1, data: new Float32Array([1, 0]) };
 
+/** Bản đồ da một điểm, không đổi gì. */
+const NEUTRAL_SKIN: SkinMapData = {
+  width: 1,
+  height: 1,
+  data: new Uint8Array([128, 128, 128, 255]),
+};
+
 /** Pipeline render màu WebGL2 gắn với một phần tử `<canvas>`. */
 export class GlColorPipeline {
   private readonly gl: WebGL2RenderingContext;
@@ -115,6 +132,7 @@ export class GlColorPipeline {
   /** Ảnh mà `render` và `computeHistogram` đang vẽ; `null` = chưa chọn ảnh nào. */
   private image: GpuImage | null = null;
   private readonly neutralMaskTex: WebGLTexture;
+  private readonly neutralSkinTex: WebGLTexture;
   private readonly curveTex: WebGLTexture;
   private readonly creativeLutTex: WebGLTexture;
   private readonly bakedLutTex: WebGLTexture;
@@ -161,6 +179,8 @@ export class GlColorPipeline {
 
     this.neutralMaskTex = this.createTexture(gl.NEAREST);
     this.uploadMask(this.neutralMaskTex, NEUTRAL_MASK);
+    this.neutralSkinTex = this.createTexture(gl.LINEAR);
+    this.uploadSkin(this.neutralSkinTex, NEUTRAL_SKIN);
     this.curveTex = this.createTexture(gl.NEAREST);
     this.creativeLutTex = this.createTexture(gl.NEAREST);
     this.bakedLutTex = this.createTexture(gl.NEAREST);
@@ -246,7 +266,7 @@ export class GlColorPipeline {
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     gl.texImage2D(gl.TEXTURE_2D, 0, internal, width, height, 0, format, type, data);
     if (internal === gl.RGBA16F) this.addMipmaps();
-    const slot: ImageSlot = { width, height, baselineEv, texture, mask: null };
+    const slot: ImageSlot = { width, height, baselineEv, texture, mask: null, skin: null };
     this.setMask(slot, toneMask);
     return slot;
   }
@@ -287,7 +307,7 @@ export class GlColorPipeline {
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y, width, rows, format, type, data, y * rowValues);
     }
     if (internal === gl.RGBA16F) this.addMipmaps();
-    const slot: ImageSlot = { width, height, baselineEv, texture, mask: null };
+    const slot: ImageSlot = { width, height, baselineEv, texture, mask: null, skin: null };
     this.setMask(slot, toneMask);
     return slot;
   }
@@ -354,7 +374,7 @@ export class GlColorPipeline {
     gl.deleteTexture(display);
     gl.bindTexture(gl.TEXTURE_2D, texture);
     this.addMipmaps();
-    return { width, height, baselineEv, texture, mask: null };
+    return { width, height, baselineEv, texture, mask: null, skin: null };
   }
 
   /**
@@ -364,6 +384,22 @@ export class GlColorPipeline {
    */
   setImageMask(image: GpuImage, toneMask: ToneMaskData | null): void {
     this.setMask(image, toneMask);
+  }
+
+  /**
+   * Đặt bản đồ làm mịn da của một ảnh đã nạp.
+   * @param image ảnh do pipeline này tạo
+   * @param skin bản đồ của chính ảnh đó, `null` = bỏ
+   */
+  setImageSkin(image: GpuImage, skin: SkinMapData | null): void {
+    const slot: ImageSlot = image;
+    if (skin) {
+      slot.skin ??= this.createTexture(this.gl.LINEAR);
+      this.uploadSkin(slot.skin, skin);
+    } else if (slot.skin) {
+      this.gl.deleteTexture(slot.skin);
+      slot.skin = null;
+    }
   }
 
   /**
@@ -383,6 +419,7 @@ export class GlColorPipeline {
   deleteImage(image: GpuImage): void {
     this.gl.deleteTexture(image.texture);
     if (image.mask) this.gl.deleteTexture(image.mask);
+    if (image.skin) this.gl.deleteTexture(image.skin);
     if (this.image === image) this.image = null;
   }
 
@@ -403,6 +440,14 @@ export class GlColorPipeline {
     gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG32F, width, height, 0, gl.RG, gl.FLOAT, data);
+  }
+
+  /** Nạp bản đồ da vào texture `RGBA8`. */
+  private uploadSkin(texture: WebGLTexture, { width, height, data }: SkinMapData): void {
+    const { gl } = this;
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
   }
 
   /**
@@ -567,6 +612,7 @@ export class GlColorPipeline {
       ["uImageTex", image.texture],
       ["uBakedLut", this.bakedLutTex],
       ["uToneMask", image.mask ?? this.neutralMaskTex],
+      ["uSkinMap", image.skin ?? this.neutralSkinTex],
     ];
     textures.forEach(([name, tex], unit) => {
       gl.activeTexture(gl.TEXTURE0 + unit);
@@ -579,6 +625,8 @@ export class GlColorPipeline {
       false,
       computeWbExposureMat3ColMajor(recipe, image.baselineEv),
     );
+    const skin = image.skin ? skinOf(recipe) : { smooth: 0, even: 0 };
+    gl.uniform2f(gl.getUniformLocation(prog, "uSkin"), skin.smooth / 100, skin.even / 100);
     gl.uniform2f(gl.getUniformLocation(prog, "uLocalEv"), zones.highlights, zones.shadows);
     gl.uniform1f(gl.getUniformLocation(prog, "uEv"), zones.ev);
     gl.uniform3f(gl.getUniformLocation(prog, "uEndpoints"), zones.whites, zones.lift, zones.crush);
@@ -676,6 +724,7 @@ export class GlColorPipeline {
     gl.deleteFramebuffer(this.histFbo);
     gl.deleteBuffer(this.histPbo);
     gl.deleteTexture(this.neutralMaskTex);
+    gl.deleteTexture(this.neutralSkinTex);
     gl.deleteTexture(this.curveTex);
     gl.deleteTexture(this.creativeLutTex);
     gl.deleteTexture(this.bakedLutTex);

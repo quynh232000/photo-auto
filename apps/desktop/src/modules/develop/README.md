@@ -4,7 +4,7 @@ Module Develop (chỉnh màu không phá huỷ real-time, Phase 1): tải ảnh 
 
 ## Bố cục
 
-Theo các app chỉnh ảnh chuyên nghiệp: Toolbar trên cùng; panel trái (Preset, Lịch sử, Sao chép/Dán); vùng ảnh ở giữa với thanh Trước/Sau và zoom; panel phải (Histogram + thông số chụp, Cắt & Xoay, Cân theo cảnh, Cơ bản, Tone Curve, HSL, LUT); filmstrip dưới cùng là nơi duy nhất để chuyển ảnh.
+Theo các app chỉnh ảnh chuyên nghiệp: Toolbar trên cùng; panel trái (Preset, Lịch sử, Sao chép/Dán); vùng ảnh ở giữa với thanh Trước/Sau và zoom; panel phải (Histogram + thông số chụp, Cắt & Xoay, Cân theo cảnh, Cơ bản, Da, Tone Curve, HSL, LUT); filmstrip dưới cùng là nơi duy nhất để chuyển ảnh.
 
 Phím tắt: `←`/`→` ảnh trước/sau, `\` Trước/Sau toàn ảnh, `Y` bật/tắt thanh quét Trước/Sau, `Z` Vừa khung ↔ 100%, `Ctrl+Z`/`Ctrl+Y`, `Ctrl+Shift+C`/`V` sao chép/dán chỉnh sửa, `Ctrl+Shift+R` đặt lại, `Ctrl+Shift+E` mở hộp thoại Xuất, `Tab` ẩn/hiện hai panel, `F6` filmstrip, `F7` panel trái, `F8` panel phải, `Esc` về màn đã mở nó (Thư viện hoặc Cảnh), `R` mở công cụ Cắt & Xoay. Zoom: `Ctrl` + lăn chuột quanh con trỏ (12,5–800%).
 
@@ -18,6 +18,12 @@ Công cụ Cắt & Xoay: kéo cạnh/góc để đổi khung (`Shift` giữ tỉ
 - **Thanh trượt:** kéo, gõ số, hoặc nhấp đúp để đặt lại (`core/ui` `SliderRow`). Thả chuột là nhả focus, nên mũi tên sau đó chuyển ảnh.
 
 Đo trên bản release, máy dev (i5-10300H, Intel UHD, cửa sổ 1400×844): RAW 24 MP mở lần đầu ~1 s; bấm qua 8 ảnh chưa có cache và kéo Phơi sáng đều không có khung hình nào quá 17 ms; giữ phím → lướt 51 ảnh trong 4 s, khung trễ nhất 50 ms.
+
+## Làm mịn da
+
+- Mục **Da** có hai thanh: **Làm mịn** (vết thâm, loang sáng tối, bớt lỗ chân lông) và **Đều màu** (mảng đỏ, vàng). Chỉ đổi da của người có khuôn mặt trong ảnh; mắt, lông mày, môi, tóc, áo giữ nguyên.
+- Vùng da tính một lần cho mỗi ảnh ở Rust (`develop_skin_map`), kết quả nằm trong cache của dự án và bản xuất dùng lại đúng file đó. Rê chuột vào mục là bắt đầu tính, nên khi kéo thường đã xong. Kéo thanh trượt chỉ vẽ lại trên GPU.
+- Lưu trong `recipe.skin`. Áp preset không đụng tới; sao chép/dán chỉnh sửa có mang theo, và mỗi ảnh tự tìm da của mình.
 
 ## Kết quả cân theo cảnh
 
@@ -36,8 +42,8 @@ Module này import `engine` (dải nhắc chuyển nền màu), không import `n
 | `index.ts` | Public API: xuất `DevelopWorkspace`, `DEVELOP_SHORTCUTS`, `CROP_SHORTCUTS`, `developKeys` |
 | `types/index.ts` | Kiểu DTO từ Rust (`FrameDescriptor`, `StoredRecipe`, `HistoryEntry`, `LoadedCubeLut`, `PresetItem`) |
 | `api/develop.keys.ts` | Khoá React Query của module `develop` |
-| `api/develop.api.ts` | Hàm gọi lệnh Tauri (`develop_*`) qua `@/core/ipc` |
-| `store/develop.store.ts` | State UI cục bộ (Zustand): `recipe` đang chỉnh, `beforeMode`, LUT đang nạp (+ lỗi nạp LUT), ngăn xếp Undo/Redo, trạng thái công cụ Cắt (`cropMode`, tỉ lệ khoá, lưới, vùng cắt lúc mở để Huỷ) |
+| `api/develop.api.ts` | Hàm gọi lệnh Tauri (`develop_*`, gồm `prepareSkinMap`) qua `@/core/ipc` |
+| `store/develop.store.ts` | State UI cục bộ (Zustand): `recipe` đang chỉnh, `beforeMode`, LUT đang nạp (+ lỗi nạp LUT), ngăn xếp Undo/Redo, trạng thái bản đồ da của ảnh đang mở, trạng thái công cụ Cắt (`cropMode`, tỉ lệ khoá, lưới, vùng cắt lúc mở để Huỷ) |
 | `lib/crop-geometry.ts` | Hình học vùng cắt thuần (không React): đổi `CropRect` ↔ khung theo pixel, ràng buộc khung trong ảnh xoay, resize/di chuyển/xoay, tỉ lệ khung, nhãn kích thước |
 | `lib/temperature.ts` | Thang của thanh Nhiệt độ: chạy theo log₂ Kelvin, 2000–25000 K, làm tròn 10 K |
 | `lib/shortcuts.ts` | Mô tả phím tắt cho bảng phím tắt; sửa cùng chỗ xử lý phím |
@@ -58,10 +64,11 @@ Module này import `engine` (dải nhắc chuyển nền màu), không import `n
 | `components/base-info.tsx` | Nền phơi sáng của ảnh, hoặc lý do không có |
 | `components/crop-overlay.tsx` | Lớp SVG của công cụ Cắt chồng lên canvas: phủ tối ngoài khung, 8 tay nắm, lưới hướng dẫn, kéo để resize/di chuyển/xoay, nhãn kích thước/góc |
 | `components/crop-panel.tsx` | Mục "Cắt & Xoay" ở panel phải: tỉ lệ khung, đảo hướng, thanh Căn thẳng ±45°, xoay 90°, lưới, Đặt lại/Huỷ/Xong |
-| `components/develop-controls.tsx` | Panel phải: Histogram + thông số chụp, Cắt & Xoay, Cân theo cảnh, Cơ bản, Tone Curve (điểm/tham số), HSL 8 kênh, LUT `.cube`, Đặt lại tất cả |
+| `components/develop-controls.tsx` | Panel phải: Histogram + thông số chụp, Cắt & Xoay, Cân theo cảnh, Cơ bản, Da, Tone Curve (điểm/tham số), HSL 8 kênh, LUT `.cube`, Đặt lại tất cả |
 | `components/compare-split.tsx` | Thanh quét Trước/Sau chồng lên ảnh: kéo tay hoặc tự động quét qua lại, ảnh "Trước" chụp sẵn một lần mỗi ảnh |
 | `components/tone-curve-editor.tsx` | Trình sửa Tone Curve dạng điểm (SVG): thêm/kéo/xoá điểm, vẽ đường cong bằng `sampleToneCurve1024` |
 | `components/scene-section.tsx` | Mục "Cân theo cảnh": mức đang bù, độ mạnh riêng, áp cho cả cảnh; ẩn khi ảnh không thuộc cảnh nào |
+| `components/skin-section.tsx` | Mục "Da": hai thanh Làm mịn và Đều màu; tìm vùng da khi rê chuột vào mục hoặc khi recipe cần, báo đang tìm / không có mặt / lỗi kèm nút thử lại |
 | `components/collapsible-section.tsx` | Mục thu gọn dùng chung cho hai panel, có nút đặt lại mục |
 | `components/histogram-chart.tsx` | Biểu đồ Histogram RGB + Luma (SVG) cập nhật trực tiếp từ WebGL2 |
 | `components/develop-filmstrip.tsx` | Filmstrip dưới, ảo hoá nên giữ được cả dự án, lăn chuột để cuộn: ← →, vị trí, thumbnail (cờ, sao, nhãn màu), lọc Tất cả / Giữ / Có sao |

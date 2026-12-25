@@ -40,7 +40,7 @@ export interface SliderRowProps {
   max: number;
   /** Bước nhảy (mặc định 1). */
   step?: number;
-  /** Chuỗi giá trị hiển thị (mặc định `value` làm tròn, có dấu `+` khi dương). */
+  /** Chuỗi giá trị hiển thị (mặc định `value` làm tròn; thanh có cả hai chiều thì thêm dấu `+` khi dương). */
   display?: string;
   /** Cách đổi số khi gõ; thiếu thì số gõ vào chính là `value`, làm tròn theo `step`. */
   unit?: SliderUnit;
@@ -162,7 +162,7 @@ export function SliderRow({
             }`}
             {...{ [VALUE_ATTRIBUTE]: "" }}
           >
-            {display ?? signed(value)}
+            {display ?? (min < 0 ? signed(value) : Math.round(value))}
           </button>
         )}
       </div>

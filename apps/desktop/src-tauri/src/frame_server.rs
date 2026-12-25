@@ -8,6 +8,7 @@
 //! |---|---|---|
 //! | `/frame/<tên>` | ảnh làm việc `RGBA16F` | RAM |
 //! | `/mask/<tên>` | mask Highlights / Shadows của ảnh đó, `RG32F` (05-pipeline-spec §2, bước 4) | RAM |
+//! | `/skin/<tên>` | bản đồ làm mịn da `RGBA8` ([`crate::skin`]) | đĩa |
 //! | `/proxy/<tên>` | ảnh đo 512 px `RGB9E5` ([`crate::proxy`]) | đĩa |
 //! | `/proxy-mask/<tên>` | mask của ảnh đo, `RG32F` | dựng lúc hỏi |
 //!
@@ -16,7 +17,8 @@
 
 use crate::develop::{FILM_SUFFIX, WorkingFrame};
 use crate::proxy::{self, Proxy};
-use pa_color::{ToneMask, luminance_row};
+use crate::skin;
+use pa_color::{SkinMap, ToneMask, luminance_row};
 use serde::Serialize;
 use std::collections::VecDeque;
 use std::collections::hash_map::RandomState;
@@ -71,11 +73,12 @@ pub struct ProxyLinks {
     pub proxy_mask_url: String,
 }
 
-/// Dữ liệu phục vụ: khung ảnh trong RAM và thư mục ảnh đo của dự án đang mở.
+/// Dữ liệu phục vụ: khung ảnh trong RAM, thư mục ảnh đo và thư mục bản đồ da của dự án đang mở.
 #[derive(Default)]
 struct Store {
     frames: FrameCache,
     proxies: Option<PathBuf>,
+    skins: Option<PathBuf>,
 }
 
 /// Bộ đệm LRU trong RAM, khung dùng gần nhất nằm cuối.
@@ -188,6 +191,19 @@ impl FrameServer {
         }
     }
 
+    /// Kích thước và URL của bản đồ da tên `name`, đọc từ thư mục `dir` của dự án đang mở. `map` phải là nội dung
+    /// của chính file đó.
+    pub fn skin_link(&self, dir: &Path, name: &str, map: &SkinMap) -> ArrayLink {
+        if let Ok(mut guard) = self.store.write() {
+            guard.skins = Some(dir.to_path_buf());
+        }
+        ArrayLink {
+            width: map.width() as u32,
+            height: map.height() as u32,
+            url: self.url("skin", name),
+        }
+    }
+
     /// Bỏ mọi dữ liệu của dự án (khi đóng hoặc đổi dự án).
     pub fn clear(&self) {
         if let Ok(mut guard) = self.store.write() {
@@ -264,6 +280,17 @@ async fn find(path: &str, store: &RwLock<Store>) -> Result<Payload, Refusal> {
                 Payload::Mask(served)
             } else {
                 Payload::Frame(served)
+            })
+        }
+        "skin" => {
+            let dir = store.read().ok().and_then(|s| s.skins.clone());
+            let file = skin::path(&dir.ok_or(Refusal::NotFound)?, name);
+            let map = tokio::task::spawn_blocking(move || pa_retouch::read_map(&file)).await;
+            let map = map.ok().flatten().ok_or(Refusal::NotFound)?;
+            Ok(Payload::Owned {
+                width: map.width() as u32,
+                height: map.height() as u32,
+                bytes: map.to_rgba8(),
             })
         }
         "proxy" | "proxy-mask" => {
@@ -430,6 +457,20 @@ mod tests {
         // Đóng dự án: URL cũ hết tác dụng.
         server.clear();
         assert!(get(&links.proxy_url).await.0.contains("404"));
+    }
+
+    #[tokio::test]
+    async fn serves_skin_maps_from_the_project_cache() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let server = FrameServer::start().await.expect("máy chủ");
+        let map = SkinMap::new(2, 1, vec![[1, 2, 3], [4, 5, 6]]).expect("bản đồ");
+        let link = server.skin_link(dir.path(), "00ab12-film", &map);
+        assert!(get(&link.url).await.0.contains("404"), "chưa có file");
+        pa_retouch::write_map(&skin::path(dir.path(), "00ab12-film"), &map).expect("ghi");
+        let (_, w, h, bytes) = get(&link.url).await;
+        assert_eq!((w, h, bytes), (2, 1, vec![1, 2, 3, 255, 4, 5, 6, 255]));
+        server.clear();
+        assert!(get(&link.url).await.0.contains("404"), "đã đóng dự án");
     }
 
     /// Khung ảnh lớn: giữ theo dung lượng, bỏ khung lâu không dùng nhất nhưng luôn còn ba khung.

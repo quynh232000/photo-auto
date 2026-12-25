@@ -93,6 +93,14 @@ export interface HslAdjust {
   magenta: HslBand;
 }
 
+/** Chỉnh da (05-pipeline-spec §6.1), chỉ tác động lên da của những người có khuôn mặt trong ảnh. */
+export interface SkinRetouch {
+  /** Làm mịn (0..100). */
+  smooth: number;
+  /** Đều màu (0..100). */
+  even: number;
+}
+
 /** Tham chiếu LUT sáng tạo (`.cube`, bước 10). */
 export interface LutRef {
   /** Băm hoặc định danh LUT. */
@@ -137,6 +145,8 @@ export interface EditRecipe {
   hsl: HslAdjust;
   /** LUT sáng tạo nếu có. */
   lut_ref: LutRef | null;
+  /** Làm mịn da và đều màu da; recipe lưu trước khi có công cụ này thì thiếu (xem `skinOf`). */
+  skin?: SkinRetouch;
   /** Vùng cắt/xoay nếu có. */
   crop: CropRect | null;
 }
@@ -162,6 +172,19 @@ export interface ToneMaskData {
   data: Float32Array;
 }
 
+/**
+ * Bản đồ làm mịn da của một ảnh, do Rust tính sẵn (`pa_color::SkinMap`): lượng đổi sáng và đổi màu của từng điểm ở
+ * độ mạnh tối đa. Bản xuất dùng đúng bản đồ này.
+ */
+export interface SkinMapData {
+  /** Số cột. */
+  width: number;
+  /** Số hàng. */
+  height: number;
+  /** `width * height * 4` byte: `ΔY, Δ(R/G), Δ(B/G)`, alpha 255; 128 là không đổi. Hàng trên cùng trước. */
+  data: Uint8Array;
+}
+
 /** Ảnh nguồn Rec.2020 tuyến tính để nạp lên GPU, hàng trên cùng trước. */
 export interface SourceImage {
   /** Số cột (px). */
@@ -183,6 +206,17 @@ export interface SourceImage {
 
 /** Phiên bản engine màu hiện tại, ghi vào recipe mới (khớp `pa_color::ENGINE_VERSION`). */
 export const ENGINE_VERSION = "2.0.0";
+
+/** Phần chỉnh da của một recipe; mọi thanh bằng 0 khi recipe lưu trước khi có công cụ này. */
+export function skinOf(recipe: Pick<EditRecipe, "skin">): SkinRetouch {
+  return recipe.skin ?? { smooth: 0, even: 0 };
+}
+
+/** Recipe có chỉnh da hay không, tức có cần bản đồ da của ảnh. */
+export function hasSkinRetouch(recipe: Pick<EditRecipe, "skin">): boolean {
+  const { smooth, even } = skinOf(recipe);
+  return smooth > 0 || even > 0;
+}
 
 /** Tạo một `EditRecipe` mặc định (không chỉnh gì) ở engine hiện tại. */
 export function defaultRecipe(): EditRecipe {
@@ -229,6 +263,7 @@ export function defaultRecipe(): EditRecipe {
       magenta: zeroBand(),
     },
     lut_ref: null,
+    skin: { smooth: 0, even: 0 },
     crop: null,
   };
 }

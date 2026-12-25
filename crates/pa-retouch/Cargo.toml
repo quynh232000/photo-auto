@@ -1,0 +1,21 @@
+# Chỉnh da (05 §6.1): dựng bản đồ làm mịn da từ ảnh làm việc và vùng da do AI tìm. Không gọi model, không đọc RAW.
+[package]
+name = "pa-retouch"
+version = "0.1.0"
+description = "Skin smoothing map (frequency-separated, face-scaled) for photo-auto"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }
+pa-ai = { path = "../pa-ai" }
+pa-color = { path = "../pa-color" }
+rayon = "1.11"
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[lints]
+workspace = true

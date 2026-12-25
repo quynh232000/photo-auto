@@ -18,12 +18,15 @@
 //! như app: preview nhận mask từ Rust. Lưới mask ở đây ([`MASK_EDGE`]) nhỏ hơn ảnh để phép nội suy
 //! giữa các nút lưới cũng được so.
 //!
+//! Bản đồ da cũng vậy: một bản đồ giả lập nhỏ hơn ảnh, dùng cho mọi ca; chỉ ca có chỉnh da mới thấy nó.
+//!
 //! Ngưỡng (ADR-03): ΔE2000 trung bình ≤ [`MAX_MEAN`] và P99 ≤ [`MAX_P99`] cho **từng** recipe.
 //!
 //! Định dạng thư mục:
-//! - `manifest.json`: kích thước ảnh, kích thước lưới mask và danh sách ca (`name`, `recipe`,
+//! - `manifest.json`: kích thước ảnh, kích thước lưới mask, bản đồ da và danh sách ca (`name`, `recipe`,
 //!   `baselineEv`, `lut` tuỳ chọn)
 //! - `input.f16`: `width × height × 4` số `u16` little-endian (RGBA half, hàng trên cùng trước)
+//! - `skin.rgba`: `skinWidth × skinHeight × 4` byte, bản đồ làm mịn da (`SkinMap::to_rgba8`)
 //! - `mask.f32`: `maskWidth × maskHeight × 2` số `f32` little-endian (hệ số `a, b`, hàng trên trước)
 //! - `lut-<tên>.json`: LUT sáng tạo `{ size, data }` (`data` phẳng `size³ × 3`, R chạy nhanh nhất)
 //! - `cpu/<ca>.rgb`: kết quả CPU sRGB 8-bit `width × height × 3`
@@ -31,8 +34,8 @@
 //! - `report.json`: kết quả so sánh (do lệnh `compare` ghi)
 
 use pa_color::{
-    ColorPipeline, EditRecipe, HslBand, Lut3D, LutRef, NOMINAL_BASELINE_EV, SRGB_TO_REC2020, ToneMask, delta_e_srgb,
-    luminance_row, mul_vec, srgb_to_linear,
+    ColorPipeline, EditRecipe, HslBand, Lut3D, LutRef, NOMINAL_BASELINE_EV, SRGB_TO_REC2020, SkinMap, SkinTone,
+    ToneMask, delta_e_srgb, luminance_row, mul_vec, srgb_to_linear,
 };
 use serde_json::{Value, json};
 use std::fs;
@@ -45,6 +48,8 @@ const WIDTH: usize = 384;
 const HEIGHT: usize = 256;
 /// Cạnh dài lưới mask của ảnh test (điểm).
 const MASK_EDGE: usize = 96;
+/// Kích thước bản đồ da của ảnh test (điểm).
+const SKIN_SIZE: (usize, usize) = (150, 100);
 /// Ngưỡng ΔE2000 trung bình của mỗi recipe (ADR-03).
 const MAX_MEAN: f32 = 0.5;
 /// Ngưỡng ΔE2000 bách phân vị 99 của mỗi recipe (ADR-03).
@@ -122,11 +127,21 @@ fn export(dir: &Path) -> Result<(), String> {
     });
     write(&dir.join("mask.f32"), &mask.to_le_bytes())?;
 
+    let skin = skin_map();
+    write(&dir.join("skin.rgba"), &skin.to_rgba8())?;
+
     let mut manifest_cases = Vec::new();
     for case in cases() {
         let pipe = ColorPipeline::build(&case.recipe, case.baseline_ev, case.lut.as_ref().map(|(_, l)| l));
         let mut out = vec![0u8; input_f32.len()];
-        pipe.process_image_u8(WIDTH, &input_f32, &mask, &mut out);
+        let mut pixels = input_f32.clone();
+        if let Some(tone) = SkinTone::new(&case.recipe.skin, Some(&skin)) {
+            for (i, px) in pixels.as_chunks_mut::<3>().0.iter_mut().enumerate() {
+                let (x, y) = ((i % WIDTH) as f32 + 0.5, (i / WIDTH) as f32 + 0.5);
+                tone.apply(px, [x / WIDTH as f32, y / HEIGHT as f32]);
+            }
+        }
+        pipe.process_image_u8(WIDTH, &pixels, &mask, &mut out);
         write(&dir.join("cpu").join(format!("{}.rgb", case.name)), &out)?;
 
         let lut_file = if let Some((lut_name, lut)) = &case.lut {
@@ -146,6 +161,7 @@ fn export(dir: &Path) -> Result<(), String> {
     let manifest = json!({
         "width": WIDTH, "height": HEIGHT,
         "maskWidth": mask.width, "maskHeight": mask.height,
+        "skinWidth": skin.width(), "skinHeight": skin.height(),
         "cases": manifest_cases,
     });
     let text = serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?;
@@ -205,6 +221,20 @@ fn test_image() -> Vec<[f32; 3]> {
         }
     }
     img
+}
+
+/// Bản đồ da giả lập: phủ hết khoảng giá trị, đổi mượt như bản đồ thật, có vùng không đổi.
+fn skin_map() -> SkinMap {
+    let (w, h) = SKIN_SIZE;
+    let texels = (0..w * h).map(|i| {
+        let (x, y) = ((i % w) as f32 / w as f32, (i / w) as f32 / h as f32);
+        if x > 0.8 {
+            return SkinMap::encode([0.0; 3]);
+        }
+        let wave = |fx: f32, fy: f32| (std::f32::consts::TAU * (fx * x + fy * y)).sin();
+        SkinMap::encode([0.7 * wave(3.0, 1.0), 0.4 * wave(1.0, 4.0), 0.5 * wave(2.0, -3.0)])
+    });
+    SkinMap::new(w, h, texels.collect()).expect("đúng số điểm")
 }
 
 /// Danh sách ca kiểm tra: từng nhóm thông số và tổ hợp mạnh, ở cả hai thế hệ engine.
@@ -325,6 +355,20 @@ fn cases() -> Vec<Case> {
     r.basic.vibrance = -50.0;
     r.basic.temp_offset = 4000.0;
     list.push(Case::new("extreme", r));
+
+    let mut r = base();
+    r.skin.smooth = 100.0;
+    r.skin.even = 100.0;
+    list.push(Case::new("skin-max", r));
+
+    let mut r = base();
+    r.skin.smooth = 45.0;
+    r.skin.even = 30.0;
+    r.basic.exposure = 0.5;
+    r.basic.temp_offset = 800.0;
+    r.basic.highlights = -40.0;
+    r.basic.shadows = 35.0;
+    list.push(Case::new("skin-with-zones", r));
 
     // Recipe đã lưu ở engine 1 phải vẽ như cũ ở cả hai bên.
     let old: Vec<Case> = list

@@ -158,6 +158,23 @@ impl HslAdjust {
     }
 }
 
+/// Chỉnh da (05-pipeline-spec §6.1). Chỉ tác động lên vùng da của những người có khuôn mặt trong ảnh.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SkinRetouch {
+    /// Làm mịn (0..=100): giảm nếp loang sáng tối và vết nhỏ, giữ đường nét của mặt.
+    pub smooth: f32,
+    /// Đều màu (0..=100): giảm mảng đỏ, vàng không đều trên da.
+    pub even: f32,
+}
+
+impl SkinRetouch {
+    /// `true` khi có chỉnh da, tức cần bản đồ da của ảnh.
+    pub fn is_active(&self) -> bool {
+        self.smooth > 0.0 || self.even > 0.0
+    }
+}
+
 /// Tham chiếu một file LUT 3D sáng tạo (`.cube`, bước 10).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -231,6 +248,8 @@ pub struct EditRecipe {
     pub hsl: HslAdjust,
     /// LUT sáng tạo nếu có.
     pub lut_ref: Option<LutRef>,
+    /// Làm mịn da và đều màu da.
+    pub skin: SkinRetouch,
     /// Vùng cắt/xoay nếu có.
     pub crop: Option<CropRect>,
 }
@@ -246,6 +265,7 @@ impl Default for EditRecipe {
             tone_curve: ToneCurve::default(),
             hsl: HslAdjust::default(),
             lut_ref: None,
+            skin: SkinRetouch::default(),
             crop: None,
         }
     }
@@ -319,7 +339,7 @@ impl EditRecipe {
     }
 
     /// Áp một preset lên recipe hiện tại theo quy tắc 05 §3:
-    /// không đụng `engine_version`, `normalize` và `crop`; giữ `exposure`/`temp_offset`/`tint_offset`
+    /// không đụng `engine_version`, `normalize`, `skin` và `crop`; giữ `exposure`/`temp_offset`/`tint_offset`
     /// trừ khi `include_wb_exposure = true`.
     pub fn apply_preset(&mut self, preset: &EditRecipe, include_wb_exposure: bool) {
         let prev_exp = self.basic.exposure;
@@ -392,6 +412,19 @@ mod tests {
                 "{normalize} {strength} {exposure}: {was} → {shown}"
             );
         }
+    }
+
+    /// Recipe lưu trước khi có chỉnh da vẫn đọc được; preset không đụng tới phần chỉnh da.
+    #[test]
+    fn skin_defaults_to_off_and_presets_leave_it_alone() {
+        let mut saved = serde_json::to_value(EditRecipe::default()).unwrap();
+        saved.as_object_mut().unwrap().remove("skin");
+        let mut recipe: EditRecipe = serde_json::from_value(saved).unwrap();
+        assert!(!recipe.skin.is_active());
+        recipe.skin.smooth = 40.0;
+        recipe.apply_preset(&EditRecipe::default(), true);
+        assert_eq!(recipe.skin.smooth, 40.0);
+        assert!(recipe.skin.is_active());
     }
 
     #[test]

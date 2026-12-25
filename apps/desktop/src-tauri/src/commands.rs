@@ -20,6 +20,7 @@ use crate::normalize::{
 use crate::presets::{self, PresetItem};
 use crate::project_settings::{self, ProjectSettings, ProjectSettingsPatch};
 use crate::sidecar::{self, RestoreReport, SidecarCandidate};
+use crate::skin;
 use crate::state::{AppState, OpenProjectInfo};
 use pa_catalog::{
     ColorLabel, Flag, FlagSource, HistoryEntry, JobCounts, JobGroupId, Page, Photo, PhotoFilter, PhotoId, Source,
@@ -339,6 +340,41 @@ pub async fn develop_prepare_frame(
         (None, None) => unreachable!("chưa biết nền thì luôn đo"),
     };
     Ok(FrameDescriptor::new(photo, ev, server.put(&name, frame, &mask)))
+}
+
+/// Chuẩn bị bản đồ làm mịn da của một ảnh và trả nơi tải (`RGBA8`); `None` khi ảnh không có khuôn mặt nào để
+/// chỉnh. Lần đầu mất khoảng một giây, cộng vài giây nếu AI chưa chạy; sau đó đọc từ cache.
+///
+/// `engine_version`: của recipe sắp vẽ, như [`develop_prepare_frame`].
+///
+/// # Errors
+/// Không đọc được file gốc, thiếu model tách da, hoặc AI không chạy được; hiện được cho người dùng.
+#[tauri::command]
+pub async fn develop_skin_map(
+    state: State<'_, AppState>,
+    photo_id: PhotoId,
+    engine_version: String,
+) -> Result<Option<ArrayLink>, String> {
+    let catalog = state.catalog().await?;
+    let photo = catalog.photo(photo_id).await.map_err(|e| e.to_string())?;
+    let known = baseline::fill(&catalog, std::slice::from_ref(&photo), baseline::Depth::Full).await?;
+    let baseline_ev = known.get(&photo).unwrap_or(pa_color::NOMINAL_BASELINE_EV);
+    let faces = ai::photo_analysis(&catalog, photo_id).await?.faces;
+    let (service, paths) = (state.ai(), catalog.paths().clone());
+    // Người dùng có thể vừa bổ sung model rồi bấm Thử lại.
+    service.allow_retry();
+    let name = develop::cache_name(&photo, Engine::of(&engine_version));
+    let map = tokio::task::spawn_blocking(move || {
+        let engine = Engine::of(&engine_version);
+        skin::ensure(&photo, &paths, engine, baseline_ev, faces, &service)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    if map.is_neutral() {
+        return Ok(None);
+    }
+    let server = state.frame_server().await?;
+    Ok(Some(server.skin_link(&catalog.paths().skin, &name, &map)))
 }
 
 /// Lấy recipe đã lưu của một ảnh (`None` nếu chưa chỉnh).

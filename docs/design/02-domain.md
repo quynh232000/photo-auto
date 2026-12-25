@@ -22,7 +22,8 @@
 | **Lớp chuẩn hoá** (`NormalizeAdjust`) | Phần EditRecipe do Smart Normalize sinh ra (ΔEV, Temp, Tint). Tách riêng khỏi chỉnh tay. |
 | **Preset** | Gói tham số màu tái sử dụng: thông số cơ bản + curve + HSL + LUT tuỳ chọn. Không chứa phơi sáng/WB tuyệt đối. |
 | **LUT** | Bảng tra màu 3D `.cube`, là một phần của Preset. |
-| **Thao tác retouch** (`RetouchOp`) | Thao tác cục bộ dựa trên AI/mask: `SkinSmooth`, `BodyReshape`, `Inpaint`. Nằm trong EditRecipe. |
+| **Thao tác retouch** (`RetouchOp`) | Thao tác cục bộ dựa trên AI/mask: `BodyReshape`, `Inpaint`. Nằm trong EditRecipe. |
+| **Làm mịn da** (`SkinRetouch`) | Hai mức 0–100 trong EditRecipe: làm mịn và đều màu. Áp qua **bản đồ da** (`SkinMap`) của ảnh, là cache dựng lại được ([05 §6.1](./05-pipeline-spec.md#61-làm-mịn-da)). |
 | **Mask** | Ảnh 8-bit xác định vùng tác động, do AI sinh hoặc người dùng vẽ. Tham chiếu theo hash. |
 | **Phân tích** (`Analysis`) | Kết quả AI chưa phải chỉnh sửa (embedding, bbox mặt, landmark, pose, mask matting). Lưu để dùng lại. |
 | **Profile xuất** (`ExportProfile`) | Định dạng, kích thước, chất lượng, không gian màu, mẫu tên file, thư mục đích. |
@@ -99,7 +100,7 @@ Jobs: dùng chung cho mọi context      Licensing: cấp Entitlement cho UI/Job
 | **QualityScore** | photo_id, sharpness, subject_sharpness, eyes_closed_ratio, face_count, exposure_clip, blur_motion, overall, version | Culling | có thể tính lại khi đổi model |
 | **BurstGroup** | id, project_id, photo_ids (theo thứ tự thời gian), best_photo_id, similarity_threshold | Culling | một Photo thuộc tối đa 1 BurstGroup |
 | **SceneCluster** | id (nhỏ nhất trong các photo_id), photo_ids kèm EV/Temp/Tint máy tính cho từng ảnh, nguồn sáng (mired, tint), ev, confidence + lý do, user_ev / user_warmth / user_tint (phần người dùng chỉnh cho cả cụm), locked | Normalize | người dùng tách/gộp cụm, chỉnh và khoá; id đổi khi cụm bị chia lại |
-| **EditRecipe** (value object, gắn Photo) | schema_version, engine_version, normalize{}, basic{}, tone_curve{}, hsl{}, lut_ref?, preset_ref?, retouch_ops[], crop?, history_ptr | Develop | chi tiết JSON ở [05 §3](./05-pipeline-spec.md#3-editrecipe--schema) |
+| **EditRecipe** (value object, gắn Photo) | schema_version, engine_version, normalize{}, basic{}, tone_curve{}, hsl{}, lut_ref?, preset_ref?, skin{}, retouch_ops[], crop?, history_ptr | Develop | chi tiết JSON ở [05 §3](./05-pipeline-spec.md#3-editrecipe--schema) |
 | **EditHistory** | photo_id, seq, recipe_snapshot / diff, label, created_at | Develop | undo/redo, snapshot đặt tên |
 | **Preset** | id, name, version, params (tập con của EditRecipe), lut_file_hash?, source (`local` \| `studio` \| `store`) | Develop | áp preset = merge lên recipe, không đè `normalize` |
 | **RetouchOp** | kind, params, target (person_index / mask_ref), model_ref, enabled | Retouch | thứ tự áp cố định theo kind (xem 05) |

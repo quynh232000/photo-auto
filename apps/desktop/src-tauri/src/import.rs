@@ -60,6 +60,7 @@ pub async fn start_runner(catalog: Catalog, ai: std::sync::Arc<crate::ai::AiServ
     let cat_for_export = catalog.clone();
     let cat_for_analyze = catalog.clone();
     let cat_for_measure = catalog.clone();
+    let ai_for_export = ai.clone();
     let luts = std::sync::Arc::new(std::sync::Mutex::new(crate::luts::LutCache::default()));
     JobRunner::builder(catalog)
         .config(
@@ -72,7 +73,7 @@ pub async fn start_runner(catalog: Catalog, ai: std::sync::Arc<crate::ai::AiServ
             run_import_source(&cat_for_import, ctx)
         }))
         .handler(handler_fn(crate::export::JOB_EXPORT_PHOTO, move |ctx| {
-            crate::export::run_export_photo(&cat_for_export, &luts, ctx)
+            crate::export::run_export_photo(&cat_for_export, &luts, &ai_for_export, ctx)
         }))
         .handler(handler_fn(crate::ai::JOB_ANALYZE_PHOTO, move |ctx| {
             crate::ai::run_analyze_photo(&cat_for_analyze, &ai, ctx)

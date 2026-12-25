@@ -107,7 +107,15 @@ fn main() {
                         let i = next.fetch_add(1, Ordering::Relaxed);
                         let Some(path) = files.get(i) else { break };
                         let dest = args.out.join(format!("par_{i:04}.{}", args.profile.format.extension()));
-                        match render_raw_to_file_timed(path, &recipe, NOMINAL_BASELINE_EV, None, &dest, &args.profile) {
+                        match render_raw_to_file_timed(
+                            path,
+                            &recipe,
+                            NOMINAL_BASELINE_EV,
+                            None,
+                            None,
+                            &dest,
+                            &args.profile,
+                        ) {
                             Ok((_, t)) => *mp_done.lock().expect("mutex") += t.pixels as f64 / 1e6,
                             Err(_) => *errors.lock().expect("mutex") += 1,
                         }
@@ -144,7 +152,7 @@ fn sequential_pass(args: &Args, files: &[PathBuf], recipe: &EditRecipe) {
     let mut sum_mp = 0.0f64;
     for (i, path) in files.iter().enumerate() {
         let dest = args.out.join(format!("seq_{i:04}.{}", args.profile.format.extension()));
-        match render_raw_to_file_timed(path, recipe, NOMINAL_BASELINE_EV, None, &dest, &args.profile) {
+        match render_raw_to_file_timed(path, recipe, NOMINAL_BASELINE_EV, None, None, &dest, &args.profile) {
             Ok((_, t)) => {
                 let mp = t.pixels as f64 / 1e6;
                 let name = path

@@ -5,6 +5,7 @@
 import type { EditRecipe } from "@photo-auto/gl-pipeline";
 import { command } from "@/core/ipc";
 import type {
+  ArrayLink,
   DevelopPhoto,
   FrameDescriptor,
   HistoryEntry,
@@ -21,6 +22,16 @@ import type {
  */
 export const prepareFrame = (photoId: number, engineVersion: string) =>
   command<FrameDescriptor>("develop_prepare_frame", { photoId, engineVersion });
+
+/**
+ * Chuẩn bị bản đồ làm mịn da của ảnh (AI tìm vùng da nếu chưa có trong cache) và trả nơi tải, dạng `RGBA8`.
+ * @param photoId định danh ảnh trong catalog
+ * @param engineVersion `engine_version` của recipe sắp vẽ
+ * @returns `null` khi ảnh không có khuôn mặt nào
+ * @throws khi thiếu model hoặc AI không chạy được; thông điệp hiện được cho người dùng
+ */
+export const prepareSkinMap = (photoId: number, engineVersion: string) =>
+  command<ArrayLink | null>("develop_skin_map", { photoId, engineVersion });
 
 /**
  * Lấy recipe hiện tại của ảnh (`null` nếu chưa chỉnh).

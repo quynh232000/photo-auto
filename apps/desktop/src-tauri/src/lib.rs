@@ -24,6 +24,7 @@ mod project_settings;
 mod protocol;
 mod proxy;
 mod sidecar;
+mod skin;
 mod state;
 
 use state::AppState;
@@ -64,6 +65,7 @@ pub fn run() {
             commands::library_restore_sidecars,
             commands::jobs_counts,
             commands::develop_prepare_frame,
+            commands::develop_skin_map,
             commands::develop_get_recipe,
             commands::develop_save_recipe,
             commands::engine_status,

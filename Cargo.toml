@@ -41,5 +41,7 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.pa-render]
 opt-level = 3
+[profile.dev.package.pa-retouch]
+opt-level = 3
 [profile.dev.package.pa-normalize]
 opt-level = 3

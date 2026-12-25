@@ -1,8 +1,8 @@
 /**
  * @module modules/develop/components/develop-controls
  * Panel phải của Develop (bảng công cụ chỉnh màu): Histogram + thông số chụp ở đầu (cố định),
- * rồi các mục thu gọn Cơ bản (cân bằng trắng / tông / sắc thái), Tone Curve (điểm + tham số),
- * HSL 8 kênh và LUT sáng tạo `.cube`. Chân panel có nút đặt lại toàn bộ.
+ * rồi các mục thu gọn Cơ bản (cân bằng trắng / tông / sắc thái), Da ({@link SkinSection}),
+ * Tone Curve (điểm + tham số), HSL 8 kênh và LUT sáng tạo `.cube`. Chân panel có nút đặt lại toàn bộ.
  * Preset và Lịch sử nằm ở panel trái ({@link DevelopLeftPanel}).
  */
 import {
@@ -10,6 +10,7 @@ import {
   defaultRecipe,
   type EditRecipe,
   type HslAdjust,
+  hasSkinRetouch,
   normalizedTemp,
 } from "@photo-auto/gl-pipeline";
 import { type ReactNode, useRef, useState } from "react";
@@ -26,6 +27,7 @@ import { CollapsibleSection } from "./collapsible-section";
 import { CropPanel } from "./crop-panel";
 import { HistogramChart } from "./histogram-chart";
 import { SceneSection } from "./scene-section";
+import { SkinSection } from "./skin-section";
 import { ToneCurveEditor, type ToneCurveEditorProps } from "./tone-curve-editor";
 
 /** Thuộc tính của {@link DevelopControls}. */
@@ -168,7 +170,12 @@ export function DevelopControls({ photo, size, sourceSize, onApplyToScene }: Dev
   const basicModified = !deepEqual(recipe.basic, DEFAULTS.basic);
   const curveModified = !deepEqual(recipe.tone_curve, DEFAULTS.tone_curve);
   const hslModified = !deepEqual(recipe.hsl, DEFAULTS.hsl);
-  const anyModified = basicModified || curveModified || hslModified || recipe.lut_ref !== null;
+  const anyModified =
+    basicModified ||
+    curveModified ||
+    hslModified ||
+    recipe.lut_ref !== null ||
+    hasSkinRetouch(recipe);
 
   return (
     <aside className="bg-panel flex w-[300px] shrink-0 flex-col border-l border-black/40">
@@ -257,6 +264,9 @@ export function DevelopControls({ photo, size, sourceSize, onApplyToScene }: Dev
             />
           </div>
         </CollapsibleSection>
+
+        {/* ── Da ── */}
+        <SkinSection recipe={recipe} onCommitStart={startEdit} onEdit={applyEdit} />
 
         {/* ── Tone Curve ── */}
         <CollapsibleSection
