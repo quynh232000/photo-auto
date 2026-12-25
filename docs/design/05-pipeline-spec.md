@@ -309,6 +309,8 @@ Mỗi lần xoá:
 
 ## 7. Body reshape (Phase 7)
 
+> **Kết quả thử 2026-12-25** ([body-reshape](../../spikes/body-reshape/results/body-reshape-2026-12-25-i5-10300H.md)): tách lớp giữ nền thẳng, kéo cả nền thì không. Chỉ 16/125 người trong ảnh cưới thử đủ điều kiện tự động, nên bản đầu là công cụ có người chỉ dẫn (đặt vùng eo, kéo thanh trượt), pose chỉ để gợi ý. Mask lấy từ `skin_segmenter` rồi làm sắc theo ảnh, chưa cần MODNet; áo trắng trên nền sáng là ca khó nhất.
+
 ```text
 preview 1024 ─► pose (RTMPose, 17 điểm) ─► chọn người mục tiêu (embedding mặt + kích thước + vị trí)
             ─► matting chủ thể (MODNet, alpha mềm)
