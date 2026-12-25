@@ -19,6 +19,8 @@ uv sync
 # face_landmarker.task là file zip: giải nén lấy face_landmarks_detector.tflite, face_blendshapes.tflite
 uv run tflite_to_onnx.py D:\dev\model-src\flm\face_landmarks_detector.tflite D:\dev\models\face_landmarker_v2.onnx
 uv run tflite_to_onnx.py D:\dev\model-src\flm\face_blendshapes.tflite D:\dev\models\face_blendshapes_v2.onnx
+# nguồn: storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest
+uv run tflite_to_onnx.py D:\dev\model-src\skin\selfie_multiclass_256x256.tflite D:\dev\models\skin_segmenter.onnx
 # nguồn: huggingface.co/onnx-community/mobilenetv3_large_100.ra_in1k, revision ded3e24c, onnx/model.onnx
 uv run trim_embedding.py D:\dev\model-src\embed\mnv3l.onnx D:\dev\models\mobilenetv3_large_embed.onnx
 ```
@@ -32,3 +34,4 @@ Chép SHA-256 và kích thước in ra vào `crates/pa-ai/src/models.rs`. File `
 | `face_landmarker_v2.onnx` | MediaPipe `face_landmarker.task` (float16/latest, SHA-256 `64184e22…`), `face_landmarks_detector.tflite` | Apache-2.0 | 9,8e-4 px (khung 256) |
 | `face_blendshapes_v2.onnx` | cùng gói, `face_blendshapes.tflite` | Apache-2.0 | 1,4e-6 |
 | `mobilenetv3_large_embed.onnx` | `timm/mobilenetv3_large_100.ra_in1k` (ImageNet-1k), bản ONNX của onnx-community; trọng số đã đối chiếu với safetensors của timm | Apache-2.0 | 0 |
+| `skin_segmenter.onnx` | MediaPipe `selfie_multiclass_256x256.tflite` (float32/latest, SHA-256 `c6748b12…`), 6 lớp: nền, tóc, da cơ thể, da mặt, áo, khác | Apache-2.0 | 3,3e-5 |

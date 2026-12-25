@@ -41,6 +41,7 @@ if (!dir) {
 const manifest = JSON.parse(await readFile(join(dir, "manifest.json"), "utf8"));
 const inputB64 = (await readFile(join(dir, "input.f16"))).toString("base64");
 const maskB64 = (await readFile(join(dir, "mask.f32"))).toString("base64");
+const skinB64 = (await readFile(join(dir, "skin.rgba"))).toString("base64");
 
 const bundle = await build({
   entryPoints: [resolve(here, "../src/index.ts")],
@@ -75,7 +76,7 @@ try {
 
   // Nạp ảnh vào trang một lần, tạo pipeline.
   const renderer = await page.evaluate(
-    ({ b64, mask, width, height }) => {
+    ({ b64, mask, skin, width, height }) => {
       const decode = (text) => {
         const bin = atob(text);
         const bytes = new Uint8Array(bin.length);
@@ -112,6 +113,11 @@ try {
         height: mask.height,
         data: new Float32Array(decode(mask.b64)),
       };
+      const skinMap = {
+        width: skin.width,
+        height: skin.height,
+        data: new Uint8Array(decode(skin.b64)),
+      };
       const packed = toRgb9e5(half);
       window.__golden = {
         pipeline,
@@ -120,9 +126,11 @@ try {
         height,
         /** Ảnh test ở hai định dạng, cùng một nền phơi sáng. */
         images: (baselineEv) =>
-          [half, packed].map((data) =>
-            pipeline.createImage({ width, height, data, baselineEv }, toneMask),
-          ),
+          [half, packed].map((data) => {
+            const image = pipeline.createImage({ width, height, data, baselineEv }, toneMask);
+            pipeline.setImageSkin(image, skinMap);
+            return image;
+          }),
       };
       const gl = window.__golden.gl;
       const dbg = gl.getExtension("WEBGL_debug_renderer_info");
@@ -131,6 +139,7 @@ try {
     {
       b64: inputB64,
       mask: { b64: maskB64, width: manifest.maskWidth, height: manifest.maskHeight },
+      skin: { b64: skinB64, width: manifest.skinWidth, height: manifest.skinHeight },
       width: manifest.width,
       height: manifest.height,
     },

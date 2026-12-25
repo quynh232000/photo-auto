@@ -4,7 +4,7 @@
  * - `FULLSCREEN_VERT`: tam giác phủ kín khung nhìn, không cần vertex buffer.
  * - `BAKE_LUT_FRAG`: nướng các bước 7–10 (Tone Curve, HSL OkLCh 8 dải, Vibrance/Sat,
  *   Creative 3D LUT) vào atlas 2D kích thước `(65*65) × 65` (RGBA32F).
- * - `DISPLAY_FRAG`: chạy bước 2–6 trên texture `RGBA16F` Rec.2020 tuyến tính, tra LUT nướng
+ * - `DISPLAY_FRAG`: làm mịn da (nhân bản đồ da tính sẵn) rồi chạy bước 2–6 trên texture `RGBA16F` Rec.2020 tuyến tính, tra LUT nướng
  *   65³ bằng nội suy tứ diện tự viết (`texelFetch`), và xuất sRGB OETF (bước 12).
  * - `SCENE_FROM_DISPLAY_FRAG`: chiều ngược, đưa ảnh sRGB đã hiển thị (JPEG của máy) về Rec.2020
  *   tuyến tính như ảnh làm việc.
@@ -259,6 +259,21 @@ float endpoints(float x) {
 }
 `;
 
+/** Làm mịn da: nhân bản đồ da tính sẵn (khớp `crates/pa-color/src/skin.rs`, cùng hằng số). */
+const SKIN_GLSL = `
+const float SKIN_RANGE = 0.75;
+
+uniform sampler2D uSkinMap;
+// (Làm mịn, Đều màu), 0..1.
+uniform vec2 uSkin;
+
+vec3 skinGain(vec2 uv) {
+  vec3 d = (textureLod(uSkinMap, uv, 0.0).rgb * 255.0 - 128.0) / 127.0 * SKIN_RANGE;
+  float light = uSkin.x * d.x;
+  return exp2(vec3(light + uSkin.y * d.y, light, light + uSkin.y * d.z));
+}
+`;
+
 /** Bước 5–6: Tương phản + tone map từng kênh (khớp `crates/pa-color/src/tone.rs`). */
 const TONE_GLSL = `
 // 1 = Reinhard mở rộng, 2 = đường cong có nền phơi sáng.
@@ -315,6 +330,7 @@ out vec4 fragColor;
 
 ${TETRAHEDRAL_GLSL}
 ${ZONES_GLSL}
+${SKIN_GLSL}
 ${TONE_GLSL}
 
 float linearToSrgb(float v) {
@@ -331,6 +347,8 @@ void main() {
     fragColor = vec4(uOutside, 0.0);
     return;
   }
+  // Làm mịn da, trước mọi bước chỉnh màu.
+  if (any(greaterThan(uSkin, vec2(0.0)))) c *= skinGain(uv);
   // Hệ số cục bộ của bước 4 tính trên điểm ảnh trước WB, như bản CPU.
   float gain = any(notEqual(uLocalEv, vec2(0.0))) ? localGain(c, uv) : 1.0;
 

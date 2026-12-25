@@ -9,11 +9,26 @@
  *    chẳng ai xem;
  * 3. người dùng ở yên một lúc thì tới bản đầy đủ của các ảnh kề.
  *
+ * Bản đồ làm mịn da chỉ tải khi có người cần ({@link PhotoImages.loadSkin}), và sống cùng bản đầy đủ của ảnh.
+ *
  * Lượt tải dở của ảnh vẫn còn cần thì chạy tiếp chứ không bắt đầu lại. Ảnh lâu không xem bị bỏ khi vượt
  * {@link MAX_BYTES}.
  */
 import type { GlColorPipeline, GpuImage } from "@photo-auto/gl-pipeline";
 import type { PhotoSource } from "./photo-source";
+
+/** Bản đồ làm mịn da của một ảnh đang ở bước nào. */
+export type SkinStatus =
+  /** Chưa ai cần tới. */
+  | { readonly state: "idle" }
+  /** Đang tìm vùng da. */
+  | { readonly state: "loading" }
+  /** Đã nằm trên GPU cùng bản đầy đủ. */
+  | { readonly state: "ready" }
+  /** Ảnh không có khuôn mặt nào. */
+  | { readonly state: "no-face" }
+  /** Không tìm được; `message` hiện được cho người dùng. */
+  | { readonly state: "error"; readonly message: string };
 
 /** Hình hiện có của một ảnh. Mỗi thay đổi là một đối tượng mới, nên so được bằng tham chiếu. */
 export interface PhotoImage {
@@ -23,10 +38,15 @@ export interface PhotoImage {
   readonly full: GpuImage | null;
   /** Lý do không tải được bản đầy đủ. */
   readonly error: string | null;
+  /** Bản đồ làm mịn da của bản đầy đủ. */
+  readonly skin: SkinStatus;
 }
 
+/** Chưa ai cần bản đồ da. */
+export const SKIN_IDLE: SkinStatus = { state: "idle" };
+
 /** Chưa có gì. */
-export const NO_IMAGE: PhotoImage = { draft: null, full: null, error: null };
+export const NO_IMAGE: PhotoImage = { draft: null, full: null, error: null, skin: SKIN_IDLE };
 
 /** Bộ nhớ đồ hoạ dành cho hình: khoảng 6 ảnh 24 MP, hoặc 2 ảnh 61 MP. */
 const MAX_BYTES = 384 * 1024 * 1024;
@@ -120,6 +140,32 @@ export class PhotoImages {
     if (!entry) return;
     this.update(entry, { error: null });
     void this.fillFull(entry);
+  }
+
+  /**
+   * Tải bản đồ làm mịn da cho bản đầy đủ của một ảnh, kết quả báo qua {@link PhotoImage.skin}. Không làm gì khi
+   * chưa có bản đầy đủ, đang tải, hoặc đã xong; lần trước lỗi thì thử lại.
+   */
+  loadSkin(key: string): void {
+    const entry = this.entries.get(key);
+    const full = entry?.image.full;
+    if (!entry || !full) return;
+    if (entry.image.skin.state !== "idle" && entry.image.skin.state !== "error") return;
+    const { signal } = entry.abort;
+    this.update(entry, { skin: { state: "loading" } });
+    void (async () => {
+      let skin: SkinStatus;
+      try {
+        const map = await entry.source.loadSkin(signal);
+        if (signal.aborted) return;
+        if (map) this.pipeline.setImageSkin(full, map);
+        skin = { state: map ? "ready" : "no-face" };
+      } catch (e) {
+        if (signal.aborted) return;
+        skin = { state: "error", message: e instanceof Error ? e.message : String(e) };
+      }
+      this.update(entry, { skin });
+    })();
   }
 
   /** Bỏ bản nháp của một ảnh đã có bản đầy đủ. */
@@ -235,6 +281,7 @@ export class PhotoImages {
     entry.draftJob = null;
     entry.fullJob = null;
     entry.draftTried = entry.image.draft !== null;
+    if (entry.image.skin.state === "loading") entry.image = { ...entry.image, skin: SKIN_IDLE };
   }
 
   /**

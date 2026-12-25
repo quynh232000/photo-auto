@@ -6,6 +6,7 @@
 //!   catalog.db (+ -wal, -shm)   SQLite, WAL
 //!   cache/thumbs/               thumbnail 320 px
 //!   cache/previews/             preview 2048 px
+//!   cache/skin/                 bản đồ làm mịn da (PNG)
 //!   cache/develop/              ảnh làm việc f16 nén zstd (LRU)
 //!   cache/normalize/            ảnh đo thu nhỏ của Smart Normalize
 //!   masks/                      mask AI và mask cọ
@@ -39,6 +40,8 @@ pub struct CatalogPaths {
     pub develop: PathBuf,
     /// Ảnh đo thu nhỏ, tuyến tính (cache Smart Normalize).
     pub normalize: PathBuf,
+    /// Bản đồ làm mịn da.
+    pub skin: PathBuf,
     /// Mask.
     pub masks: PathBuf,
 }
@@ -54,6 +57,7 @@ impl CatalogPaths {
             previews: cache.join("previews"),
             develop: cache.join("develop"),
             normalize: cache.join("normalize"),
+            skin: cache.join("skin"),
             masks: root.join("masks"),
         }
     }
@@ -66,6 +70,7 @@ impl CatalogPaths {
             &self.previews,
             &self.develop,
             &self.normalize,
+            &self.skin,
             &self.masks,
         ] {
             std::fs::create_dir_all(d).map_err(|source| CatalogError::Io {

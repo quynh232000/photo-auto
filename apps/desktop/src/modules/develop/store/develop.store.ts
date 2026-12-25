@@ -20,6 +20,7 @@ import {
 import { create } from "zustand";
 import { deepEqual } from "@/core/lib/deep-equal";
 import { type AspectId, normalizeCrop, type Size } from "../lib/crop-geometry";
+import { SKIN_IDLE, type SkinStatus } from "../lib/photo-images";
 
 /** Lưới hướng dẫn bố cục trong công cụ Cắt (phím `O` để đổi). */
 export type CropGuide = "thirds" | "grid" | "golden" | "diagonal" | "none";
@@ -75,6 +76,10 @@ export interface DevelopState {
   creativeLutError: CreativeLutError | null;
   /** Histogram RGB + Luma mới nhất tính từ WebGL2. */
   histogram: HistogramData | null;
+  /** Vùng da của ảnh đang hiện đã tìm được chưa; do vùng xem ghi vào. */
+  skinStatus: SkinStatus;
+  /** Số lần giao diện xin tìm vùng da của ảnh đang mở; 0 = chưa cần, trừ khi recipe đã có chỉnh da. */
+  skinRequests: number;
   /** Ngăn xếp Undo. */
   past: EditRecipe[];
   /** Ngăn xếp Redo. */
@@ -116,6 +121,10 @@ export interface DevelopState {
   setCreativeLutError: (error: CreativeLutError | null) => void;
   /** Cập nhật dữ liệu histogram mới nhất. */
   setHistogram: (histogram: HistogramData | null) => void;
+  /** Ghi trạng thái tìm vùng da. */
+  setSkinStatus: (status: SkinStatus) => void;
+  /** Xin tìm vùng da của ảnh đang mở ngay từ bây giờ; lần trước lỗi thì thử lại. */
+  requestSkin: () => void;
   /** Mở công cụ Cắt (tắt chế độ xem Trước). */
   enterCrop: () => void;
   /** Đóng công cụ Cắt, giữ vùng cắt (vùng cắt toàn ảnh không xoay lưu thành `null`). */
@@ -139,6 +148,7 @@ const untouched = () => ({
   future: [],
   cropMode: false,
   cropStart: null,
+  skinRequests: 0,
 });
 
 /** Store Zustand cho màn hình Develop. */
@@ -149,6 +159,7 @@ export const useDevelopStore = create<DevelopState>((set) => ({
   creativeLut: null,
   creativeLutError: null,
   histogram: null,
+  skinStatus: SKIN_IDLE,
   cropAspect: "original",
   cropGuide: "thirds",
   ...untouched(),
@@ -256,4 +267,6 @@ export const useDevelopStore = create<DevelopState>((set) => ({
         CROP_GUIDES[(CROP_GUIDES.indexOf(s.cropGuide) + 1) % CROP_GUIDES.length] ?? "thirds",
     })),
   setHistogram: (histogram) => set({ histogram }),
+  setSkinStatus: (skinStatus) => set({ skinStatus }),
+  requestSkin: () => set((s) => ({ skinRequests: s.skinRequests + 1 })),
 }));

@@ -15,7 +15,7 @@
  *
  * Phóng to và di chuyển ở `hooks/use-zoom`, vẽ ở `hooks/use-painter`, phím công cụ Cắt ở `hooks/use-crop-keys`.
  */
-import { type CropRect, cropOutputSize, FULL_CROP } from "@photo-auto/gl-pipeline";
+import { type CropRect, cropOutputSize, FULL_CROP, hasSkinRetouch } from "@photo-auto/gl-pipeline";
 import {
   type MouseEvent,
   type ReactNode,
@@ -33,6 +33,7 @@ import { useGpu, usePhotoImage } from "../hooks/use-gpu";
 import { type Painting, usePainter } from "../hooks/use-painter";
 import { useZoom } from "../hooks/use-zoom";
 import { quarterOf, rotatedBounds, type Size, viewCrop } from "../lib/crop-geometry";
+import { SKIN_IDLE } from "../lib/photo-images";
 import type { PhotoSource } from "../lib/photo-source";
 import { useDevelopStore } from "../store/develop.store";
 import { CompareSplit } from "./compare-split";
@@ -166,6 +167,18 @@ export function DevelopCanvas({ sources, sourceSize, problem }: DevelopCanvasPro
       setFrame({ photoId: recipePhoto, size: { width, height }, baselineEv });
     }
   }, [live, recipePhoto, width, height, baselineEv, setFrame]);
+
+  // ── Vùng da ──
+  // Tìm khi recipe cần, hoặc sớm hơn khi người dùng vừa rê tới mục Da.
+  const skinRequests = useDevelopStore((s) => s.skinRequests);
+  const setSkinStatus = useDevelopStore((s) => s.setSkinStatus);
+  const skinWanted = live && image.full !== null && (skinRequests > 0 || hasSkinRetouch(recipe));
+  // biome-ignore lint/correctness/useExhaustiveDependencies: mỗi lần `skinRequests` tăng là một lần thử lại
+  useEffect(() => {
+    if (skinWanted && key !== null) gpu?.images.loadSkin(key);
+  }, [gpu, key, skinWanted, skinRequests]);
+  const skinStatus = live ? image.skin : SKIN_IDLE;
+  useEffect(() => setSkinStatus(skinStatus), [skinStatus, setSkinStatus]);
 
   // ── Phím ──
   const toggleSplit = () => {

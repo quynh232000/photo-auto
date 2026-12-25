@@ -108,7 +108,8 @@ fn check(path: &Path, dump: Option<&Path>) -> Result<Vec<[f32; 2]>, String> {
     let mut previews = Vec::new();
     for recipe in recipes() {
         let preview = working.render(&recipe);
-        render_raw_to_file(path, &recipe, NOMINAL_BASELINE_EV, None, &tmp, &profile).map_err(|e| e.to_string())?;
+        render_raw_to_file(path, &recipe, NOMINAL_BASELINE_EV, None, None, &tmp, &profile)
+            .map_err(|e| e.to_string())?;
         let export = read_tiff(&tmp)?;
         let (w, h) = fit(&preview, COMPARE_EDGE);
         let a = imageops::thumbnail(&preview, w, h);

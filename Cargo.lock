@@ -2674,6 +2674,7 @@ dependencies = [
  "pa-normalize",
  "pa-raw",
  "pa-render",
+ "pa-retouch",
  "rayon",
  "serde",
  "serde_json",
@@ -2736,6 +2737,17 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "pa-retouch"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "pa-ai",
+ "pa-color",
+ "rayon",
+ "tempfile",
 ]
 
 [[package]]

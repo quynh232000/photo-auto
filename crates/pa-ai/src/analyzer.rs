@@ -17,13 +17,17 @@ use crate::landmark::{
     BLENDSHAPES_OUTPUT, LANDMARKS_OUTPUT, PRESENCE_OUTPUT, blendshape_input, decode_blendshapes, decode_mesh,
     mesh_batch, mesh_eligible,
 };
-use crate::models::{FACE_BLENDSHAPES, FACE_LANDMARKER, IMAGE_EMBEDDING, ModelError, ModelSpec, YUNET, resolve_model};
+use crate::models::{
+    FACE_BLENDSHAPES, FACE_LANDMARKER, IMAGE_EMBEDDING, ModelError, ModelSpec, SKIN_SEGMENTER, YUNET, resolve_model,
+};
 use crate::protocol::{InferBatch, LoadModel, ModelInfo, Tensor, TensorData, TensorSource};
 use crate::quality::{GlobalQuality, face_sharpness, global_quality, luma};
+use crate::skin::{SKIN_OUTPUT, SkinCoverage, Square, crop_faces, decode_skin, skin_input};
 use crate::supervisor::{AiError, Supervisor};
 use image::{GrayImage, RgbImage};
 use serde::Serialize;
 use std::path::PathBuf;
+use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
 /// Tên đầu ra của model embedding.
@@ -129,6 +133,9 @@ pub struct Analyzer {
     blendshape_input: String,
     embedding_input: String,
     face_threshold: f32,
+    model_dirs: Vec<PathBuf>,
+    /// Tên đầu vào của model tách da; `None` tới lần dùng đầu tiên.
+    skin_input: Mutex<Option<String>>,
 }
 
 impl Analyzer {
@@ -177,6 +184,8 @@ impl Analyzer {
             models: vec![yunet, mesh, blend, embed],
             sup,
             face_threshold: DEFAULT_SCORE_THRESHOLD,
+            model_dirs: model_dirs.to_vec(),
+            skin_input: Mutex::new(None),
         })
     }
 
@@ -298,6 +307,56 @@ impl Analyzer {
                 embedding_ms,
             },
         })
+    }
+
+    /// Tìm vùng da của một ảnh: một lượt cho cả ảnh rồi một lượt cho từng mặt đủ lớn, tối đa
+    /// [`crate::MAX_SKIN_FACES`].
+    ///
+    /// - `img`: ảnh sRGB 8-bit đã xoay đúng chiều, cạnh dài khoảng 2048 px.
+    /// - `faces`: các mặt trong chính ảnh đó (toạ độ chuẩn hoá).
+    ///
+    /// Lần gọi đầu nạp thêm model (16 MB), nên thiếu model này không cản trở culling.
+    ///
+    /// # Errors
+    /// [`AnalyzeError::Model`] khi thiếu file model; [`AnalyzeError::Ai`], [`AnalyzeError::Output`].
+    pub fn segment_skin(&self, img: &RgbImage, faces: &[Face]) -> Result<SkinCoverage, AnalyzeError> {
+        let input = self.skin_model()?;
+        let run = |at: Square| -> Result<Vec<f32>, AnalyzeError> {
+            let tensor = skin_input(img, at);
+            let out = self.sup.infer(InferBatch {
+                model: SKIN_SEGMENTER.name.to_string(),
+                inputs: vec![(input.clone(), TensorSource::Inline { tensor })],
+            })?;
+            let grid = out.outputs.iter().find(|o| o.name == SKIN_OUTPUT);
+            let grid = grid.ok_or_else(|| AnalyzeError::Output(format!("thiếu {SKIN_OUTPUT}")))?;
+            decode_skin(&grid.tensor).map_err(AnalyzeError::Output)
+        };
+        let (w, h) = img.dimensions();
+        let mut coverage = SkinCoverage::new(w, h, run(Square::whole(w, h))?);
+        for face in crop_faces(faces) {
+            let at = Square::around(face, w, h);
+            coverage.push(at, run(at)?);
+        }
+        Ok(coverage)
+    }
+
+    /// Nạp model tách da nếu chưa nạp; trả tên đầu vào của nó.
+    fn skin_model(&self) -> Result<String, AnalyzeError> {
+        let mut known = self.skin_input.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(name) = &*known {
+            return Ok(name.clone());
+        }
+        let info = self.sup.load_model(LoadModel {
+            model: SKIN_SEGMENTER.name.to_string(),
+            path: resolve_model(&SKIN_SEGMENTER, &self.model_dirs)?,
+        })?;
+        let input = info.inputs.first();
+        let name = input
+            .ok_or_else(|| AnalyzeError::Output(format!("{} không có đầu vào", info.model)))?
+            .name
+            .clone();
+        *known = Some(name.clone());
+        Ok(name)
     }
 
     /// Chỉ tính embedding (chuẩn hoá L2) từ tensor của [`embedding_input`]. Dùng khi ảnh đã có kết

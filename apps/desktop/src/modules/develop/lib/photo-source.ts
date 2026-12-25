@@ -11,11 +11,12 @@ import {
   type EditRecipe,
   engineOf,
   NOMINAL_BASELINE_EV,
+  type SkinMapData,
   type SourceImage,
   type ToneMaskData,
 } from "@photo-auto/gl-pipeline";
 import { paAssetUrl } from "@/core/ipc";
-import { prepareFrame } from "../api/develop.api";
+import { prepareFrame, prepareSkinMap } from "../api/develop.api";
 import type { ArrayLink, DevelopPhoto } from "../types";
 import type { Size } from "./crop-geometry";
 
@@ -60,6 +61,13 @@ export interface PhotoSource {
     signal: AbortSignal,
     fits: (bytes: number) => boolean,
   ) => Promise<FullPixels | null>;
+  /**
+   * Tải bản đồ làm mịn da; lần đầu Rust phải tìm vùng da, mất khoảng một giây.
+   * @param signal huỷ tải
+   * @returns `null` khi ảnh không có khuôn mặt nào
+   * @throws khi không tìm được vùng da; thông điệp hiện được cho người dùng
+   */
+  readonly loadSkin: (signal: AbortSignal) => Promise<SkinMapData | null>;
 }
 
 /** Số byte mỗi điểm ảnh `RGBA16F`. */
@@ -172,6 +180,14 @@ export function photoSource(
         }
       }
       throw new Error("Không lấy được khung ảnh từ bộ giải mã");
+    },
+
+    loadSkin: async (signal) => {
+      const link = await prepareSkinMap(photo.id, recipe.engine_version);
+      if (!link || signal.aborted) return null;
+      const bytes = await fetchArray(link, signal);
+      if (!bytes) throw new Error("không đọc lại được kết quả đã lưu");
+      return { width: link.width, height: link.height, data: new Uint8Array(bytes) };
     },
   };
 }

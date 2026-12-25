@@ -93,6 +93,19 @@ pub const FACE_BLENDSHAPES: ModelSpec = ModelSpec {
     source: "google-ai-edge/mediapipe face_landmarker.task (float16/latest), tools/model-export/tflite_to_onnx.py",
 };
 
+/// MediaPipe selfie multiclass (float32/latest): 6 lớp trên khung 256×256 RGB 0..1, dùng để tách da cho công cụ
+/// làm mịn da. Không thuộc [`CULLING_MODELS`]: chỉ nạp khi cần, thiếu nó thì culling vẫn chạy.
+pub const SKIN_SEGMENTER: ModelSpec = ModelSpec {
+    name: "selfie-multiclass",
+    version: "256",
+    file: "skin_segmenter.onnx",
+    sha256: "8106b6f08fe050eb71c0530b085274d98a96092ed3afd609836bd6914b5895e5",
+    size: 16_305_693,
+    input_edge: 256,
+    license: "Apache-2.0",
+    source: "MediaPipe image_segmenter/selfie_multiclass_256x256 (chuyển sang ONNX bằng tools/model-export)",
+};
+
 /// Các model của gói culling (05 §8, gói `core`).
 pub const CULLING_MODELS: [ModelSpec; 4] = [YUNET, FACE_LANDMARKER, FACE_BLENDSHAPES, IMAGE_EMBEDDING];
 
