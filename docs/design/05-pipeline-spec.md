@@ -12,7 +12,7 @@ RAW file (RO)
   ├─► [Develop] LibRaw half-size demosaic ─► linear Rec.2020 f16 ─► cache đĩa (LRU)
   │                                     ├─► [Normalize] thống kê + vùng da (dùng ảnh này, thu nhỏ 512)
   │                                     └─► UI: float texture ─► GLSL pipeline ─► canvas
-  └─► [Export] LibRaw full-size demosaic ─► pa-color CPU pipeline ─► RetouchOps
+  └─► [Export] LibRaw full-size demosaic ─► RetouchOps (miếng vá) ─► pa-color CPU pipeline
                                          ─► libvips: resize ─► sharpen ─► ICC ─► encode ─► file
 ```
 
@@ -33,6 +33,7 @@ Thứ tự **cố định**. Preview (GLSL) và export (Rust) đều phải theo
 |---|---|---|---|---|
 | 0 | Unpack + black/white level + demosaic | camera RGB tuyến tính | `demosaic` | LibRaw (OpenMP) **chỉ** `unpack`; phần còn lại tự viết (ADR-12). Nhân WB as-shot **trước** demosaic. Ảnh làm việc: gộp 2×2 / 3×3. Full-size: MHC (nhanh), thuật toán chất lượng cao (RCD/DHT, Phase 2) cho file xuất; Markesteijn cho X-Trans (Phase 2). Khôi phục vùng cháy: xem dưới bảng |
 | 1 | Camera → XYZ → **Rec.2020 tuyến tính** | scene-linear | `camera_profile` | ma trận LibRaw hoặc profile riêng theo dòng máy |
+| 1a | **Xoá vật thể** | scene-linear | `retouch_ops` | dán các miếng vá dựng sẵn ở cỡ gốc, xem [§6.2](#62-xoá-vật-thể). Mọi bước sau, kể cả mask của bước 4 và bản đồ da, thấy ảnh đã xoá |
 | 1b | **Làm mịn da** | scene-linear | `skin.smooth/even` | nhân từng điểm theo bản đồ da dựng sẵn, xem [§6.1](#61-làm-mịn-da). Mask của bước 4 vẫn dựng từ ảnh **chưa** làm mịn |
 | 2 | **White balance** | scene-linear | `normalize.temp/tint` + `basic.temp_offset/tint_offset` | dùng Bradford CAT. Temp/Tint quy đổi qua quỹ tích Planck |
 | 3 | **Exposure** | scene-linear | `normalize.ev` + `basic.exposure` | nhân `2^EV`, `EV = nền phơi sáng + normalize.ev × strength + exposure`. Nền đo theo từng ảnh, xem dưới bảng (engine 1: không có nền) |
@@ -139,7 +140,8 @@ Spike D3 đã dùng **giá trị tạm v0** cho các mục trên, liệt kê tro
   "crop": { "x": 0.02, "y": 0.0, "w": 0.96, "h": 1.0, "angle": 0.4 },
   "skin": { "smooth": 40, "even": 30 },     // 0–100, thiếu = 0 (tắt); bản đồ da là cache, không nằm trong recipe
   "retouch_ops": [
-    { "kind": "inpaint", "mask_ref": "sha256:…", "model_ref": "lama@1", "result_ref": "sha256:…", "enabled": true },
+    { "kind": "inpaint", "id": "3f9a1c02", "variant": 0,   // nét cọ; miếng vá là cache (§6.2)
+      "strokes": [{ "radius": 0.012, "fill": true, "points": [[0.31, 0.22], [0.35, 0.24]] }] },
     { "kind": "body_reshape", "target": { "face_embedding_ref": "…" }, "params": { "waist": 0.3, "legs": 0.2 }, "model_ref": "rtmpose@1+modnet@1", "enabled": true }
   ]
 }
@@ -281,12 +283,29 @@ gain = 2^( smooth/100 · ΔY + even/100 · [Δ(R/G), 0, Δ(B/G)] )
 
 **Khác bản thiết kế đầu:** không chạy phép lọc trong shader và không chạy lại lúc xuất. Nhờ đó hai bên khớp nhau tuyệt đối về phép lọc, và kéo thanh trượt không tốn thêm gì. Phép này đứng trước cân bằng trắng chứ không ở sau LUT, nên đổi preset hay phơi sáng không phải tính lại.
 
-### 6.2 Inpainting (LaMa)
-1. Bbox của mask, nới rộng thêm 50% (tối thiểu 256 px gốc), làm tròn bội 8.
-2. Thu nhỏ crop về cạnh dài 512 (hoặc 1024 nếu VRAM đủ), chạy LaMa.
-3. Phóng to kết quả, **chỉ thay vùng mask** (feather 4–8 px). Phục hồi chi tiết tần số cao bằng cách chuyển hạt nhiễu (grain) từ vùng lân cận để không bị "mảng mịn".
-4. Mask lớn (> 15% diện tích): chạy nhiều mức (512 → refine 1024).
-5. Kết quả lưu cache `result_ref` theo `(file_hash, mask_hash, model_ref)` → export dùng lại, tất định.
+### 6.2 Xoá vật thể
+
+Đã cài đặt 2026-12-25: `pa-retouch` (vùng tô, dựng miếng vá), `pa-ai/src/inpaint.rs` (LaMa), `pa-color/src/patch.rs` (dán miếng vá), `retouch.rs` ở `pa-desktop` (cache). Số đo: [báo cáo](../reports/phase-6-object-removal.md).
+
+**Recipe chỉ lưu nét cọ** (`InpaintOp`, §3), theo tỉ lệ ảnh đã xoay theo EXIF và chưa cắt. Miếng vá là cache dựng lại được: `cache/retouch/<ảnh>.<băm>.patch`, tối đa 4 GB mỗi dự án. Băm gồm nét cọ, lần thử, model, `PATCH_VERSION`, và băm của những lần xoá **trước đó ở gần**, nên sửa một vùng chỉ phải dựng lại các vùng chạm bối cảnh của nó.
+
+**Miếng vá** (`Patch`) là điểm ảnh Rec.2020 tuyến tính f16 kèm độ che phủ, ở **cỡ gốc**, đứng trước mọi bước màu. Preview dán bản thu nhỏ của nó, bản xuất dán thẳng: hai bên cùng một kết quả, và đổi màu không phải chạy lại AI.
+
+Mỗi lần xoá:
+1. **Vùng tô:** nét khoanh kín (`fill`) lấy cả phần bên trong. Các nét gần nhau gộp thành một vùng, nét ở xa dựng riêng.
+2. **Nới vùng** 7% cỡ của nó cộng 0,2% cạnh dài ảnh (tối đa 1,6%). Mép mờ của vật nằm ngoài nét tô là nguyên nhân chính làm model vẽ lại bóng ma của vật.
+3. **Khung vuông** quanh vùng, rộng gấp 2,2 lần (tối thiểu 1.024 px gốc), đổi sang ảnh hiển thị bằng tone map với nền phơi sáng của ảnh, thu về 512 điểm rồi chạy LaMa.
+4. **Bỏ màu lạ:** mỗi điểm vừa dựng tìm mảng ảnh thật giống nhất trong khung (PatchMatch). Chỗ nào lệch hẳn mọi mảng thật thì thay bằng trung bình các mảng đó; nền trơn giữ nguyên của model.
+5. **Trả chi tiết:** phóng lên cỡ gốc, ghép phần chi tiết nhỏ và hạt nhiễu của các mảng thật vừa tìm được, để vùng vá không mịn hơn xung quanh.
+6. Đổi ngược về tuyến tính, viền mềm bằng 40% phần nới (tối thiểu 2 px).
+
+**"Cách khác"** tăng `variant`: bốn cách dựng quay vòng, khác nhau ở độ rộng khung, độ nới và lật ngang ảnh đưa cho model.
+
+**Thứ tự với phần khác:** mask của bước 4 và bản đồ da dựng trên ảnh **đã xoá**. Lần xoá sau thấy kết quả của lần trước. "Trước" trong so sánh Trước/Sau là ảnh chưa xoá.
+
+**Xuất ảnh:** thiếu miếng vá thì dựng lúc xuất; không dựng được thì ảnh đó báo lỗi, không xuất ảnh còn nguyên vật. Dải ảnh dưới, lưới Thư viện và lưới Cảnh vẫn hiện ảnh chưa xoá.
+
+**Khác bản thiết kế đầu:** không lưu mask và kết quả trong recipe (`mask_ref`, `result_ref`), không chạy nhiều mức cho vùng lớn.
 
 ## 7. Body reshape (Phase 7)
 
@@ -318,7 +337,7 @@ full-res    ─► vùng ảnh hưởng = dilate(alpha, d) quanh eo/đùi/chân
 | Tìm da | MediaPipe selfie multiclass (16 MB, `tools/model-export/tflite_to_onnx.py`) | 256, cả ảnh + quanh từng mặt | Apache-2.0 (đã xác minh) | retouch | không làm mịn được, báo thiếu model |
 | Pose | RTMPose-m (body 17 điểm) + detector người | 256×192 | Apache-2.0 | reshape | — (tắt tính năng) |
 | Matting | MODNet | 512 | Apache-2.0 | retouch | — |
-| Inpainting | Big-LaMa (ONNX, FP16) | 512 | Apache-2.0 | retouch | — |
+| Inpainting | Big-LaMa (ONNX FP32, 209 MB, `tools/model-export/fix_lama.py`) | 512 | Apache-2.0 (đã xác minh; huấn luyện trên Places2, cần xem lại điều khoản của bộ ảnh trước khi bán) | retouch | không xoá được, báo thiếu model |
 
 Mỗi mục trong registry ghi: `name@version`, `sha256`, `input_spec` (kích thước, mean/std, layout), `output_spec`, `ep_tested` (DML/CoreML/CPU), `license`, `weights_license`, `dataset`, `commercial_ok`, `golden_input → golden_output`.
 

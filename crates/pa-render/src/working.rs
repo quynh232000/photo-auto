@@ -10,6 +10,7 @@
 //! cần: màn Develop đóng gói cả ảnh thành RGBA16F, Smart Normalize chỉ lấy bản thu nhỏ
 //! ([`WorkingImage::downscale`]).
 
+use crate::demosaic::demosaic_cfa;
 use crate::error::Result;
 use image::{ImageReader, RgbImage};
 use pa_color::{
@@ -119,6 +120,34 @@ impl WorkingImage {
             pixels: Pixels::Camera {
                 rgb,
                 wb: color.as_shot_wb,
+                recovery: HighlightRecovery::new(color.as_shot_wb),
+                to_rec2020: camera_to_rec2020(&color.cam_to_srgb),
+                orientation,
+            },
+        })
+    }
+
+    /// Giải mã ảnh **cỡ gốc** từ RAW đang mở (demosaic đầy đủ), đúng những điểm mà bản xuất dùng. Chiếm 12 byte mỗi
+    /// điểm (~290 MB với ảnh 24 MP), nên dùng xong thì bỏ.
+    ///
+    /// # Errors
+    /// Như [`Self::from_raw`].
+    pub fn full_from_raw(raw: &mut RawFile) -> Result<Self> {
+        let orientation = raw.metadata().orientation;
+        let color = raw.camera_color();
+        let rgb = demosaic_cfa(&raw.unpack()?, color.as_shot_wb);
+        let (width, height) = if orientation.swaps_axes() {
+            (rgb.height, rgb.width)
+        } else {
+            (rgb.width, rgb.height)
+        };
+        Ok(Self {
+            width,
+            height,
+            pixels: Pixels::Camera {
+                rgb,
+                // `demosaic_cfa` đã nhân WB.
+                wb: [1.0; 3],
                 recovery: HighlightRecovery::new(color.as_shot_wb),
                 to_rec2020: camera_to_rec2020(&color.cam_to_srgb),
                 orientation,

@@ -9,10 +9,11 @@
 
 use crate::ai::AiService;
 use crate::develop::{self, load_working_image};
+use crate::retouch::{Retouched, layered_name};
 use image::RgbImage;
 use pa_ai::{Analyzer, Face, prepare};
 use pa_catalog::{CatalogPaths, Photo};
-use pa_color::{ColorPipeline, ENGINE_VERSION, EditRecipe, Engine, SkinMap, ToneMask};
+use pa_color::{ColorPipeline, ENGINE_VERSION, EditRecipe, Engine, Patch, SkinMap, ToneMask};
 use pa_retouch::{GRID_EDGE, LinearGrid, MAP_VERSION, build_skin_map, read_map, write_map};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
@@ -23,7 +24,7 @@ static BUILDING: Mutex<()> = Mutex::new(());
 /// JPEG xem trước lệch tỉ lệ khung quá mức này so với ảnh làm việc thì toạ độ mặt đo trên nó không dùng được.
 const MAX_ASPECT_DIFF: f32 = 0.02;
 
-/// File bản đồ da tên `name` ([`develop::cache_name`]) trong thư mục `dir`.
+/// File bản đồ da tên `name` ([`layered_name`]) trong thư mục `dir`.
 pub fn path(dir: &Path, name: &str) -> PathBuf {
     dir.join(format!("{name}.{MAP_VERSION}.png"))
 }
@@ -33,6 +34,7 @@ pub fn path(dir: &Path, name: &str) -> PathBuf {
 ///
 /// - `baseline_ev`: nền phơi sáng của ảnh (EV), để ảnh đưa cho AI sáng như JPEG của máy.
 /// - `faces`: mặt đã tìm được trên JPEG xem trước; `None` khi ảnh chưa được phân tích.
+/// - `retouched`: những vật đã xoá; bản đồ dựng trên ảnh đã dán miếng vá, để vết vừa xoá không còn được "làm mịn".
 ///
 /// # Errors
 /// Chuỗi hiện được cho người dùng: không đọc được file gốc, thiếu model, hoặc AI không chạy được.
@@ -42,9 +44,11 @@ pub fn ensure(
     engine: Engine,
     baseline_ev: f32,
     faces: Option<Vec<Face>>,
+    retouched: &Retouched,
     ai: &AiService,
 ) -> Result<SkinMap, String> {
-    let file = path(&paths.skin, &develop::cache_name(photo, engine));
+    let name = layered_name(&develop::cache_name(photo, engine), &retouched.tag);
+    let file = path(&paths.skin, &name);
     if let Some(map) = read_map(&file) {
         return Ok(map);
     }
@@ -52,7 +56,7 @@ pub fn ensure(
     if let Some(map) = read_map(&file) {
         return Ok(map);
     }
-    let grid = working_grid(photo, paths, engine)?;
+    let grid = working_grid(photo, paths, engine, &retouched.patches)?;
     let preview = paths.previews.join(format!("{}.jpg", photo.file_hash));
     let faces = faces.filter(|_| same_frame(&preview, &grid));
     let map = match &faces {
@@ -90,15 +94,23 @@ fn find_and_build(
     Ok(build_skin_map(grid, &faces, |u, v| coverage.at(u, v)))
 }
 
-/// Ảnh làm việc thu về lưới của bản đồ: từ cache của màn Chỉnh màu, không có thì giải mã file gốc.
-fn working_grid(photo: &Photo, paths: &CatalogPaths, engine: Engine) -> Result<LinearGrid, String> {
+/// Ảnh làm việc đã dán `patches`, thu về lưới của bản đồ: từ cache của màn Chỉnh màu, không có thì giải mã file gốc.
+fn working_grid(photo: &Photo, paths: &CatalogPaths, engine: Engine, patches: &[Patch]) -> Result<LinearGrid, String> {
+    let patched = |x: usize, y: usize, (w, h): (usize, usize), mut rgb: [f32; 3]| {
+        for patch in patches {
+            patch.apply_scaled(x, y, w, h, &mut rgb);
+        }
+        rgb
+    };
     if let Some(f) = develop::cached_frame(photo, paths, engine) {
         let (w, h) = (f.width as usize, f.height as usize);
-        return Ok(LinearGrid::shrink(w, h, GRID_EDGE, |x, y| f.pixel(x, y)));
+        return Ok(LinearGrid::shrink(w, h, GRID_EDGE, |x, y| {
+            patched(x, y, (w, h), f.pixel(x, y))
+        }));
     }
     let img = load_working_image(photo, engine)?;
     Ok(LinearGrid::shrink(img.width, img.height, GRID_EDGE, |x, y| {
-        img.pixel(x, y)
+        patched(x, y, (img.width, img.height), img.pixel(x, y))
     }))
 }
 
@@ -170,11 +182,31 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let (catalog, photo) = project(dir.path()).await;
         let ai = broken_ai();
-        let map = ensure(&photo, catalog.paths(), Engine::V2, 1.2, Some(Vec::new()), &ai).expect("bản đồ");
+        let map = ensure(
+            &photo,
+            catalog.paths(),
+            Engine::V2,
+            1.2,
+            Some(Vec::new()),
+            &Retouched::default(),
+            &ai,
+        );
+        let map = map.expect("bản đồ");
         assert!(map.is_neutral());
         assert_eq!(ai.status().state, "idle");
         assert!(path(&catalog.paths().skin, "ab12-film").is_file());
-        assert_eq!(ensure(&photo, catalog.paths(), Engine::V2, 1.2, None, &ai), Ok(map));
+        assert_eq!(
+            ensure(
+                &photo,
+                catalog.paths(),
+                Engine::V2,
+                1.2,
+                None,
+                &Retouched::default(),
+                &ai
+            ),
+            Ok(map)
+        );
     }
 
     /// AI không chạy được thì báo lỗi, không lưu một bản đồ rỗng.
@@ -182,7 +214,18 @@ mod tests {
     async fn ai_failures_are_reported_and_not_cached() {
         let dir = tempfile::tempdir().expect("tempdir");
         let (catalog, photo) = project(dir.path()).await;
-        assert!(ensure(&photo, catalog.paths(), Engine::V2, 1.2, None, &broken_ai()).is_err());
+        assert!(
+            ensure(
+                &photo,
+                catalog.paths(),
+                Engine::V2,
+                1.2,
+                None,
+                &Retouched::default(),
+                &broken_ai()
+            )
+            .is_err()
+        );
         assert!(!path(&catalog.paths().skin, "ab12-film").exists());
     }
 
@@ -191,7 +234,7 @@ mod tests {
     async fn the_ai_sees_the_photo_as_shown() {
         let dir = tempfile::tempdir().expect("tempdir");
         let (catalog, photo) = project(dir.path()).await;
-        let grid = working_grid(&photo, catalog.paths(), Engine::V2).expect("lưới");
+        let grid = working_grid(&photo, catalog.paths(), Engine::V2, &[]).expect("lưới");
         let seen = shown(&grid, Engine::V2, pa_color::NOMINAL_BASELINE_EV);
         for (a, b) in seen.get_pixel(60, 40).0.iter().zip([180u8, 140, 120]) {
             assert!(a.abs_diff(b) <= 3, "{seen:?}", seen = seen.get_pixel(60, 40));
@@ -233,7 +276,16 @@ mod tests {
             let count = faces.as_ref().map(Vec::len);
             let _ = std::fs::remove_file(path(&catalog.paths().skin, &develop::cache_name(&photo, Engine::V2)));
             let clock = std::time::Instant::now();
-            let map = ensure(&photo, catalog.paths(), Engine::V2, ev, faces, &ai).expect("bản đồ");
+            let map = ensure(
+                &photo,
+                catalog.paths(),
+                Engine::V2,
+                ev,
+                faces,
+                &Retouched::default(),
+                &ai,
+            )
+            .expect("bản đồ");
             let built = clock.elapsed();
             let bytes = std::fs::metadata(path(&catalog.paths().skin, &develop::cache_name(&photo, Engine::V2)));
             println!(
@@ -252,7 +304,11 @@ mod tests {
                 let dest = out.join(format!("{id}-{name}.jpg"));
                 let profile = pa_render::ExportProfile::default();
                 let source = Path::new(&photo.source_path);
-                pa_render::render_raw_to_file(source, &recipe, ev, None, Some(&map), &dest, &profile).expect("xuất");
+                let layers = pa_render::PhotoLayers {
+                    skin: Some(&map),
+                    patches: &[],
+                };
+                pa_render::render_raw_to_file(source, &recipe, ev, None, layers, &dest, &profile).expect("xuất");
                 println!("  mức {name}: xuất {} ms", clock.elapsed().as_millis());
             }
         }

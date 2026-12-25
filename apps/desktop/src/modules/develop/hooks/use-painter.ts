@@ -121,14 +121,17 @@ export function usePainter(
     }
 
     pipeline.bindImage(picture);
+    // "Trước" là ảnh chưa chỉnh gì, kể cả các vật đã xoá.
     if (split && !before && beforeRef.current) {
       const wanted = [picture, crop, width, height, recipe.engine_version];
       if (wanted.some((v, i) => v !== snapshot.current[i])) {
+        pipeline.showRetouch(picture, false);
         pipeline.render(original);
         copyCanvas(canvas, beforeRef.current);
         snapshot.current = wanted;
       }
     }
+    pipeline.showRetouch(picture, !before);
     pipeline.render(active);
     countHistogram(active);
   }, [gpu, painting, canvasRef, fadeRef, beforeRef]);

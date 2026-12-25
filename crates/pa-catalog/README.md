@@ -8,6 +8,7 @@ Catalog SQLite của **một dự án** ([ADR-04](../../docs/design/01-architect
 <thư mục dự án>/
   catalog.db (+ -wal, -shm)   SQLite WAL, foreign keys, busy_timeout 5 s
   cache/thumbs/  cache/previews/  cache/develop/  cache/normalize/  cache/skin/
+  cache/retouch/
   masks/
 ```
 

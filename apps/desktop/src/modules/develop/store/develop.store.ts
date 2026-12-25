@@ -2,7 +2,8 @@
  * @module modules/develop/store/develop.store
  * State UI cục bộ của màn hình Develop (Zustand): recipe đang kéo trực tiếp ở 60 fps,
  * chế độ so sánh Trước/Sau, LUT 3D đang nạp trên GPU, ngăn xếp Undo/Redo cục bộ và trạng thái
- * công cụ Cắt & Xoay (đang mở, tỉ lệ khoá, lưới hướng dẫn).
+ * hai công cụ vẽ thẳng lên ảnh: Cắt & Xoay (đang mở, tỉ lệ khoá, lưới hướng dẫn) và Xoá vật thể (đang mở, cỡ cọ,
+ * vùng đang chọn). Mỗi lúc chỉ mở một công cụ.
  *
  * `photoId` cho biết `recipe` là của ảnh nào. Lúc vừa chuyển ảnh, recipe của ảnh mới còn đang đọc thì store vẫn
  * giữ ảnh cũ: chỗ nào vẽ hoặc lưu đều theo `photoId` này, không theo đường dẫn đang mở.
@@ -15,12 +16,15 @@ import {
   defaultRecipe,
   type EditRecipe,
   type HistogramData,
+  type InpaintOp,
   type Lut3DData,
+  retouchOf,
 } from "@photo-auto/gl-pipeline";
 import { create } from "zustand";
 import { deepEqual } from "@/core/lib/deep-equal";
 import { type AspectId, normalizeCrop, type Size } from "../lib/crop-geometry";
-import { SKIN_IDLE, type SkinStatus } from "../lib/photo-images";
+import { RETOUCH_IDLE, type RetouchStatus, SKIN_IDLE, type SkinStatus } from "../lib/photo-images";
+import { clampBrush, DEFAULT_BRUSH } from "../lib/retouch-geometry";
 
 /** Lưới hướng dẫn bố cục trong công cụ Cắt (phím `O` để đổi). */
 export type CropGuide = "thirds" | "grid" | "golden" | "diagonal" | "none";
@@ -92,6 +96,16 @@ export interface DevelopState {
   cropAspect: AspectId;
   /** Lưới hướng dẫn bố cục. */
   cropGuide: CropGuide;
+  /** Đang mở công cụ Xoá vật thể; giữ nguyên khi sang ảnh khác. */
+  retouchMode: boolean;
+  /** Bán kính cọ xoá, theo tỉ lệ cạnh dài của ảnh. */
+  brushRadius: number;
+  /** Vùng xoá đang chọn (`InpaintOp.id`). */
+  retouchSelected: string | null;
+  /** Việc dựng các vùng xoá của ảnh đang hiện; do vùng xem ghi vào. */
+  retouchStatus: RetouchStatus;
+  /** Số lần người dùng bấm thử lại lần xoá bị lỗi. */
+  retouchRetries: number;
 
   /** Nạp recipe của một ảnh vừa mở; xoá ngăn xếp Undo/Redo và đóng công cụ Cắt. */
   hydrate: (photoId: number, recipe: EditRecipe) => void;
@@ -135,6 +149,24 @@ export interface DevelopState {
   setCropAspect: (aspect: AspectId) => void;
   /** Chuyển sang lưới hướng dẫn kế tiếp. */
   cycleCropGuide: () => void;
+  /** Mở công cụ Xoá vật thể (đóng công cụ Cắt, tắt chế độ xem Trước). */
+  enterRetouch: () => void;
+  /** Đóng công cụ Xoá vật thể; các vùng đã xoá giữ nguyên. */
+  finishRetouch: () => void;
+  /** Đổi cỡ cọ (tỉ lệ cạnh dài), tự giới hạn trong khoảng cho phép. */
+  setBrushRadius: (radius: number) => void;
+  /** Chọn một vùng xoá, `null` = bỏ chọn. */
+  selectRetouch: (id: string | null) => void;
+  /** Thêm một vùng xoá và chọn nó (ghi một mốc Undo). */
+  addRetouch: (op: InpaintOp) => void;
+  /** Dựng lại một vùng theo cách khác (ghi một mốc Undo). */
+  varyRetouch: (id: string) => void;
+  /** Bỏ một vùng xoá, trả lại điểm ảnh gốc (ghi một mốc Undo). */
+  removeRetouch: (id: string) => void;
+  /** Ghi trạng thái dựng các vùng xoá. */
+  setRetouchStatus: (status: RetouchStatus) => void;
+  /** Thử lại lần xoá bị lỗi. */
+  retryRetouch: () => void;
 }
 
 const MAX_UNDO = 40;
@@ -149,6 +181,16 @@ const untouched = () => ({
   cropMode: false,
   cropStart: null,
   skinRequests: 0,
+  retouchSelected: null,
+});
+
+/** Mốc Undo mới cộng thay đổi của recipe. */
+const edited = (s: DevelopState, recipe: EditRecipe, lastLabel: string) => ({
+  recipe,
+  dirty: true,
+  lastLabel,
+  past: [...s.past.slice(-(MAX_UNDO - 1)), s.recipe],
+  future: [],
 });
 
 /** Store Zustand cho màn hình Develop. */
@@ -162,6 +204,10 @@ export const useDevelopStore = create<DevelopState>((set) => ({
   skinStatus: SKIN_IDLE,
   cropAspect: "original",
   cropGuide: "thirds",
+  retouchMode: false,
+  brushRadius: DEFAULT_BRUSH,
+  retouchStatus: RETOUCH_IDLE,
+  retouchRetries: 0,
   ...untouched(),
 
   hydrate: (photoId, recipe) => set({ photoId, recipe, ...untouched() }),
@@ -171,6 +217,7 @@ export const useDevelopStore = create<DevelopState>((set) => ({
       recipe: defaultRecipe(),
       frame: null,
       histogram: null,
+      retouchMode: false,
       ...untouched(),
     }),
   setFrame: (frame) => set({ frame }),
@@ -233,7 +280,14 @@ export const useDevelopStore = create<DevelopState>((set) => ({
   setCreativeLut: (creativeLut) => set({ creativeLut }),
   setCreativeLutError: (creativeLutError) => set({ creativeLutError }),
 
-  enterCrop: () => set((s) => ({ cropMode: true, cropStart: s.recipe.crop, beforeMode: false })),
+  enterCrop: () =>
+    set((s) => ({
+      cropMode: true,
+      cropStart: s.recipe.crop,
+      beforeMode: false,
+      retouchMode: false,
+      retouchSelected: null,
+    })),
 
   finishCrop: () =>
     set((s) => {
@@ -266,6 +320,45 @@ export const useDevelopStore = create<DevelopState>((set) => ({
       cropGuide:
         CROP_GUIDES[(CROP_GUIDES.indexOf(s.cropGuide) + 1) % CROP_GUIDES.length] ?? "thirds",
     })),
+
+  enterRetouch: () =>
+    set((s) => ({
+      ...(s.cropMode
+        ? {
+            cropMode: false,
+            cropStart: null,
+            recipe: { ...s.recipe, crop: normalizeCrop(s.recipe.crop) },
+          }
+        : {}),
+      retouchMode: true,
+      beforeMode: false,
+    })),
+  finishRetouch: () => set({ retouchMode: false, retouchSelected: null }),
+  setBrushRadius: (radius) => set({ brushRadius: clampBrush(radius) }),
+  selectRetouch: (retouchSelected) => set({ retouchSelected }),
+  addRetouch: (op) =>
+    set((s) => ({
+      ...edited(s, { ...s.recipe, retouch_ops: [...retouchOf(s.recipe), op] }, "Xoá vật thể"),
+      retouchSelected: op.id,
+    })),
+  varyRetouch: (id) =>
+    set((s) => {
+      const ops = retouchOf(s.recipe).map((op) =>
+        op.id === id ? { ...op, variant: op.variant + 1 } : op,
+      );
+      return edited(s, { ...s.recipe, retouch_ops: ops }, "Xoá vật thể theo cách khác");
+    }),
+  removeRetouch: (id) =>
+    set((s) => {
+      const ops = retouchOf(s.recipe).filter((op) => op.id !== id);
+      return {
+        ...edited(s, { ...s.recipe, retouch_ops: ops }, "Khôi phục vật đã xoá"),
+        retouchSelected: null,
+      };
+    }),
+  setRetouchStatus: (retouchStatus) => set({ retouchStatus }),
+  retryRetouch: () => set((s) => ({ retouchRetries: s.retouchRetries + 1 })),
+
   setHistogram: (histogram) => set({ histogram }),
   setSkinStatus: (skinStatus) => set({ skinStatus }),
   requestSkin: () => set((s) => ({ skinRequests: s.skinRequests + 1 })),

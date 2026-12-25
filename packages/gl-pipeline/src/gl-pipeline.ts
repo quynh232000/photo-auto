@@ -31,6 +31,7 @@ import {
   type CropRect,
   type EditRecipe,
   type Lut3DData,
+  type RetouchTiles,
   type SkinMapData,
   type SourceImage,
   skinOf,
@@ -96,10 +97,36 @@ export interface GpuImage {
   readonly mask: WebGLTexture | null;
   /** Texture bản đồ da (dành cho pipeline); `null` = chưa có, phần chỉnh da của recipe chưa có tác dụng. */
   readonly skin: WebGLTexture | null;
+  /** Mask của ảnh khi chưa xoá vật nào, để trả lại (dành cho pipeline). */
+  readonly toneMask: ToneMaskData | null;
+  /** Các vùng đã xoá vật thể (dành cho pipeline); `null` = không có. */
+  readonly retouch: RetouchTiles | null;
+  /** Texture đang mang điểm ảnh **đã xoá** của `retouch` hay điểm ảnh gốc (dành cho pipeline). */
+  readonly retouchShown: boolean;
 }
 
 /** `GpuImage` nhìn từ bên trong pipeline: sửa được. */
 type ImageSlot = { -readonly [K in keyof GpuImage]: GpuImage[K] };
+
+/** Ảnh vừa nạp điểm, chưa có mask, bản đồ da hay vùng xoá nào. */
+function newSlot(
+  width: number,
+  height: number,
+  baselineEv: number,
+  texture: WebGLTexture,
+): ImageSlot {
+  return {
+    width,
+    height,
+    baselineEv,
+    texture,
+    mask: null,
+    skin: null,
+    toneMask: null,
+    retouch: null,
+    retouchShown: false,
+  };
+}
 
 /** Histogram đếm trên lưới điểm này trải đều cả ảnh. */
 const HIST_SAMPLE_SIZE = 256;
@@ -266,7 +293,8 @@ export class GlColorPipeline {
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     gl.texImage2D(gl.TEXTURE_2D, 0, internal, width, height, 0, format, type, data);
     if (internal === gl.RGBA16F) this.addMipmaps();
-    const slot: ImageSlot = { width, height, baselineEv, texture, mask: null, skin: null };
+    const slot = newSlot(width, height, baselineEv, texture);
+    slot.toneMask = toneMask;
     this.setMask(slot, toneMask);
     return slot;
   }
@@ -307,7 +335,8 @@ export class GlColorPipeline {
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y, width, rows, format, type, data, y * rowValues);
     }
     if (internal === gl.RGBA16F) this.addMipmaps();
-    const slot: ImageSlot = { width, height, baselineEv, texture, mask: null, skin: null };
+    const slot = newSlot(width, height, baselineEv, texture);
+    slot.toneMask = toneMask;
     this.setMask(slot, toneMask);
     return slot;
   }
@@ -374,7 +403,7 @@ export class GlColorPipeline {
     gl.deleteTexture(display);
     gl.bindTexture(gl.TEXTURE_2D, texture);
     this.addMipmaps();
-    return { width, height, baselineEv, texture, mask: null, skin: null };
+    return newSlot(width, height, baselineEv, texture);
   }
 
   /**
@@ -383,7 +412,66 @@ export class GlColorPipeline {
    * @param toneMask mask của chính ảnh đó, `null` = bỏ mask
    */
   setImageMask(image: GpuImage, toneMask: ToneMaskData | null): void {
-    this.setMask(image, toneMask);
+    const slot: ImageSlot = image;
+    slot.toneMask = toneMask;
+    if (!slot.retouchShown) this.setMask(slot, toneMask);
+  }
+
+  /**
+   * Đặt các vùng đã xoá vật thể của một ảnh `RGBA16F` đã nạp và hiện chúng ngay; điểm ảnh của lần đặt trước được
+   * trả về như gốc.
+   * @param image ảnh do pipeline này tạo từ `Uint16Array`
+   * @param retouch các vùng của chính ảnh đó, `null` = bỏ hết
+   */
+  setImageRetouch(image: GpuImage, retouch: RetouchTiles | null): void {
+    const slot: ImageSlot = image;
+    const old = slot.retouchShown ? slot.retouch : null;
+    slot.retouch = retouch;
+    slot.retouchShown = retouch !== null;
+    if (!old && !retouch) return;
+    // Trả hết các vùng cũ trước rồi mới dán: vùng cũ và vùng mới có thể chồng nhau.
+    if (old) this.uploadTiles(slot, old.regions, old.original);
+    if (retouch) this.uploadTiles(slot, retouch.regions, retouch.patched);
+    this.finishTiles(slot);
+  }
+
+  /**
+   * Hiện ảnh đã xoá vật thể hay ảnh gốc, để so sánh Trước/Sau. Không làm gì khi đang đúng như vậy, nên gọi được ở
+   * mỗi lần vẽ.
+   * @param image ảnh do pipeline này tạo
+   * @param shown `true` = ảnh đã xoá
+   */
+  showRetouch(image: GpuImage, shown: boolean): void {
+    const slot: ImageSlot = image;
+    if (!slot.retouch || slot.retouchShown === shown) return;
+    slot.retouchShown = shown;
+    const { regions, original, patched } = slot.retouch;
+    this.uploadTiles(slot, regions, shown ? patched : original);
+    this.finishTiles(slot);
+  }
+
+  /** Ghi điểm ảnh `RGBA16F` của các vùng, nối nhau trong `pixels`, lên mức nét nhất của texture. */
+  private uploadTiles(
+    slot: ImageSlot,
+    regions: RetouchTiles["regions"],
+    pixels: Uint16Array,
+  ): void {
+    const { gl } = this;
+    gl.bindTexture(gl.TEXTURE_2D, slot.texture);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    let at = 0;
+    for (const { x, y, width, height } of regions) {
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, width, height, gl.RGBA, gl.HALF_FLOAT, pixels, at);
+      at += width * height * 4;
+    }
+  }
+
+  /** Dựng lại các mức thu nhỏ và đổi mask cho khớp điểm ảnh vừa ghi. */
+  private finishTiles(slot: ImageSlot): void {
+    const { gl } = this;
+    gl.bindTexture(gl.TEXTURE_2D, slot.texture);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    this.setMask(slot, slot.retouchShown && slot.retouch ? slot.retouch.mask : slot.toneMask);
   }
 
   /**

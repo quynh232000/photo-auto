@@ -14,8 +14,8 @@ use crate::working::{JpegDecode, orient};
 use image::imageops::FilterType;
 use image::{DynamicImage, ImageBuffer, ImageDecoder, ImageReader, Rgb};
 use pa_color::{
-    ColorPipeline, EditRecipe, Engine, HighlightRecovery, Lut3D, Mat3, NOMINAL_BASELINE_EV, SRGB_TO_REC2020, SkinMap,
-    SkinTone, ToneMask, camera_to_rec2020, mul_vec,
+    ColorPipeline, EditRecipe, Engine, HighlightRecovery, Lut3D, Mat3, NOMINAL_BASELINE_EV, Patch, SRGB_TO_REC2020,
+    SkinMap, SkinTone, ToneMask, camera_to_rec2020, mul_vec,
 };
 use pa_raw::RawFile;
 use rayon::prelude::*;
@@ -67,13 +67,22 @@ pub struct RenderedOutput {
     pub bytes: u64,
 }
 
+/// Dữ liệu dựng sẵn cho riêng một ảnh mà recipe cần tới. Thiếu thì phần chỉnh tương ứng bị bỏ qua, nên bên gọi phải
+/// tự báo lỗi. Mặc định là không có gì.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PhotoLayers<'a> {
+    /// Bản đồ da, cần khi recipe có chỉnh da ([`pa_color::SkinRetouch::is_active`]).
+    pub skin: Option<&'a SkinMap>,
+    /// Miếng vá của `EditRecipe::retouch_ops`, theo đúng thứ tự.
+    pub patches: &'a [Patch],
+}
+
 /// Xuất một ảnh RAW full-size sang `dest_path` theo `recipe` và `profile`.
 ///
 /// `baseline_ev` là nền phơi sáng của ảnh ([`crate::measure_baseline`]); phải là đúng số mà màn Chỉnh màu
 /// dùng thì file xuất mới giống ảnh đã xem. Recipe engine 1 bỏ qua nó.
 ///
-/// `skin` là bản đồ da của ảnh, cần khi recipe có chỉnh da ([`pa_color::SkinRetouch::is_active`]); thiếu nó thì
-/// phần chỉnh da bị bỏ qua, nên bên gọi phải tự báo lỗi.
+/// `layers` là những gì dựng sẵn cho riêng ảnh này; xem [`PhotoLayers`].
 ///
 /// Luôn ghi vào file tạm `.tmp` rồi đổi tên để không bao giờ để lại file hỏng khi gián đoạn.
 ///
@@ -84,12 +93,20 @@ pub fn render_raw_to_file(
     recipe: &EditRecipe,
     baseline_ev: f32,
     creative_lut: Option<&Lut3D>,
-    skin: Option<&SkinMap>,
+    layers: PhotoLayers<'_>,
     dest_path: &Path,
     profile: &ExportProfile,
 ) -> Result<RenderedOutput> {
-    render_raw_to_file_timed(source_path, recipe, baseline_ev, creative_lut, skin, dest_path, profile)
-        .map(|(out, _)| out)
+    render_raw_to_file_timed(
+        source_path,
+        recipe,
+        baseline_ev,
+        creative_lut,
+        layers,
+        dest_path,
+        profile,
+    )
+    .map(|(out, _)| out)
 }
 
 /// Như [`render_raw_to_file`] nhưng trả thêm [`RenderTimings`] từng khâu (dùng cho benchmark
@@ -102,7 +119,7 @@ pub fn render_raw_to_file_timed(
     recipe: &EditRecipe,
     baseline_ev: f32,
     creative_lut: Option<&Lut3D>,
-    skin: Option<&SkinMap>,
+    layers: PhotoLayers<'_>,
     dest_path: &Path,
     profile: &ExportProfile,
 ) -> Result<(RenderedOutput, RenderTimings)> {
@@ -140,10 +157,11 @@ pub fn render_raw_to_file_timed(
         // Ảnh xoay 90°: đi theo cột đích trong mỗi dải để đọc nguồn theo hàng (liền bộ nhớ).
         column_order: orientation.swaps_axes(),
         baseline_ev,
-        skin: SkinTone::new(&recipe.skin, skin),
+        skin: SkinTone::new(&recipe.skin, layers.skin),
         fetch: &fetch,
     };
-    let (quantized, dst_w, dst_h) = render_color(&input, recipe, creative_lut, profile.format, &mut t);
+    let (quantized, dst_w, dst_h) =
+        render_patched(&input, layers.patches, recipe, creative_lut, profile.format, &mut t);
     drop(cam_rgb);
     t.color = t0.elapsed();
 
@@ -161,7 +179,7 @@ pub fn render_raw_to_file_timed(
 }
 
 /// Xuất một ảnh JPEG (chế độ `PreviewOnly`) qua cùng `ColorPipeline` sang `dest_path`. Recipe mặc định trả
-/// lại đúng ảnh gốc ([`JpegDecode`]). `skin`: như [`render_raw_to_file`].
+/// lại đúng ảnh gốc ([`JpegDecode`]). `layers`: như [`render_raw_to_file`].
 ///
 /// Khối EXIF của file nguồn được giữ nguyên trong file JPEG xuất (xem `crate::metadata`).
 ///
@@ -171,7 +189,7 @@ pub fn render_jpeg_to_file(
     source_path: &Path,
     recipe: &EditRecipe,
     creative_lut: Option<&Lut3D>,
-    skin: Option<&SkinMap>,
+    layers: PhotoLayers<'_>,
     dest_path: &Path,
     profile: &ExportProfile,
 ) -> Result<RenderedOutput> {
@@ -198,11 +216,12 @@ pub fn render_jpeg_to_file(
         },
         column_order: false,
         baseline_ev: NOMINAL_BASELINE_EV,
-        skin: SkinTone::new(&recipe.skin, skin),
+        skin: SkinTone::new(&recipe.skin, layers.skin),
         fetch: &fetch,
     };
     let mut t = RenderTimings::default();
-    let (quantized, dst_w, dst_h) = render_color(&input, recipe, creative_lut, profile.format, &mut t);
+    let (quantized, dst_w, dst_h) =
+        render_patched(&input, layers.patches, recipe, creative_lut, profile.format, &mut t);
 
     let source = source_exif.map_or(SourceMetadata::None, SourceMetadata::Exif);
     encode_quantized(
@@ -235,6 +254,38 @@ struct ColorInput<'a, F> {
     skin: Option<SkinTone<'a>>,
     /// Đọc điểm ảnh `(x, y)`; chỉ được gọi với toạ độ trong ảnh.
     fetch: &'a F,
+}
+
+/// [`render_color`] trên ảnh đã dán `patches`. Miếng vá ở Rec.2020 nên điểm ảnh được đổi sang đó trước khi dán; ảnh
+/// không có miếng vá thì giữ đường nhanh (gộp ma trận).
+fn render_patched<F: Fn(usize, usize) -> [f32; 3] + Sync>(
+    input: &ColorInput<'_, F>,
+    patches: &[Patch],
+    recipe: &EditRecipe,
+    creative_lut: Option<&Lut3D>,
+    format: ExportFormat,
+    t: &mut RenderTimings,
+) -> (Quantized, usize, usize) {
+    if patches.is_empty() {
+        return render_color(input, recipe, creative_lut, format, t);
+    }
+    let fetch = |x: usize, y: usize| {
+        let mut rgb = mul_vec(&input.to_rec2020, (input.fetch)(x, y));
+        for patch in patches {
+            patch.apply(x, y, &mut rgb);
+        }
+        rgb
+    };
+    let patched = ColorInput {
+        width: input.width,
+        height: input.height,
+        to_rec2020: IDENTITY,
+        column_order: input.column_order,
+        baseline_ev: input.baseline_ev,
+        skin: input.skin,
+        fetch: &fetch,
+    };
+    render_color(&patched, recipe, creative_lut, format, t)
 }
 
 /// Khâu màu dùng chung cho mọi loại nguồn: cắt/xoay theo recipe rồi chạy toàn bộ pipeline màu.
@@ -712,7 +763,15 @@ mod tests {
             metadata: metadata.clone(),
             ..ExportProfile::default()
         };
-        render_jpeg_to_file(&src, &EditRecipe::default(), None, None, &jpg, &prof_jpg).expect("xuất jpg");
+        render_jpeg_to_file(
+            &src,
+            &EditRecipe::default(),
+            None,
+            PhotoLayers::default(),
+            &jpg,
+            &prof_jpg,
+        )
+        .expect("xuất jpg");
         let (icc, exif, file) = read_back(&jpg);
         assert_eq!(icc.as_deref(), Some(srgb_profile()));
         let exif = exif.and_then(normalize_source_exif).expect("có EXIF");
@@ -725,7 +784,15 @@ mod tests {
             metadata,
             ..ExportProfile::default()
         };
-        render_jpeg_to_file(&src, &EditRecipe::default(), None, None, &tif, &prof_tif).expect("xuất tif");
+        render_jpeg_to_file(
+            &src,
+            &EditRecipe::default(),
+            None,
+            PhotoLayers::default(),
+            &tif,
+            &prof_tif,
+        )
+        .expect("xuất tif");
         // Đọc TIFF bằng `TiffDecoder` trực tiếp: qua `ImageReader::into_decoder`, `image` 0.25.10
         // trả `None` cho ICC của mọi file TIFF (Pillow/LittleCMS đọc được profile của ta).
         let file = std::fs::read(&tif).expect("đọc tif");
@@ -761,7 +828,7 @@ mod tests {
         let profile = ExportProfile::default();
         let render = |recipe: &EditRecipe, lut: Option<&Lut3D>, name: &str| {
             let out = dir.path().join(name);
-            render_jpeg_to_file(&src, recipe, lut, None, &out, &profile).expect("render");
+            render_jpeg_to_file(&src, recipe, lut, PhotoLayers::default(), &out, &profile).expect("render");
             mean_rb(&out)
         };
 
@@ -805,7 +872,11 @@ mod tests {
                 format: ExportFormat::Tiff16,
                 ..ExportProfile::default()
             };
-            render_jpeg_to_file(&src, recipe, None, map, &out, &profile).expect("render");
+            let layers = PhotoLayers {
+                skin: map,
+                patches: &[],
+            };
+            render_jpeg_to_file(&src, recipe, None, layers, &out, &profile).expect("render");
             let img = image::open(&out).expect("open").to_rgb16();
             move |x: u32| i32::from(img.get_pixel(x, 20)[1])
         };
@@ -828,6 +899,45 @@ mod tests {
         assert_eq!(cropped(50), edited(82));
     }
 
+    /// Miếng vá thay đúng vùng của nó, đi qua cùng pipeline màu, và bám theo ảnh khi cắt.
+    #[test]
+    fn patches_replace_their_area_before_the_color_steps() {
+        let dir = tempdir().expect("tempdir");
+        let src = dir.path().join("vá.tif");
+        image::RgbImage::from_fn(64, 48, |x, _| image::Rgb(if x < 32 { [200, 60, 60] } else { [120; 3] }))
+            .save(&src)
+            .expect("save src");
+        // Vá vùng (8..24, 10..20) bằng đúng màu xám của nửa phải.
+        let gray = JpegDecode::new(Engine::V2).scene([120; 3]);
+        let texel = [gray[0], gray[1], gray[2], 1.0].map(half::f16::from_f32);
+        let patch = Patch::new([64, 48], [8, 10], [16, 10], vec![texel; 160]).expect("vá");
+        let render = |recipe: &EditRecipe, patches: &[Patch], name: &str| {
+            let out = dir.path().join(name);
+            let profile = ExportProfile {
+                format: ExportFormat::Tiff16,
+                ..ExportProfile::default()
+            };
+            let layers = PhotoLayers { skin: None, patches };
+            render_jpeg_to_file(&src, recipe, None, layers, &out, &profile).expect("render");
+            image::open(&out).expect("open").to_rgb16()
+        };
+        let mut recipe = EditRecipe::default();
+        recipe.basic.exposure = 0.5;
+        let plain = render(&recipe, &[], "plain.tif");
+        let patched = render(&recipe, std::slice::from_ref(&patch), "patched.tif");
+        for (p, q) in patched.get_pixel(12, 15).0.iter().zip(patched.get_pixel(50, 15).0) {
+            assert!(p.abs_diff(q) < 80, "{p} {q}");
+        }
+        assert!(plain.get_pixel(4, 15)[0].abs_diff(patched.get_pixel(4, 15)[0]) < 8);
+        recipe.crop = Some(pa_color::CropRect {
+            x: 0.125,
+            w: 0.5,
+            ..pa_color::CropRect::default()
+        });
+        let cropped = render(&recipe, std::slice::from_ref(&patch), "cropped.tif");
+        assert_eq!(cropped.get_pixel(4, 15), patched.get_pixel(12, 15));
+    }
+
     /// Bật làm nét đầu ra thì cạnh trong ảnh (sau resize) tương phản hơn; tắt thì như cũ.
     #[test]
     fn output_sharpen_raises_edge_contrast() {
@@ -844,7 +954,15 @@ mod tests {
                 sharpen_output: sharpen,
                 ..ExportProfile::default()
             };
-            let r = render_jpeg_to_file(&src, &EditRecipe::default(), None, None, &out, &profile).expect("render");
+            let r = render_jpeg_to_file(
+                &src,
+                &EditRecipe::default(),
+                None,
+                PhotoLayers::default(),
+                &out,
+                &profile,
+            )
+            .expect("render");
             assert_eq!((r.width, r.height), (48, 32));
             let img = image::open(&out).expect("open").to_rgb16();
             // Độ chênh hai bên cạnh ở hàng giữa (cạnh nằm giữa cột 23 và 24).
@@ -880,7 +998,7 @@ mod tests {
         };
         let render = |recipe: &EditRecipe, name: &str| {
             let out = dir.path().join(name);
-            render_jpeg_to_file(&src, recipe, None, None, &out, &profile).expect("render");
+            render_jpeg_to_file(&src, recipe, None, PhotoLayers::default(), &out, &profile).expect("render");
             image::open(&out).expect("open").to_rgb16()
         };
         let mean = |img: &ImageBuffer<Rgb<u16>, Vec<u16>>, x0: u32| {
@@ -946,7 +1064,7 @@ mod tests {
             angle: 0.0,
         });
         let out = dir.path().join("right.jpg");
-        let r = render_jpeg_to_file(&src, &right, None, None, &out, &profile).expect("render");
+        let r = render_jpeg_to_file(&src, &right, None, PhotoLayers::default(), &out, &profile).expect("render");
         assert_eq!((r.width, r.height), (32, 24));
         let (red, blue) = mean_rb(&out);
         assert!(blue > red + 100.0, "nửa phải: r={red} b={blue}");
@@ -961,7 +1079,7 @@ mod tests {
             angle: 90.0,
         });
         let out = dir.path().join("turned.jpg");
-        let r = render_jpeg_to_file(&src, &turned, None, None, &out, &profile).expect("render");
+        let r = render_jpeg_to_file(&src, &turned, None, PhotoLayers::default(), &out, &profile).expect("render");
         assert_eq!((r.width, r.height), (48, 64));
         // Xoay theo chiều kim đồng hồ: nửa trái (đỏ) của ảnh gốc lên nửa trên.
         let img = image::open(&out).expect("open").to_rgb8();

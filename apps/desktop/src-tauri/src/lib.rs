@@ -23,6 +23,7 @@ mod presets;
 mod project_settings;
 mod protocol;
 mod proxy;
+mod retouch;
 mod sidecar;
 mod skin;
 mod state;
@@ -66,6 +67,8 @@ pub fn run() {
             commands::jobs_counts,
             commands::develop_prepare_frame,
             commands::develop_skin_map,
+            commands::develop_retouch,
+            commands::develop_retouch_prepare,
             commands::develop_get_recipe,
             commands::develop_save_recipe,
             commands::engine_status,

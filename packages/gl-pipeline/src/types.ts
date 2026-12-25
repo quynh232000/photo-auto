@@ -101,6 +101,31 @@ export interface SkinRetouch {
   even: number;
 }
 
+/** Một nét cọ trên ảnh đã xoay theo EXIF, chưa cắt. */
+export interface BrushStroke {
+  /** Bán kính cọ, theo tỉ lệ cạnh dài của ảnh. */
+  radius: number;
+  /** Nét khoanh tròn quanh vật: phần bên trong cũng được chọn. */
+  fill: boolean;
+  /** Các điểm `[x, y]` nối tiếp nhau, 0..1 theo chiều rộng và chiều cao ảnh. */
+  points: Array<[number, number]>;
+}
+
+/** Một lần xoá vật thể (05-pipeline-spec §6.2). */
+export interface InpaintOp {
+  /** Loại phép sửa. */
+  kind: "inpaint";
+  /** Định danh trong recipe. */
+  id: string;
+  /** Các nét cọ tạo thành vùng cần xoá. */
+  strokes: BrushStroke[];
+  /** Lần thử thứ mấy (từ 0); mỗi lần cho một kết quả khác. */
+  variant: number;
+}
+
+/** Một phép sửa điểm ảnh; các phép áp lần lượt, phép sau thấy kết quả của phép trước. */
+export type RetouchOp = InpaintOp;
+
 /** Tham chiếu LUT sáng tạo (`.cube`, bước 10). */
 export interface LutRef {
   /** Băm hoặc định danh LUT. */
@@ -147,6 +172,8 @@ export interface EditRecipe {
   lut_ref: LutRef | null;
   /** Làm mịn da và đều màu da; recipe lưu trước khi có công cụ này thì thiếu (xem `skinOf`). */
   skin?: SkinRetouch;
+  /** Các lần xoá vật thể của riêng ảnh này; recipe lưu trước khi có công cụ này thì thiếu (xem `retouchOf`). */
+  retouch_ops?: RetouchOp[];
   /** Vùng cắt/xoay nếu có. */
   crop: CropRect | null;
 }
@@ -185,6 +212,30 @@ export interface SkinMapData {
   data: Uint8Array;
 }
 
+/** Một vùng chữ nhật của ảnh (px). */
+export interface TileRegion {
+  /** Cột đầu. */
+  x: number;
+  /** Hàng đầu. */
+  y: number;
+  /** Rộng. */
+  width: number;
+  /** Cao. */
+  height: number;
+}
+
+/** Các vùng của ảnh làm việc bị phép xoá vật thể thay đổi, do Rust dựng sẵn. */
+export interface RetouchTiles {
+  /** Các vùng; có thể chồng nhau. */
+  regions: readonly TileRegion[];
+  /** `RGBA16F` của mọi vùng theo thứ tự `regions`, khi chưa xoá gì. */
+  original: Uint16Array;
+  /** Như `original`, sau khi áp **mọi** phép xoá: chỗ hai vùng chồng nhau thì hai bên giống nhau. */
+  patched: Uint16Array;
+  /** Mask Highlights / Shadows của ảnh đã xoá. */
+  mask: ToneMaskData;
+}
+
 /** Ảnh nguồn Rec.2020 tuyến tính để nạp lên GPU, hàng trên cùng trước. */
 export interface SourceImage {
   /** Số cột (px). */
@@ -216,6 +267,13 @@ export function skinOf(recipe: Pick<EditRecipe, "skin">): SkinRetouch {
 export function hasSkinRetouch(recipe: Pick<EditRecipe, "skin">): boolean {
   const { smooth, even } = skinOf(recipe);
   return smooth > 0 || even > 0;
+}
+
+const NO_RETOUCH: readonly RetouchOp[] = [];
+
+/** Các lần xoá vật thể của một recipe. Trả cùng một mảng rỗng khi không có, nên so được bằng tham chiếu. */
+export function retouchOf(recipe: Pick<EditRecipe, "retouch_ops">): readonly RetouchOp[] {
+  return recipe.retouch_ops ?? NO_RETOUCH;
 }
 
 /** Tạo một `EditRecipe` mặc định (không chỉnh gì) ở engine hiện tại. */
@@ -264,6 +322,7 @@ export function defaultRecipe(): EditRecipe {
     },
     lut_ref: null,
     skin: { smooth: 0, even: 0 },
+    retouch_ops: [],
     crop: null,
   };
 }

@@ -11,11 +11,15 @@
  *
  * Bản đồ làm mịn da chỉ tải khi có người cần ({@link PhotoImages.loadSkin}), và sống cùng bản đầy đủ của ảnh.
  *
+ * Vật thể đã xoá ({@link PhotoImages.retouch}) dán thẳng lên bản đầy đủ. Mở một ảnh đã xoá vật từ trước thì miếng vá
+ * lấy từ cache và dán xong mới cho ảnh lên màn hình, nên không thấy vật vừa xoá nháy qua.
+ *
  * Lượt tải dở của ảnh vẫn còn cần thì chạy tiếp chứ không bắt đầu lại. Ảnh lâu không xem bị bỏ khi vượt
  * {@link MAX_BYTES}.
  */
-import type { GlColorPipeline, GpuImage } from "@photo-auto/gl-pipeline";
-import type { PhotoSource } from "./photo-source";
+import type { GlColorPipeline, GpuImage, RetouchOp } from "@photo-auto/gl-pipeline";
+import { deepEqual } from "@/core/lib/deep-equal";
+import type { PhotoSource, RetouchPixels } from "./photo-source";
 
 /** Bản đồ làm mịn da của một ảnh đang ở bước nào. */
 export type SkinStatus =
@@ -30,6 +34,16 @@ export type SkinStatus =
   /** Không tìm được; `message` hiện được cho người dùng. */
   | { readonly state: "error"; readonly message: string };
 
+/** Việc xoá vật thể trên bản đầy đủ của một ảnh. */
+export interface RetouchStatus {
+  /** Các lần xoá đang có trên hình. */
+  readonly shown: readonly RetouchOp[];
+  /** Đang dựng phần còn lại. */
+  readonly busy: boolean;
+  /** Lần xoá không dựng được và lý do, hiện được cho người dùng. */
+  readonly error: { readonly opId: string | null; readonly message: string } | null;
+}
+
 /** Hình hiện có của một ảnh. Mỗi thay đổi là một đối tượng mới, nên so được bằng tham chiếu. */
 export interface PhotoImage {
   /** Bản nháp. Khi bản đầy đủ của ảnh đang mở vừa tới, bản nháp còn đó cho tới {@link PhotoImages.dropDraft}. */
@@ -40,13 +54,24 @@ export interface PhotoImage {
   readonly error: string | null;
   /** Bản đồ làm mịn da của bản đầy đủ. */
   readonly skin: SkinStatus;
+  /** Các vật thể đã xoá khỏi bản đầy đủ. */
+  readonly retouch: RetouchStatus;
 }
 
 /** Chưa ai cần bản đồ da. */
 export const SKIN_IDLE: SkinStatus = { state: "idle" };
 
+/** Chưa xoá vật nào. */
+export const RETOUCH_IDLE: RetouchStatus = { shown: [], busy: false, error: null };
+
 /** Chưa có gì. */
-export const NO_IMAGE: PhotoImage = { draft: null, full: null, error: null, skin: SKIN_IDLE };
+export const NO_IMAGE: PhotoImage = {
+  draft: null,
+  full: null,
+  error: null,
+  skin: SKIN_IDLE,
+  retouch: RETOUCH_IDLE,
+};
 
 /** Bộ nhớ đồ hoạ dành cho hình: khoảng 6 ảnh 24 MP, hoặc 2 ảnh 61 MP. */
 const MAX_BYTES = 384 * 1024 * 1024;
@@ -68,11 +93,24 @@ interface Entry {
   fullJob: Promise<void> | null;
   /** Đã thử tải bản nháp; có thể không dùng được. */
   draftTried: boolean;
+  /** Các vật cần xoá theo recipe mới nhất. */
+  ops: readonly RetouchOp[];
+  /** Số thứ tự của lượt xoá vật thể gửi đi sau cùng, và của lượt đang hiện: kết quả về trễ thì bỏ. */
+  retouchSent: number;
+  retouchShown: number;
+  /** Số thứ tự của lượt tìm vùng da sau cùng. */
+  skinSent: number;
   /** Huỷ các lượt tải của ảnh này. */
   abort: AbortController;
 }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** `ops` bắt đầu bằng đúng những lần xoá trong `head`. */
+const startsWith = (ops: readonly RetouchOp[], head: readonly RetouchOp[]) =>
+  head.length <= ops.length && head.every((op, i) => deepEqual(op, ops[i]));
 
 /** Bộ nhớ đồ hoạ của một ảnh trên GPU (byte). */
 const bytesOf = (image: GpuImage | null) =>
@@ -151,21 +189,94 @@ export class PhotoImages {
     const full = entry?.image.full;
     if (!entry || !full) return;
     if (entry.image.skin.state !== "idle" && entry.image.skin.state !== "error") return;
-    const { signal } = entry.abort;
     this.update(entry, { skin: { state: "loading" } });
-    void (async () => {
-      let skin: SkinStatus;
-      try {
-        const map = await entry.source.loadSkin(signal);
-        if (signal.aborted) return;
-        if (map) this.pipeline.setImageSkin(full, map);
-        skin = { state: map ? "ready" : "no-face" };
-      } catch (e) {
-        if (signal.aborted) return;
-        skin = { state: "error", message: e instanceof Error ? e.message : String(e) };
-      }
-      this.update(entry, { skin });
-    })();
+    void this.fillSkin(entry, full);
+  }
+
+  /** Tìm vùng da trên ảnh đang hiện rồi đặt lên `full`. Bản đồ đang có vẫn dùng cho tới khi bản mới về. */
+  private async fillSkin(entry: Entry, full: GpuImage): Promise<void> {
+    const { signal } = entry.abort;
+    const turn = ++entry.skinSent;
+    let skin: SkinStatus;
+    try {
+      const map = await entry.source.loadSkin(signal, entry.image.retouch.shown);
+      if (signal.aborted || turn !== entry.skinSent) return;
+      this.pipeline.setImageSkin(full, map);
+      skin = { state: map ? "ready" : "no-face" };
+    } catch (e) {
+      if (signal.aborted || turn !== entry.skinSent) return;
+      skin = { state: "error", message: messageOf(e) };
+    }
+    this.update(entry, { skin });
+  }
+
+  /**
+   * Đặt các vật cần xoá khỏi một ảnh; phần chưa có thì dựng, kết quả báo qua {@link PhotoImage.retouch}. Gọi lại với
+   * danh sách như cũ thì không làm gì. Chưa có bản đầy đủ thì ghi nhớ, dựng ngay khi có.
+   * @param key khoá hình
+   * @param ops các lần xoá theo recipe đang hiện
+   * @param again thử lại lần vừa lỗi
+   */
+  retouch(key: string, ops: readonly RetouchOp[], again = false): void {
+    const entry = this.entries.get(key);
+    if (!entry) return;
+    const { busy, error, shown } = entry.image.retouch;
+    const same = deepEqual(ops, entry.ops);
+    entry.ops = ops;
+    if (!entry.image.full) return;
+    if (!again && same && (busy || error || shown.length === ops.length)) return;
+    void this.fillRetouch(entry, entry.image.full);
+  }
+
+  /** Dựng các vùng xoá của `entry.ops` rồi dán lên `full`. */
+  private async fillRetouch(entry: Entry, full: GpuImage): Promise<void> {
+    const { ops } = entry;
+    const { signal } = entry.abort;
+    const turn = ++entry.retouchSent;
+    if (ops.length === 0) {
+      this.showRetouch(entry, full, turn, ops, { tiles: null, failed: null });
+      return;
+    }
+    this.update(entry, { retouch: { ...entry.image.retouch, busy: true, error: null } });
+    try {
+      const pixels = await entry.source.loadRetouch(signal, ops, false);
+      if (!signal.aborted) this.showRetouch(entry, full, turn, ops, pixels);
+    } catch (e) {
+      if (signal.aborted || turn !== entry.retouchSent) return;
+      const error = { opId: null, message: messageOf(e) };
+      this.update(entry, { retouch: { ...entry.image.retouch, busy: false, error } });
+    }
+  }
+
+  /**
+   * Dán kết quả của lượt `turn`. Người dùng xoá tiếp vật khác trong lúc chờ thì vẫn dán phần đã xong; đã hoàn tác
+   * hoặc đã có kết quả mới hơn thì bỏ.
+   */
+  private showRetouch(
+    entry: Entry,
+    full: GpuImage,
+    turn: number,
+    ops: readonly RetouchOp[],
+    { tiles, failed }: RetouchPixels,
+  ): void {
+    const latest = turn === entry.retouchSent;
+    const shown = failed ? ops.slice(0, failed.op) : ops;
+    if (turn < entry.retouchShown || !startsWith(entry.ops, shown)) return;
+    entry.retouchShown = turn;
+    const before = entry.image.retouch.shown;
+    this.pipeline.setImageRetouch(full, tiles);
+    this.update(entry, {
+      retouch: {
+        shown,
+        busy: !latest,
+        error:
+          latest && failed ? { opId: ops[failed.op]?.id ?? null, message: failed.message } : null,
+      },
+    });
+    // Da được làm mịn trên ảnh đã xoá vật, nên bản đồ da phải tính lại.
+    if (entry.image.skin.state !== "idle" && !deepEqual(before, shown)) {
+      void this.fillSkin(entry, full);
+    }
   }
 
   /** Bỏ bản nháp của một ảnh đã có bản đầy đủ. */
@@ -231,15 +342,35 @@ export class PhotoImages {
       try {
         const pixels = await entry.source.loadFull(signal, (bytes) => this.fits(entry, bytes));
         if (!pixels) return;
+        const { ops } = entry;
+        // Miếng vá có sẵn thì dán trước khi ảnh lên màn hình; không lấy được thì dựng sau.
+        const ready =
+          ops.length > 0
+            ? entry.source.loadRetouch(signal, ops, true).catch(() => null)
+            : Promise.resolve(null);
         const full = await this.pipeline.createImageSmoothly(pixels.image, pixels.mask, signal);
         if (!full) return;
-        this.update(entry, { full, error: null });
+        const patched = await ready;
+        if (signal.aborted) {
+          this.pipeline.deleteImage(full);
+          return;
+        }
+        let shown: readonly RetouchOp[] = [];
+        if (patched?.tiles) {
+          this.pipeline.setImageRetouch(full, patched.tiles);
+          shown = patched.failed ? ops.slice(0, patched.failed.op) : ops;
+        }
+        this.update(entry, { full, error: null, retouch: { shown, busy: false, error: null } });
+        // Ảnh kề chưa cần: khi nó được mở mới dựng phần còn thiếu.
+        if (entry.source.key === this.wanted[0] && !deepEqual(shown, entry.ops)) {
+          void this.fillRetouch(entry, full);
+        }
         // Ảnh chưa hiện thì không cần chuyển cảnh từ bản nháp.
         if (entry.source.key !== this.wanted[0]) this.dropDraft(entry.source.key);
         this.evict();
       } catch (e) {
         if (signal.aborted) return;
-        this.update(entry, { error: e instanceof Error ? e.message : String(e) });
+        this.update(entry, { error: messageOf(e) });
       } finally {
         // Đã huỷ thì `fullJob` có thể là lượt tải mới hơn.
         if (!signal.aborted) entry.fullJob = null;
@@ -266,6 +397,10 @@ export class PhotoImages {
       draftJob: null,
       fullJob: null,
       draftTried: false,
+      ops: source.retouchOps,
+      retouchSent: 0,
+      retouchShown: 0,
+      skinSent: 0,
       abort: new AbortController(),
     };
     entry.source = source;
@@ -282,6 +417,8 @@ export class PhotoImages {
     entry.fullJob = null;
     entry.draftTried = entry.image.draft !== null;
     if (entry.image.skin.state === "loading") entry.image = { ...entry.image, skin: SKIN_IDLE };
+    const { shown, busy } = entry.image.retouch;
+    if (busy) entry.image = { ...entry.image, retouch: { shown, busy: false, error: null } };
   }
 
   /**

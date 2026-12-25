@@ -8,3 +8,5 @@ Các báo cáo tổng kết theo mốc (đọc một lần để ra quyết đ�
 | [phase-2-export-bench.md](./phase-2-export-bench.md) | tốc độ xuất full-size qua từng bước tối ưu, số liệu từng file trong `data/` |
 | [embedding-model.md](./embedding-model.md) | thay CLIP bằng MobileNetV3: so ứng viên, ngưỡng gom nhóm, tốc độ, ảnh hưởng tới dự án cũ |
 | [phase-4-normalize.md](./phase-4-normalize.md) | độ đều sáng và màu trong cảnh của Smart Normalize, tốc độ, việc cần quyết định |
+| [phase-6-skin.md](./phase-6-skin.md) | làm mịn da: chất lượng xem bằng mắt, tốc độ, giới hạn |
+| [phase-6-object-removal.md](./phase-6-object-removal.md) | xoá vật thể: chọn model, chất lượng, tốc độ, giới hạn |

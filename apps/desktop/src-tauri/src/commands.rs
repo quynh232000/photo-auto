@@ -19,6 +19,7 @@ use crate::normalize::{
 };
 use crate::presets::{self, PresetItem};
 use crate::project_settings::{self, ProjectSettings, ProjectSettingsPatch};
+use crate::retouch::{self, FramePatches, Region, Retouched};
 use crate::sidecar::{self, RestoreReport, SidecarCandidate};
 use crate::skin;
 use crate::state::{AppState, OpenProjectInfo};
@@ -26,7 +27,7 @@ use pa_catalog::{
     ColorLabel, Flag, FlagSource, HistoryEntry, JobCounts, JobGroupId, Page, Photo, PhotoFilter, PhotoId, Source,
     SourceId, StoredRecipe,
 };
-use pa_color::{EditRecipe, Engine, Lut3D, SCHEMA_VERSION};
+use pa_color::{EditRecipe, Engine, Lut3D, RetouchOp, SCHEMA_VERSION};
 use pa_render::ExportProfile;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -345,7 +346,8 @@ pub async fn develop_prepare_frame(
 /// Chuẩn bị bản đồ làm mịn da của một ảnh và trả nơi tải (`RGBA8`); `None` khi ảnh không có khuôn mặt nào để
 /// chỉnh. Lần đầu mất khoảng một giây, cộng vài giây nếu AI chưa chạy; sau đó đọc từ cache.
 ///
-/// `engine_version`: của recipe sắp vẽ, như [`develop_prepare_frame`].
+/// - `engine_version`: của recipe sắp vẽ, như [`develop_prepare_frame`].
+/// - `ops`: những vật đã xoá, để bản đồ dựng trên ảnh đã xoá.
 ///
 /// # Errors
 /// Không đọc được file gốc, thiếu model tách da, hoặc AI không chạy được; hiện được cho người dùng.
@@ -354,6 +356,7 @@ pub async fn develop_skin_map(
     state: State<'_, AppState>,
     photo_id: PhotoId,
     engine_version: String,
+    ops: Vec<RetouchOp>,
 ) -> Result<Option<ArrayLink>, String> {
     let catalog = state.catalog().await?;
     let photo = catalog.photo(photo_id).await.map_err(|e| e.to_string())?;
@@ -363,10 +366,12 @@ pub async fn develop_skin_map(
     let (service, paths) = (state.ai(), catalog.paths().clone());
     // Người dùng có thể vừa bổ sung model rồi bấm Thử lại.
     service.allow_retry();
-    let name = develop::cache_name(&photo, Engine::of(&engine_version));
-    let map = tokio::task::spawn_blocking(move || {
+    let (map, name) = tokio::task::spawn_blocking(move || {
         let engine = Engine::of(&engine_version);
-        skin::ensure(&photo, &paths, engine, baseline_ev, faces, &service)
+        // Chỉ dùng miếng vá có sẵn: giao diện dựng chúng trước rồi mới hỏi bản đồ da.
+        let retouched = retouch::ensure(&photo, &paths, engine, baseline_ev, &ops, None);
+        let name = retouch::layered_name(&develop::cache_name(&photo, engine), &retouched.tag);
+        skin::ensure(&photo, &paths, engine, baseline_ev, faces, &retouched, &service).map(|map| (map, name))
     })
     .await
     .map_err(|e| e.to_string())??;
@@ -375,6 +380,105 @@ pub async fn develop_skin_map(
     }
     let server = state.frame_server().await?;
     Ok(Some(server.skin_link(&catalog.paths().skin, &name, &map)))
+}
+
+/// Ảnh đang mở sau khi xoá các vật; khớp kiểu `RetouchReply` ở `modules/develop/types`.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RetouchReply {
+    /// Các vùng của ảnh làm việc đã thay đổi.
+    pub regions: Vec<Region>,
+    /// `RGBA16F` của mọi vùng khi chưa xoá, rồi của mọi vùng sau khi xoá; `None` khi không có vùng nào.
+    pub pixels: Option<ArrayLink>,
+    /// Mask Highlights / Shadows của ảnh đã xoá, `RG32F`.
+    pub mask: Option<ArrayLink>,
+    /// Lần xoá không dựng được; những lần đứng sau nó cũng chưa có trong kết quả.
+    pub failed: Option<retouch::Failure>,
+}
+
+/// Xoá các vật thể `ops` khỏi ảnh đang mở và trả các vùng phải vẽ lại. Mỗi vùng mới mất khoảng một tới vài giây, lần
+/// đầu cộng thêm thời gian nạp model; vùng đã xoá trước đó đọc từ cache.
+///
+/// - `engine_version`: của recipe sắp vẽ, như [`develop_prepare_frame`].
+/// - `cached_only`: chỉ lấy những gì có sẵn, không chờ AI (dùng lúc mở ảnh); thiếu thì báo ở `failed`.
+///
+/// # Errors
+/// Không đọc được file gốc hoặc catalog. Lỗi của AI nằm ở `failed`, để những vật đã xoá được vẫn hiện.
+#[tauri::command]
+pub async fn develop_retouch(
+    state: State<'_, AppState>,
+    photo_id: PhotoId,
+    engine_version: String,
+    ops: Vec<RetouchOp>,
+    cached_only: bool,
+) -> Result<RetouchReply, String> {
+    let catalog = state.catalog().await?;
+    let photo = catalog.photo(photo_id).await.map_err(|e| e.to_string())?;
+    let known = baseline::fill(&catalog, std::slice::from_ref(&photo), baseline::Depth::Full).await?;
+    let baseline_ev = known.get(&photo).unwrap_or(pa_color::NOMINAL_BASELINE_EV);
+    let (service, paths) = (state.ai(), catalog.paths().clone());
+    if !cached_only {
+        // Người dùng có thể vừa bổ sung model rồi bấm Thử lại.
+        service.allow_retry();
+    }
+    let server = state.frame_server().await?.clone();
+    let reply = tokio::task::spawn_blocking(move || {
+        let engine = Engine::of(&engine_version);
+        let ai = (!cached_only).then_some(&*service);
+        let Retouched { patches, failed, .. } = retouch::ensure(&photo, &paths, engine, baseline_ev, &ops, ai);
+        if patches.is_empty() {
+            return Ok(RetouchReply {
+                regions: Vec::new(),
+                pixels: None,
+                mask: None,
+                failed,
+            });
+        }
+        let read = |frame: &develop::WorkingFrame| FramePatches::new(frame, &patches);
+        let shown = match server.with_frame(&develop::cache_name(&photo, engine), read) {
+            Some(shown) => shown,
+            None => read(&develop::prepare_working_frame(&photo, &paths, engine)?),
+        };
+        let mask = &shown.mask;
+        Ok::<_, String>(RetouchReply {
+            mask: Some(server.put_blob(mask.width as u32, mask.height as u32, mask.to_le_bytes())),
+            pixels: Some(server.put_blob((shown.pixels.len() / 8) as u32, 1, shown.pixels)),
+            regions: shown.regions,
+            failed,
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    if !cached_only {
+        tokio::spawn(retouch::release_when_idle());
+    }
+    reply
+}
+
+/// Nạp sẵn ảnh cỡ gốc và model để lần xoá vật thể đầu tiên không phải chờ. Trả khi nạp xong.
+///
+/// - `engine_version`: của recipe sắp vẽ, như [`develop_prepare_frame`].
+///
+/// # Errors
+/// Lỗi catalog. Không nạp được thì chỉ ghi log: lần xoá thật sẽ báo.
+#[tauri::command]
+pub async fn develop_retouch_prepare(
+    state: State<'_, AppState>,
+    photo_id: PhotoId,
+    engine_version: String,
+) -> Result<(), String> {
+    let photo = state
+        .catalog()
+        .await?
+        .photo(photo_id)
+        .await
+        .map_err(|e| e.to_string())?;
+    let service = state.ai();
+    tokio::task::spawn_blocking(move || retouch::warm_up(&photo, Engine::of(&engine_version), &service))
+        .await
+        .map_err(|e| e.to_string())?;
+    tokio::spawn(retouch::release_when_idle());
+    Ok(())
 }
 
 /// Lấy recipe đã lưu của một ảnh (`None` nếu chưa chỉnh).

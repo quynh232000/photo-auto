@@ -7,6 +7,7 @@
 //!   cache/thumbs/               thumbnail 320 px
 //!   cache/previews/             preview 2048 px
 //!   cache/skin/                 bản đồ làm mịn da (PNG)
+//!   cache/retouch/              miếng vá của các vật đã xoá
 //!   cache/develop/              ảnh làm việc f16 nén zstd (LRU)
 //!   cache/normalize/            ảnh đo thu nhỏ của Smart Normalize
 //!   masks/                      mask AI và mask cọ
@@ -42,6 +43,8 @@ pub struct CatalogPaths {
     pub normalize: PathBuf,
     /// Bản đồ làm mịn da.
     pub skin: PathBuf,
+    /// Miếng vá của các vật đã xoá.
+    pub retouch: PathBuf,
     /// Mask.
     pub masks: PathBuf,
 }
@@ -58,6 +61,7 @@ impl CatalogPaths {
             develop: cache.join("develop"),
             normalize: cache.join("normalize"),
             skin: cache.join("skin"),
+            retouch: cache.join("retouch"),
             masks: root.join("masks"),
         }
     }
@@ -71,6 +75,7 @@ impl CatalogPaths {
             &self.develop,
             &self.normalize,
             &self.skin,
+            &self.retouch,
             &self.masks,
         ] {
             std::fs::create_dir_all(d).map_err(|source| CatalogError::Io {

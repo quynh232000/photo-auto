@@ -97,8 +97,10 @@ pub fn save_preset(
     project_root: &Path,
     name: &str,
     include_wb_exposure: bool,
-    recipe: EditRecipe,
+    mut recipe: EditRecipe,
 ) -> Result<PresetItem, String> {
+    // Vị trí các vật đã xoá chỉ đúng với ảnh đang chỉnh.
+    recipe.retouch_ops.clear();
     let trimmed = name.trim();
     if trimmed.is_empty() {
         return Err("Tên preset không được để trống".to_string());

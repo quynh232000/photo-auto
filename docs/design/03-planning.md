@@ -143,7 +143,8 @@ P7 Body reshape                                                       ███�
 - **Phụ thuộc:** v1.0.
 - **Tiến độ:**
   - **2026-12-24, làm mịn da:** hai thanh Làm mịn và Đều màu trong màn Chỉnh màu, có trong bản xuất. Đặc tả: [05 §6.1](./05-pipeline-spec.md#61-làm-mịn-da); số đo: [báo cáo](../reports/phase-6-skin.md).
-  - Còn lại: cọ mask, xoá vật thể (LaMa), đóng gói model retouch, photographer đánh giá.
+  - **2026-12-25, xoá vật thể:** cọ tô hoặc khoanh trong màn Chỉnh màu (`Q`), thử cách khác, khôi phục từng vùng, có trong bản xuất. Khoảng 1 giây mỗi vật trên máy dev. Đặc tả: [05 §6.2](./05-pipeline-spec.md#62-xoá-vật-thể); số đo: [báo cáo](../reports/phase-6-object-removal.md).
+  - Còn lại: đóng gói model retouch, photographer đánh giá, kiểm trên máy tham chiếu.
 
 ### Phase 7 — Body reshape hàng loạt (6–8 tuần)
 - **Mục tiêu:** bóp eo/kéo chân theo mức cài đặt mà không làm cong hậu cảnh.

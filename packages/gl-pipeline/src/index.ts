@@ -17,6 +17,7 @@ export {
 export { BAKE_LUT_FRAG, DISPLAY_FRAG, FULLSCREEN_VERT } from "./shaders";
 export {
   type BasicAdjust,
+  type BrushStroke,
   type CropRect,
   defaultRecipe,
   type EditRecipe,
@@ -24,14 +25,19 @@ export {
   type HslAdjust,
   type HslBand,
   hasSkinRetouch,
+  type InpaintOp,
   type Lut3DData,
   type LutRef,
   type NormalizeAdjust,
   type ParametricCurve,
+  type RetouchOp,
+  type RetouchTiles,
+  retouchOf,
   type SkinMapData,
   type SkinRetouch,
   type SourceImage,
   skinOf,
+  type TileRegion,
   type ToneCurve,
   type ToneMaskData,
 } from "./types";

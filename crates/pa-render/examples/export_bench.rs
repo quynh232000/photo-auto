@@ -25,7 +25,9 @@
 //! và bị xoá sau mỗi lượt.
 
 use pa_color::{EditRecipe, HslBand, NOMINAL_BASELINE_EV};
-use pa_render::{ExportFormat, ExportProfile, OutputSharpen, RenderTimings, SharpenMedium, render_raw_to_file_timed};
+use pa_render::{
+    ExportFormat, ExportProfile, OutputSharpen, PhotoLayers, RenderTimings, SharpenMedium, render_raw_to_file_timed,
+};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -112,7 +114,7 @@ fn main() {
                             &recipe,
                             NOMINAL_BASELINE_EV,
                             None,
-                            None,
+                            PhotoLayers::default(),
                             &dest,
                             &args.profile,
                         ) {
@@ -152,7 +154,15 @@ fn sequential_pass(args: &Args, files: &[PathBuf], recipe: &EditRecipe) {
     let mut sum_mp = 0.0f64;
     for (i, path) in files.iter().enumerate() {
         let dest = args.out.join(format!("seq_{i:04}.{}", args.profile.format.extension()));
-        match render_raw_to_file_timed(path, recipe, NOMINAL_BASELINE_EV, None, None, &dest, &args.profile) {
+        match render_raw_to_file_timed(
+            path,
+            recipe,
+            NOMINAL_BASELINE_EV,
+            None,
+            PhotoLayers::default(),
+            &dest,
+            &args.profile,
+        ) {
             Ok((_, t)) => {
                 let mp = t.pixels as f64 / 1e6;
                 let name = path

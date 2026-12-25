@@ -106,6 +106,20 @@ pub const SKIN_SEGMENTER: ModelSpec = ModelSpec {
     source: "MediaPipe image_segmenter/selfie_multiclass_256x256 (chuyển sang ONNX bằng tools/model-export)",
 };
 
+/// LaMa (big-lama): dựng lại vùng ảnh bị che, đầu vào cố định 512×512. Không thuộc [`CULLING_MODELS`]: chỉ nạp khi
+/// người dùng xoá vật thể lần đầu. Bản ONNX gốc không chạy được trên DirectML nên đồ thị được viết lại bằng
+/// `tools/model-export/fix_lama.py` (lệch bản gốc tối đa 1,6e-3 trên thang 0..255).
+pub const INPAINTER: ModelSpec = ModelSpec {
+    name: "lama",
+    version: "big-512",
+    file: "lama_512.onnx",
+    sha256: "c12a1e8233f6344d0b450bf0f42c2e401d989ea5e9ce87e2449a3c72189b7f19",
+    size: 209_035_188,
+    input_edge: 512,
+    license: "Apache-2.0",
+    source: "advimman/lama (big-lama), ONNX: Carve/LaMa-ONNX, tools/model-export/fix_lama.py",
+};
+
 /// Các model của gói culling (05 §8, gói `core`).
 pub const CULLING_MODELS: [ModelSpec; 4] = [YUNET, FACE_LANDMARKER, FACE_BLENDSHAPES, IMAGE_EMBEDDING];
 

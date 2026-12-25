@@ -134,8 +134,8 @@ fn write_cache(path: &Path, frame: &WorkingFrame) {
     }
 }
 
-/// Ghi nhận khung ảnh vừa được mở, để [`trim_cache`] giữ nó lại lâu hơn.
-fn touch(path: &Path) {
+/// Ghi nhận file cache vừa được dùng, để [`trim_cache`] giữ nó lại lâu hơn.
+pub fn touch(path: &Path) {
     if let Ok(file) = File::options().write(true).open(path) {
         let _ = file.set_modified(SystemTime::now());
     }
@@ -150,16 +150,16 @@ fn cache_budget(used: u64, free: u64) -> u64 {
     CACHE_LIMIT.min(used.saturating_add(free) / 2)
 }
 
-/// Xoá những khung ảnh lâu không mở nhất trong thư mục cache `dir` cho tới khi vừa mức cho phép.
+/// Xoá những file đuôi `ext` lâu không dùng nhất trong thư mục cache `dir` cho tới khi vừa mức cho phép.
 ///
 /// `budget` nhận tổng số byte đang chiếm, trả số byte được phép chiếm.
-fn trim_cache(dir: &Path, budget: impl FnOnce(u64) -> u64) {
+pub fn trim_cache(dir: &Path, ext: &str, budget: impl FnOnce(u64) -> u64) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
     let mut frames: Vec<(SystemTime, u64, PathBuf)> = entries
         .flatten()
-        .filter(|e| e.path().extension().is_some_and(|x| x == CACHE_EXT))
+        .filter(|e| e.path().extension().is_some_and(|x| x == ext))
         .filter_map(|e| {
             let meta = e.metadata().ok()?;
             Some((meta.modified().ok()?, meta.len(), e.path()))
@@ -275,7 +275,7 @@ pub fn prepare_working_frame(photo: &Photo, paths: &CatalogPaths, engine: Engine
     write_cache(&path, &frame);
     // Không hỏi được chỗ trống thì chỉ còn giới hạn cố định.
     let free = fs4::available_space(&paths.develop).unwrap_or(u64::MAX);
-    trim_cache(&paths.develop, |used| cache_budget(used, free));
+    trim_cache(&paths.develop, CACHE_EXT, |used| cache_budget(used, free));
     Ok(frame)
 }
 
@@ -364,7 +364,7 @@ mod tests {
         let one = std::fs::metadata(path("một.f16bin")).expect("cỡ").len();
         touch(&path("một.f16bin"));
 
-        trim_cache(dir.path(), |used| {
+        trim_cache(dir.path(), CACHE_EXT, |used| {
             assert_eq!(used, 3 * one, "chỉ tính khung ảnh");
             2 * one
         });

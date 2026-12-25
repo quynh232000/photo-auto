@@ -20,10 +20,12 @@
  * Phím tắt: `←`/`→` ảnh trước/sau, `\` Trước/Sau toàn ảnh, `Y` thanh quét Trước/Sau,
  * `Z` Vừa khung ↔ 100%, `Ctrl+Z`/`Ctrl+Y`,
  * `Ctrl+Shift+C`/`V` sao chép/dán chỉnh sửa, `Ctrl+Shift+R` đặt lại, `Ctrl+Shift+E` xuất, `Tab` ẩn/hiện hai panel,
- * `F6` filmstrip, `F7` panel trái, `F8` panel phải, `Esc` về màn trước, `R` công cụ Cắt & Xoay.
- * Khi đang mở công cụ Cắt, `Esc`, mũi tên và `\` thuộc về công cụ Cắt (xem `hooks/use-crop-keys`).
+ * `F6` filmstrip, `F7` panel trái, `F8` panel phải, `Esc` về màn trước, `R` công cụ Cắt & Xoay,
+ * `Q` công cụ Xoá vật thể.
+ * Khi đang mở công cụ Cắt, `Esc`, mũi tên và `\` thuộc về công cụ Cắt (xem `hooks/use-crop-keys`);
+ * công cụ Xoá vật thể chỉ giữ `Esc` và phím cọ (xem `hooks/use-retouch-keys`).
  */
-import { defaultRecipe, type EditRecipe } from "@photo-auto/gl-pipeline";
+import { defaultRecipe, type EditRecipe, retouchOf } from "@photo-auto/gl-pipeline";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
@@ -325,9 +327,14 @@ export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
   const pasteEdits = useCallback(() => {
     const copied = getCopiedRecipe();
     if (!copied) return;
-    // Kết quả cân theo cảnh và nền màu là của riêng từng ảnh: dán không được mang theo của ảnh nguồn.
+    // Kết quả cân theo cảnh, nền màu và vật đã xoá là của riêng từng ảnh: dán không được mang theo của ảnh nguồn.
     updateRecipe(
-      ({ normalize, engine_version }) => ({ ...copied, normalize, engine_version }),
+      (own) => ({
+        ...copied,
+        normalize: own.normalize,
+        engine_version: own.engine_version,
+        retouch_ops: [...retouchOf(own)],
+      }),
       "Dán chỉnh sửa",
       true,
     );
