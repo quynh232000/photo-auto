@@ -9,14 +9,17 @@
 //! | `/frame/<tên>` | ảnh làm việc `RGBA16F` | RAM |
 //! | `/mask/<tên>` | mask Highlights / Shadows của ảnh đó, `RG32F` (05-pipeline-spec §2, bước 4) | RAM |
 //! | `/skin/<tên>` | bản đồ làm mịn da `RGBA8` ([`crate::skin`]) | đĩa |
+//! | `/blob/<số>` | mảng byte dựng cho một lần gọi ([`FrameServer::put_blob`]) | RAM, tải một lần là bỏ |
 //! | `/proxy/<tên>` | ảnh đo 512 px `RGB9E5` ([`crate::proxy`]) | đĩa |
 //! | `/proxy-mask/<tên>` | mask của ảnh đo, `RG32F` | dựng lúc hỏi |
 //!
-//! `<tên>` là [`crate::develop::cache_name`]. Mọi phản hồi có `X-Frame-Width` và `X-Frame-Height` (số cột, số
+//! `<tên>` là [`crate::develop::cache_name`]; bản đồ da có thể kèm băm của miếng vá
+//! ([`crate::retouch::layered_name`]). Mọi phản hồi có `X-Frame-Width` và `X-Frame-Height` (số cột, số
 //! hàng).
 
 use crate::develop::{FILM_SUFFIX, WorkingFrame};
 use crate::proxy::{self, Proxy};
+use crate::retouch::RETOUCH_MARK;
 use crate::skin;
 use pa_color::{SkinMap, ToneMask, luminance_row};
 use serde::Serialize;
@@ -33,6 +36,9 @@ use tokio::net::{TcpListener, TcpStream};
 const MAX_CACHED_BYTES: usize = 400 << 20;
 /// Dù ảnh lớn tới đâu cũng giữ từng này khung: ảnh đang xem và hai ảnh kề nó, được nạp sẵn.
 const MIN_CACHED_FRAMES: usize = 3;
+
+/// Giữ tối đa chừng này mảng chưa ai tải.
+const MAX_BLOBS: usize = 8;
 
 /// Một ảnh đang được phục vụ: khung ảnh làm việc và mask của nó, ở dạng byte gửi thẳng.
 struct Served {
@@ -79,6 +85,16 @@ struct Store {
     frames: FrameCache,
     proxies: Option<PathBuf>,
     skins: Option<PathBuf>,
+    /// Mảng dựng cho một lần gọi, cũ nhất đứng đầu.
+    blobs: VecDeque<(u64, ArrayBlob)>,
+    next_blob: u64,
+}
+
+/// Một mảng byte cùng số cột, số hàng của nó.
+struct ArrayBlob {
+    width: u32,
+    height: u32,
+    bytes: Vec<u8>,
 }
 
 /// Bộ đệm LRU trong RAM, khung dùng gần nhất nằm cuối.
@@ -178,6 +194,30 @@ impl FrameServer {
         Some(self.links_for(name, &served))
     }
 
+    /// Ảnh làm việc `name` nếu còn trong RAM: gọi `read` trên nó. Không giữ khoá trong lúc `read` chạy.
+    pub fn with_frame<T>(&self, name: &str, read: impl FnOnce(&WorkingFrame) -> T) -> Option<T> {
+        let served = self.store.write().ok()?.frames.get(name)?;
+        Some(read(&served.frame))
+    }
+
+    /// Đưa một mảng byte lên để giao diện tải đúng một lần; `width`, `height` chỉ để ghi vào phản hồi.
+    pub fn put_blob(&self, width: u32, height: u32, bytes: Vec<u8>) -> ArrayLink {
+        let mut id = 0;
+        if let Ok(mut guard) = self.store.write() {
+            id = guard.next_blob;
+            guard.next_blob += 1;
+            guard.blobs.push_back((id, ArrayBlob { width, height, bytes }));
+            if guard.blobs.len() > MAX_BLOBS {
+                guard.blobs.pop_front();
+            }
+        }
+        ArrayLink {
+            width,
+            height,
+            url: self.url("blob", &format!("{id:x}")),
+        }
+    }
+
     /// URL ảnh đo tên `name`, đọc từ thư mục `dir` của dự án đang mở. Không kiểm tra
     /// file có tồn tại hay không: chưa có thì URL trả 404.
     pub fn proxy_links(&self, dir: &Path, name: &str) -> ProxyLinks {
@@ -258,11 +298,16 @@ enum Refusal {
     NotFound,
 }
 
-/// `name` có đúng dạng của [`crate::develop::cache_name`] không: chuỗi hex, có thể kèm đuôi [`FILM_SUFFIX`].
+/// `name` có đúng dạng của [`crate::develop::cache_name`] không: chuỗi hex, có thể kèm đuôi [`FILM_SUFFIX`] rồi tới
+/// [`RETOUCH_MARK`] và một chuỗi hex nữa.
 /// `name` thành tên file nên không được phép chứa `..` hay dấu phân cách.
 fn is_cache_name(name: &str) -> bool {
-    let hash = name.strip_suffix(FILM_SUFFIX).unwrap_or(name);
-    !hash.is_empty() && hash.len() <= 64 && hash.bytes().all(|b| b.is_ascii_hexdigit())
+    let is_hex = |s: &str| !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_hexdigit());
+    let (name, retouched) = match name.split_once(RETOUCH_MARK) {
+        Some((name, tag)) => (name, is_hex(tag)),
+        None => (name, true),
+    };
+    retouched && is_hex(name.strip_suffix(FILM_SUFFIX).unwrap_or(name))
 }
 
 /// Tìm dữ liệu cho đường dẫn `/<loại>/<tên>`.
@@ -281,6 +326,15 @@ async fn find(path: &str, store: &RwLock<Store>) -> Result<Payload, Refusal> {
             } else {
                 Payload::Frame(served)
             })
+        }
+        "blob" => {
+            let id = u64::from_str_radix(name, 16).map_err(|_| Refusal::BadPath)?;
+            let taken = store.write().ok().and_then(|mut s| {
+                let at = s.blobs.iter().position(|(i, _)| *i == id)?;
+                s.blobs.remove(at)
+            });
+            let (_, ArrayBlob { width, height, bytes }) = taken.ok_or(Refusal::NotFound)?;
+            Ok(Payload::Owned { width, height, bytes })
         }
         "skin" => {
             let dir = store.read().ok().and_then(|s| s.skins.clone());
@@ -473,6 +527,20 @@ mod tests {
         assert!(get(&link.url).await.0.contains("404"), "đã đóng dự án");
     }
 
+    /// Mảng dựng cho một lần gọi chỉ tải được một lần, và không dồn lại khi chẳng ai tải.
+    #[tokio::test]
+    async fn blobs_are_served_once() {
+        let server = FrameServer::start().await.expect("máy chủ");
+        let link = server.put_blob(2, 1, vec![7; 16]);
+        let (_, w, h, bytes) = get(&link.url).await;
+        assert_eq!((w, h, bytes), (2, 1, vec![7; 16]));
+        assert!(get(&link.url).await.0.contains("404"));
+        let first = server.put_blob(1, 1, vec![1]);
+        let rest: Vec<_> = (0..MAX_BLOBS).map(|_| server.put_blob(1, 1, vec![1])).collect();
+        assert!(get(&first.url).await.0.contains("404"));
+        assert!(get(&rest[0].url).await.0.contains("200"));
+    }
+
     /// Khung ảnh lớn: giữ theo dung lượng, bỏ khung lâu không dùng nhất nhưng luôn còn ba khung.
     #[test]
     fn frames_are_evicted_by_size_and_use() {
@@ -510,7 +578,18 @@ mod tests {
         let server = FrameServer::start().await.expect("máy chủ");
         let good = server.proxy_links(dir.path(), "00ab12").proxy_url;
         assert!(get(&format!("{good}x")).await.0.contains("403"));
-        for bad in ["..%2Fcatalog", "../catalog", "a/b", "", "xyz", "-film", "../a-film"] {
+        for bad in [
+            "..%2Fcatalog",
+            "../catalog",
+            "a/b",
+            "",
+            "xyz",
+            "-film",
+            "../a-film",
+            "ab.r",
+            "ab.r..",
+            ".r12",
+        ] {
             let url = good.replace("00ab12", bad);
             assert!(get(&url).await.0.contains("400"), "{bad}");
         }

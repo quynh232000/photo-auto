@@ -11,6 +11,8 @@
 //! - **Báo cáo** ([`ExportBatchReport`]) đọc thẳng từ DB: số ảnh theo trạng thái, lỗi từng ảnh.
 //! - **LUT sáng tạo** (`lut_ref`, bước 10) tra trong kho LUT của dự án ([`crate::luts`]); ảnh
 //!   tham chiếu LUT không có trong dự án bị báo lỗi, không xuất sai màu so với preview.
+//! - **Xoá vật thể:** dùng đúng miếng vá của màn Chỉnh màu ([`crate::retouch`]); thiếu thì dựng ngay trong job, không
+//!   dựng được thì báo lỗi chứ không xuất ảnh còn nguyên vật đó.
 //! - **Làm mịn da:** dùng đúng bản đồ da của màn Chỉnh màu ([`crate::skin`]); ảnh chưa có thì dựng ngay trong job.
 //!   Không dựng được (thiếu model, AI lỗi) thì ảnh đó báo lỗi, không lặng lẽ xuất bản chưa làm mịn.
 
@@ -18,12 +20,14 @@ use crate::ai::{self, AiService};
 use crate::baseline;
 use crate::develop::source_error;
 use crate::luts::LutCache;
+use crate::retouch::{self, Retouched};
 use crate::skin;
 use pa_catalog::{Catalog, DecodeSupport, JobGroup, JobGroupId, JobStatus, Photo, PhotoId};
 use pa_color::{EditRecipe, Lut3D, NOMINAL_BASELINE_EV, SkinMap};
 use pa_jobs::{JobContext, JobError, JobRunner, NewJob, ResourceClass};
 use pa_render::{
-    ConflictPolicy, ExportProfile, PlannedOutput, plan_output_paths, render_jpeg_to_file, render_raw_to_file,
+    ConflictPolicy, ExportProfile, PhotoLayers, PlannedOutput, plan_output_paths, render_jpeg_to_file,
+    render_raw_to_file,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -176,7 +180,7 @@ pub async fn enqueue_export_batch(
 /// Ghi `result` = `{"outcome": "written" | "skipped", "path": …}`.
 ///
 /// # Errors
-/// [`JobError::fatal`] khi đọc catalog, tra LUT, dựng bản đồ da hoặc render lỗi; [`JobError::Cancelled`] khi bị huỷ.
+/// [`JobError::fatal`] khi đọc catalog, tra LUT, dựng miếng vá, dựng bản đồ da hoặc render lỗi; [`JobError::Cancelled`] khi bị huỷ.
 pub fn run_export_photo(
     catalog: &Catalog,
     luts: &Mutex<LutCache>,
@@ -232,9 +236,20 @@ pub fn run_export_photo(
         DecodeSupport::Full => baseline_ev(catalog, ctx, &photo)?,
         DecodeSupport::PreviewOnly => NOMINAL_BASELINE_EV,
     };
+    let ops = &recipe.retouch_ops;
+    let retouched = retouch::ensure(&photo, catalog.paths(), recipe.engine(), baseline_ev, ops, Some(ai));
+    if let Some(failure) = &retouched.failed {
+        let message = format!("{}: không xoá được vật thể: {}", photo.source_path, failure.message);
+        return Err(JobError::fatal(message));
+    }
+    ctx.check_cancelled()?;
     let skin = match recipe.skin.is_active() {
-        true => Some(skin_map(catalog, ai, ctx, &photo, &recipe, baseline_ev)?),
+        true => Some(skin_map(catalog, ai, ctx, &photo, &recipe, baseline_ev, &retouched)?),
         false => None,
+    };
+    let layers = PhotoLayers {
+        skin: skin.as_ref(),
+        patches: &retouched.patches,
     };
     ctx.check_cancelled()?;
     let rendered = match photo.decode_support {
@@ -243,20 +258,13 @@ pub fn run_export_photo(
             &recipe,
             baseline_ev,
             creative_lut,
-            skin.as_ref(),
+            layers,
             &dest_path,
             &payload.profile,
         ),
         DecodeSupport::PreviewOnly => {
             let jpeg_path = photo.sidecar_jpeg_path.as_deref().map(Path::new).unwrap_or(source_path);
-            render_jpeg_to_file(
-                jpeg_path,
-                &recipe,
-                creative_lut,
-                skin.as_ref(),
-                &dest_path,
-                &payload.profile,
-            )
+            render_jpeg_to_file(jpeg_path, &recipe, creative_lut, layers, &dest_path, &payload.profile)
         }
     };
     rendered.map_err(|e| JobError::fatal(format!("{}: {}", photo.source_path, source_error(&e))))?;
@@ -272,10 +280,12 @@ fn skin_map(
     photo: &Photo,
     recipe: &EditRecipe,
     baseline_ev: f32,
+    retouched: &Retouched,
 ) -> Result<SkinMap, JobError> {
     let fail = |e: String| JobError::fatal(format!("{}: không làm mịn da được: {e}", photo.source_path));
     let analysis = ctx.block_on(ai::photo_analysis(catalog, photo.id)).map_err(fail)?;
-    skin::ensure(photo, catalog.paths(), recipe.engine(), baseline_ev, analysis.faces, ai).map_err(fail)
+    let (paths, engine) = (catalog.paths(), recipe.engine());
+    skin::ensure(photo, paths, engine, baseline_ev, analysis.faces, retouched, ai).map_err(fail)
 }
 
 /// Nền phơi sáng của ảnh RAW sắp xuất. Hầu hết ảnh đã được đo khi mở hoặc khi cân; ảnh xuất ngay sau khi nhập thì

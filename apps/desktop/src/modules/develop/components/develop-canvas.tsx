@@ -10,12 +10,21 @@
  * - **Vùng cắt:** khung là vùng đã cắt. Khi mở công cụ Cắt (`R`) thì vẽ toàn bộ ảnh đã xoay (hình bao, `viewCrop`)
  *   và phủ {@link CropOverlay} lên trên; Vừa khung tính theo ảnh xoay bội 90° nên khi căn thẳng, ảnh xoay tại chỗ
  *   chứ không co giãn.
+ * - **Xoá vật thể** (`Q`): phủ {@link RetouchOverlay} lên khung đang xem; phóng to và di chuyển như thường. Các vùng đã
+ *   xoá được dựng ở đây mỗi khi recipe đổi, kể cả lúc công cụ đóng (hoàn tác, mở ảnh khác).
  * - **So sánh Trước/Sau:** toàn ảnh (`\`), hoặc thanh quét (`Y`, {@link CompareSplit}). "Trước" là ảnh chưa chỉnh gì
  *   trên cùng engine màu.
  *
- * Phóng to và di chuyển ở `hooks/use-zoom`, vẽ ở `hooks/use-painter`, phím công cụ Cắt ở `hooks/use-crop-keys`.
+ * Phóng to và di chuyển ở `hooks/use-zoom`, vẽ ở `hooks/use-painter`, phím hai công cụ ở `hooks/use-crop-keys` và
+ * `hooks/use-retouch-keys`.
  */
-import { type CropRect, cropOutputSize, FULL_CROP, hasSkinRetouch } from "@photo-auto/gl-pipeline";
+import {
+  type CropRect,
+  cropOutputSize,
+  FULL_CROP,
+  hasSkinRetouch,
+  retouchOf,
+} from "@photo-auto/gl-pipeline";
 import {
   type MouseEvent,
   type ReactNode,
@@ -28,16 +37,20 @@ import {
 import { deepEqual } from "@/core/lib/deep-equal";
 import { isTyping } from "@/core/lib/shortcuts";
 import { Button } from "@/core/ui";
+import { prepareRetouch } from "../api/develop.api";
 import { useCropKeys } from "../hooks/use-crop-keys";
 import { useGpu, usePhotoImage } from "../hooks/use-gpu";
 import { type Painting, usePainter } from "../hooks/use-painter";
+import { useRetouchBrush } from "../hooks/use-retouch-brush";
+import { useRetouchKeys } from "../hooks/use-retouch-keys";
 import { useZoom } from "../hooks/use-zoom";
 import { quarterOf, rotatedBounds, type Size, viewCrop } from "../lib/crop-geometry";
-import { SKIN_IDLE } from "../lib/photo-images";
+import { RETOUCH_IDLE, SKIN_IDLE } from "../lib/photo-images";
 import type { PhotoSource } from "../lib/photo-source";
 import { useDevelopStore } from "../store/develop.store";
 import { CompareSplit } from "./compare-split";
 import { CropOverlay } from "./crop-overlay";
+import { RetouchActions, RetouchOverlay } from "./retouch-overlay";
 import { ViewBar } from "./view-bar";
 
 /** Thuộc tính của {@link DevelopCanvas}. */
@@ -61,6 +74,9 @@ interface View {
   /** Kích thước dùng để tính Vừa khung. */
   fit: Size;
 }
+
+/** Mở công cụ Xoá vật thể, hoặc dừng ở một ảnh khi công cụ đang mở, chừng này thì mới nạp sẵn (ms). */
+const RETOUCH_PREPARE_MS = 200;
 
 const NOTHING: Size = { width: 0, height: 0 };
 
@@ -97,6 +113,8 @@ export function DevelopCanvas({ sources, sourceSize, problem }: DevelopCanvasPro
   const enterCrop = useDevelopStore((s) => s.enterCrop);
   const finishCrop = useDevelopStore((s) => s.finishCrop);
   const setFrame = useDevelopStore((s) => s.setFrame);
+  const retouchMode = useDevelopStore((s) => s.retouchMode);
+  const enterRetouch = useDevelopStore((s) => s.enterRetouch);
 
   // ── Hình của ảnh đang mở ──
   const { gpu, error: gpuError } = useGpu(canvasRef);
@@ -152,10 +170,23 @@ export function DevelopCanvas({ sources, sourceSize, problem }: DevelopCanvasPro
             width: bufferWidth,
             height: bufferHeight,
             before: beforeMode,
-            split: split && !cropMode,
+            split: split && !cropMode && !retouchMode,
           }
         : null,
-    [live, key, image, recipe, lut, crop, bufferWidth, bufferHeight, beforeMode, split, cropMode],
+    [
+      live,
+      key,
+      image,
+      recipe,
+      lut,
+      crop,
+      bufferWidth,
+      bufferHeight,
+      beforeMode,
+      split,
+      cropMode,
+      retouchMode,
+    ],
   );
   usePainter(gpu, { canvasRef, fadeRef, beforeRef }, painting);
 
@@ -167,6 +198,41 @@ export function DevelopCanvas({ sources, sourceSize, problem }: DevelopCanvasPro
       setFrame({ photoId: recipePhoto, size: { width, height }, baselineEv });
     }
   }, [live, recipePhoto, width, height, baselineEv, setFrame]);
+
+  // ── Vật thể đã xoá ──
+  const ops = retouchOf(recipe);
+  const retouchRetries = useDevelopStore((s) => s.retouchRetries);
+  const setRetouchStatus = useDevelopStore((s) => s.setRetouchStatus);
+  const removeRetouch = useDevelopStore((s) => s.removeRetouch);
+  const retryRetouch = useDevelopStore((s) => s.retryRetouch);
+  const triesRef = useRef(retouchRetries);
+  useEffect(() => {
+    if (!live || key === null) return;
+    gpu?.images.retouch(key, ops, retouchRetries !== triesRef.current);
+    triesRef.current = retouchRetries;
+  }, [gpu, live, key, ops, retouchRetries]);
+  const retouchStatus = live ? image.retouch : RETOUCH_IDLE;
+  useEffect(() => setRetouchStatus(retouchStatus), [retouchStatus, setRetouchStatus]);
+  const brushing = retouchMode && live && !beforeMode;
+  const brush = useRetouchBrush({
+    active: brushing,
+    photoId: recipePhoto,
+    size: view?.size ?? NOTHING,
+    crop,
+    content,
+  });
+  const { panning, pinsHidden } = useRetouchKeys(retouchMode, brush);
+  // Nạp sẵn ảnh cỡ gốc và model trong lúc người dùng còn đang tô.
+  const engineVersion = recipe.engine_version;
+  const canPrepare = retouchMode && live && image.full !== null;
+  useEffect(() => {
+    if (!canPrepare || recipePhoto === null) return;
+    const timer = window.setTimeout(() => {
+      // Không nạp trước được thì lần xoá thật sẽ báo lỗi.
+      prepareRetouch(recipePhoto, engineVersion).catch(() => {});
+    }, RETOUCH_PREPARE_MS);
+    return () => window.clearTimeout(timer);
+  }, [canPrepare, recipePhoto, engineVersion]);
 
   // ── Vùng da ──
   // Tìm khi recipe cần, hoặc sớm hơn khi người dùng vừa rê tới mục Da.
@@ -190,8 +256,9 @@ export function DevelopCanvas({ sources, sourceSize, problem }: DevelopCanvasPro
     if (cropMode || isTyping(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
     const action = {
       z: () => zoom.toggle(),
-      y: toggleSplit,
+      y: retouchMode ? undefined : toggleSplit,
       r: live ? enterCrop : undefined,
+      q: live ? enterRetouch : undefined,
     }[e.key.toLowerCase()];
     if (!action) return;
     e.preventDefault();
@@ -213,13 +280,14 @@ export function DevelopCanvas({ sources, sourceSize, problem }: DevelopCanvasPro
   };
 
   const failure = problem ?? gpuError ?? (live ? null : image.error);
-  const comparing = view !== null && !failure && !cropMode && (beforeMode || split);
+  const comparing =
+    view !== null && !failure && !cropMode && (beforeMode || (split && !retouchMode));
   const fullSize = sourceSize ?? view?.size;
   const retry = key === null ? undefined : () => gpu?.images.retry(key);
 
   return (
     <div
-      data-shortcuts={cropMode ? "crop" : undefined}
+      data-shortcuts={cropMode ? "crop" : retouchMode ? "retouch" : undefined}
       className="bg-canvas relative flex min-w-0 flex-1 flex-col overflow-hidden"
     >
       <div className="relative min-h-0 flex-1">
@@ -278,6 +346,18 @@ export function DevelopCanvas({ sources, sourceSize, problem }: DevelopCanvasPro
                   onCommit={finishCrop}
                 />
               ) : null}
+              {brushing && view ? (
+                <RetouchOverlay
+                  size={view.size}
+                  crop={view.crop}
+                  content={view.content}
+                  scale={zoom.scale}
+                  ops={ops}
+                  brush={brush}
+                  panning={panning}
+                  pinsHidden={pinsHidden}
+                />
+              ) : null}
             </div>
           </div>
         </div>
@@ -310,12 +390,22 @@ export function DevelopCanvas({ sources, sourceSize, problem }: DevelopCanvasPro
               <Button onClick={retry}>Thử lại</Button>
             </div>
           </div>
+        ) : retouchStatus.error ? (
+          <RetouchFailure
+            message={retouchStatus.error.message}
+            opId={retouchStatus.error.opId}
+            onRemove={removeRetouch}
+            onRetry={retryRetouch}
+          />
+        ) : brushing && !brush.drawing ? (
+          <RetouchActions ops={ops} />
         ) : null}
       </div>
 
       <ViewBar
         zoom={zoom}
         cropping={cropMode}
+        retouching={retouchMode}
         opening={opening && !image.error}
         output={fullSize ? cropOutputSize(recipe.crop, fullSize.width, fullSize.height) : null}
         cropped={recipe.crop !== null}
@@ -353,6 +443,38 @@ function Spinner() {
     >
       <span className="border-t-lamp-500 h-5 w-5 animate-spin rounded-full border-2 border-neutral-700" />
       <span className="text-[12.5px] text-neutral-500">Đang mở ảnh…</span>
+    </div>
+  );
+}
+
+/** Báo một vật chưa xoá được, ở dưới vùng xem. */
+function RetouchFailure({
+  message,
+  opId,
+  onRemove,
+  onRetry,
+}: {
+  message: string;
+  opId: string | null;
+  onRemove: (id: string) => void;
+  onRetry: () => void;
+}) {
+  return (
+    <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center px-4">
+      <div
+        role="alert"
+        className="bg-bar/95 pointer-events-auto flex max-w-2xl items-center gap-2 rounded-lg py-1.5 pr-1.5 pl-3.5 text-[12.5px] text-neutral-200 shadow-lg"
+      >
+        <span className="mr-1 min-w-0 [overflow-wrap:anywhere] select-text">
+          <span className="text-red-300">Chưa xoá được vật thể:</span> {message}
+        </span>
+        {opId !== null ? (
+          <Button variant="ghost" onClick={() => onRemove(opId)}>
+            Bỏ vùng này
+          </Button>
+        ) : null}
+        <Button onClick={onRetry}>Thử lại</Button>
+      </div>
     </div>
   );
 }

@@ -10,7 +10,7 @@ Rust shell của app desktop (crate `pa-desktop`, thuộc Cargo workspace gốc)
 | `src/lib.rs`                | `run()`: dựng `tauri::Builder`, đăng ký `AppState`, `pa://`, lệnh và đóng dự án khi thoát   |
 | `src/state.rs`              | `AppState`: quản lý dự án đang mở (`Catalog` + `JobRunner`) và phát event `jobs:event`      |
 | `src/import.rs`             | job nhập thư mục nguồn (`import_source`): quét RAW/JPEG, đọc EXIF, sinh thumb/preview cache |
-| `src/export.rs`             | lô xuất = nhóm job `export`, mỗi ảnh một job `export.photo` (tối đa 3 ảnh cùng lúc) bằng `pa-render` (kèm LUT sáng tạo và bản đồ da; không dựng được bản đồ thì ảnh đó báo lỗi chứ không xuất thiếu); tên file lập trước cho cả lô; tạm dừng/tiếp tục/huỷ/thử lại ảnh lỗi theo lô; báo cáo đọc từ DB |
+| `src/export.rs`             | lô xuất = nhóm job `export`, mỗi ảnh một job `export.photo` (tối đa 3 ảnh cùng lúc) bằng `pa-render` (kèm LUT sáng tạo, bản đồ da và các vật đã xoá; không dựng được thì ảnh đó báo lỗi chứ không xuất thiếu); tên file lập trước cho cả lô; tạm dừng/tiếp tục/huỷ/thử lại ảnh lỗi theo lô; báo cáo đọc từ DB |
 | `src/ai.rs`                 | `AiService` (một worker AI cho cả app, khởi động lười, lưu GPU bị chặn) và job `analyze_photo` (tối đa 2 ảnh cùng lúc) ghi mặt/embedding/độ nét vào catalog |
 | `src/culling.rs`            | lọc tự động: đọc kết quả phân tích, chạy `pa-culling`, ghi nhóm/điểm và áp cờ đề xuất; nhớ độ nghiêm theo dự án |
 | `src/job_groups.rs`         | theo dõi các lượt job cùng loại nhóm (phân tích AI, đo ảnh): số ảnh chờ, số lỗi, huỷ mọi lượt đang chờ |
@@ -22,7 +22,8 @@ Rust shell của app desktop (crate `pa-desktop`, thuộc Cargo workspace gốc)
 | `src/normalize_report.rs`   | chỉ biên dịch khi test: đo độ đều trong cảnh, và độ khớp với ảnh màu da chuẩn, trên một dự án thật (xem dưới) |
 | `src/develop.rs`            | tạo & cache đĩa `WorkingImage` (RGBA16F Rec.2020, đã khôi phục vùng cháy) từ `pa-raw` + `pa-color`; dựng mask Highlights / Shadows. Cache tối đa 20 GB và không quá nửa chỗ còn dành được (`fs4` đọc dung lượng trống), đầy thì bỏ ảnh lâu không mở nhất |
 | `src/skin.rs`               | làm mịn da: dựng bản đồ da của một ảnh khi cần (tìm da qua AI + `pa-retouch`), lưu `cache/skin/`; preview và bản xuất dùng chung. Test `skin_report` đo và xuất thử trên ảnh thật |
-| `src/frame_server.rs`       | máy chủ HTTP loopback có token phiên (ADR-09): khung ảnh `RGBA16F`, ảnh đo `RGB9E5`, bản đồ da `RGBA8` và mask tông `RG32F` của cả hai |
+| `src/retouch.rs`            | xoá vật thể: dựng miếng vá của từng lần xoá khi cần (LaMa + `pa-retouch`), lưu `cache/retouch/` (tối đa 4 GB); nạp sẵn ảnh cỡ gốc và model khi mở công cụ. Test `retouch_report` đo và xuất thử trên ảnh thật |
+| `src/frame_server.rs`       | máy chủ HTTP loopback có token phiên (ADR-09): khung ảnh `RGBA16F`, ảnh đo `RGB9E5`, bản đồ da `RGBA8` và mask tông `RG32F` của cả hai; `/blob/` cho dữ liệu chỉ tải một lần (các vùng vừa xoá vật thể) |
 | `src/presets.rs`            | lưu/xoá preset JSON, áp preset hàng loạt theo 05 §3, nhập preset Lightroom `.xmp`           |
 | `src/sidecar.rs`            | sidecar `.pa.json` (ADR-04): ghi tay, tự ghi khi bật thiết lập dự án, tìm ảnh chưa chỉnh có sidecar và khôi phục (catalog thắng) |
 | `src/project_settings.rs`   | `ProjectSettings` gửi UI (tự ghi sidecar…), đọc/ghi bảng `project_setting` của catalog       |

@@ -2,7 +2,7 @@
  * @module modules/develop/types
  * Kiểu dữ liệu IPC của module Develop, khớp JSON camelCase từ `pa-desktop` và `pa-catalog`.
  */
-import type { EditRecipe } from "@photo-auto/gl-pipeline";
+import type { EditRecipe, TileRegion } from "@photo-auto/gl-pipeline";
 
 /** Phần thông tin của `Photo` mà màn này cần. */
 export interface DevelopPhoto {
@@ -58,6 +58,18 @@ export interface FrameDescriptor extends ArrayLink {
   baselineEv: number;
   /** Mask Highlights / Shadows của ảnh (`RG32F`, 05-pipeline-spec §2 bước 4). */
   mask: ArrayLink;
+}
+
+/** Kết quả xoá vật thể trên ảnh làm việc; khớp `commands::RetouchReply` ở Rust. */
+export interface RetouchReply {
+  /** Các vùng đã thay đổi (px ảnh làm việc). */
+  regions: TileRegion[];
+  /** `RGBA16F` của mọi vùng khi chưa xoá, rồi của mọi vùng sau khi xoá; `null` khi không có vùng nào. */
+  pixels: ArrayLink | null;
+  /** Mask Highlights / Shadows của ảnh đã xoá (`RG32F`). */
+  mask: ArrayLink | null;
+  /** Lần xoá không dựng được (vị trí trong danh sách) và lý do; những lần sau nó cũng chưa có trong kết quả. */
+  failed: { op: number; message: string } | null;
 }
 
 /** Recipe đã lưu trong `pa-catalog`. */

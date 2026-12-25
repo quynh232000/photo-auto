@@ -1,8 +1,11 @@
-//! `pa-retouch`: làm mịn da tự nhiên cho ảnh chân dung và ảnh cưới (05-pipeline-spec §6.1).
+//! `pa-retouch`: làm mịn da tự nhiên và xoá vật thể cho ảnh chân dung, ảnh cưới (05-pipeline-spec §6).
 //!
-//! Đầu vào là ảnh làm việc Rec.2020 tuyến tính, các khuôn mặt (YuNet) và xác suất da (`pa_ai::SkinCoverage`).
+//! **Làm mịn da.** Đầu vào là ảnh làm việc Rec.2020 tuyến tính, các khuôn mặt (YuNet) và xác suất da (`pa_ai::SkinCoverage`).
 //! Đầu ra là một [`pa_color::SkinMap`]: lượng đổi sáng và đổi màu của từng điểm ở độ mạnh tối đa. Preview và bản
 //! xuất cùng nhân bản đồ này, nên kéo thanh trượt không phải tính lại gì.
+//!
+//! **Xoá vật thể.** Đầu vào là các nét cọ của người dùng và ảnh cỡ gốc; đầu ra là các [`pa_color::Patch`]. Crate này
+//! không gọi AI: bên gọi đưa vào hàm chạy model.
 //!
 //! | Module | Nội dung |
 //! |---|---|
@@ -11,13 +14,23 @@
 //! | `blur` | lọc trung bình có trọng số, song song, chi phí không phụ thuộc bán kính (nội bộ) |
 //! | `smooth` | [`build_skin_map`]: tách lớp theo cỡ mặt, bỏ loang sáng tối và loang màu |
 //! | `file` | [`read_map`], [`write_map`]: bản đồ trong cache của dự án, dạng PNG |
+//! | `brush` | nét cọ → vùng cần xoá theo điểm ảnh: gom nét gần nhau, nới mép, viền mềm (nội bộ) |
+//! | `detail` | chọn chỗ lấy chi tiết và hạt nhiễu thật cho từng điểm của vùng dựng lại (nội bộ) |
+//! | `inpaint` | [`build_patches`]: khung quanh vật → model → ghép chi tiết ở cỡ gốc → miếng vá |
+//! | `patch_file` | [`read_patches`], [`write_patches`]: miếng vá trong cache của dự án |
 
 mod blur;
+mod brush;
+mod detail;
 mod file;
 mod grid;
+mod inpaint;
 mod mask;
+mod patch_file;
 mod smooth;
 
 pub use file::{read_map, write_map};
 pub use grid::{GRID_EDGE, LinearGrid};
+pub use inpaint::{PATCH_VERSION, affects, build_patches};
+pub use patch_file::{read_patches, write_patches};
 pub use smooth::{MAP_VERSION, build_skin_map};

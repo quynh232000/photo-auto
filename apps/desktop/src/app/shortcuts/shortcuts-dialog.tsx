@@ -11,7 +11,7 @@ import { useLocation } from "react-router";
 import { isTyping, type KeyName, type Shortcut, type ShortcutScreen } from "@/core/lib/shortcuts";
 import { IconButton, Kbd, Segmented } from "@/core/ui";
 import { BURST_SHORTCUTS } from "@/modules/culling";
-import { CROP_SHORTCUTS, DEVELOP_SHORTCUTS } from "@/modules/develop";
+import { CROP_SHORTCUTS, DEVELOP_SHORTCUTS, RETOUCH_SHORTCUTS } from "@/modules/develop";
 import { LIBRARY_SHORTCUTS } from "@/modules/library";
 import { NORMALIZE_SHORTCUTS } from "@/modules/normalize";
 import { KeyboardMap } from "./keyboard-map";
@@ -23,6 +23,7 @@ const SCREENS: ReadonlyArray<ShortcutScreen> = [
   NORMALIZE_SHORTCUTS,
   DEVELOP_SHORTCUTS,
   CROP_SHORTCUTS,
+  RETOUCH_SHORTCUTS,
 ];
 
 /** Màn hiện sẵn khi mở bảng, theo đầu đường dẫn. */

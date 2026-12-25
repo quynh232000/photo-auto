@@ -2645,6 +2645,7 @@ dependencies = [
 name = "pa-color"
 version = "0.1.0"
 dependencies = [
+ "half",
  "rayon",
  "serde",
  "serde_json",
@@ -2727,6 +2728,7 @@ name = "pa-render"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "half",
  "image",
  "jpeg-encoder",
  "moxcms",
@@ -2743,6 +2745,7 @@ dependencies = [
 name = "pa-retouch"
 version = "0.1.0"
 dependencies = [
+ "half",
  "image",
  "pa-ai",
  "pa-color",

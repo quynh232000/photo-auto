@@ -3,6 +3,7 @@
 //! Pipeline tuân theo thứ tự cố định:
 //! - Bước 0 (phần màu): khôi phục vùng cháy sáng trên camera RGB đã nhân WB as-shot
 //! - Bước 1: Camera RGB → Rec.2020 tuyến tính (`camera_to_rec2020`)
+//! - Xoá vật thể: dán các miếng vá dựng sẵn ([`Patch`]) vào ảnh, trước mọi phép khác
 //! - Làm mịn da: nhân bản đồ da tính sẵn ([`SkinTone`]), trước cân bằng trắng
 //! - Bước 2–3: White Balance (Planck/Kim 2002 + Bradford CAT) + Exposure (`2^EV`, gồm nền phơi sáng của ảnh)
 //! - Bước 4: Highlights / Shadows cục bộ (guided filter) + Whites / Blacks theo từng kênh
@@ -18,6 +19,7 @@
 //! | `matrix` | ma trận không gian màu, WB Bradford + Exposure và phép ngược của WB ([`neutral_to_temp_tint`]) |
 //! | `highlight` | bước 0: [`HighlightRecovery`], vùng cháy ra trắng trung tính thay vì ám hồng |
 //! | `zones` | bước 4: [`ToneMask`] (mask luminance), [`LocalTone`] (Highlights / Shadows), Whites / Blacks |
+//! | `patch` | [`Patch`]: miếng vá của công cụ Xoá vật thể, dán ở cỡ gốc hoặc cỡ ảnh làm việc |
 //! | `skin` | [`SkinMap`] (bản đồ da tính sẵn), [`SkinTone`] (làm mịn da và đều màu da) |
 //! | `curve` | [`ToneCurveLut`] 1024 mẫu (tham số + Fritsch–Carlson) |
 //! | `oklch` | Oklab/OkLCh, HSL 8 dải, Vibrance bảo vệ tông da |
@@ -34,6 +36,7 @@ mod highlight;
 mod lut;
 mod matrix;
 mod oklch;
+mod patch;
 mod pipeline;
 mod recipe;
 mod simd;
@@ -53,10 +56,11 @@ pub use matrix::{
     wb_exposure_matrix,
 };
 pub use oklch::{HSL_CENTERS_DEG, apply_hsl_and_vibrance, linear_rec709_to_oklab, oklab_to_linear_rec709};
+pub use patch::Patch;
 pub use pipeline::ColorPipeline;
 pub use recipe::{
-    BasicAdjust, CropRect, ENGINE_VERSION, EditRecipe, HslAdjust, HslBand, LutRef, NormalizeAdjust, ParametricCurve,
-    SCHEMA_VERSION, SkinRetouch, ToneCurve,
+    BasicAdjust, BrushStroke, CropRect, ENGINE_VERSION, EditRecipe, HslAdjust, HslBand, InpaintOp, LutRef,
+    NormalizeAdjust, ParametricCurve, RetouchOp, SCHEMA_VERSION, SkinRetouch, ToneCurve,
 };
 pub use skin::{SKIN_RANGE_EV, SkinMap, SkinTone};
 pub use tone::{Engine, NOMINAL_BASELINE_EV, ToneMap, engine_upgrade_offset, engine_upgrade_shift, film_exposure_for};

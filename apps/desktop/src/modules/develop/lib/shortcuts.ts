@@ -1,7 +1,8 @@
 /**
  * @module modules/develop/lib/shortcuts
- * Mô tả phím tắt của màn Chỉnh màu và công cụ Cắt cho bảng phím tắt. Xử lý phím nằm ở
- * `components/develop-workspace`, `components/develop-canvas`, `hooks/use-crop-keys` và `core/ui/slider-row`.
+ * Mô tả phím tắt của màn Chỉnh màu, công cụ Cắt và công cụ Xoá vật thể cho bảng phím tắt. Xử lý phím nằm ở
+ * `components/develop-workspace`, `components/develop-canvas`, `hooks/use-crop-keys`, `hooks/use-retouch-keys` và
+ * `core/ui/slider-row`.
  */
 import type { ShortcutScreen } from "@/core/lib/shortcuts";
 
@@ -25,6 +26,7 @@ export const DEVELOP_SHORTCUTS: ShortcutScreen = {
         { keys: [["Ctrl", "Shift", "V"]], label: "Dán chỉnh sửa" },
         { keys: [["Ctrl", "Shift", "R"]], label: "Đặt lại tất cả" },
         { keys: [["R"]], label: "Mở công cụ Cắt và xoay" },
+        { keys: [["Q"]], label: "Mở công cụ Xoá vật thể" },
         { keys: [["Ctrl", "Shift", "E"]], label: "Xuất ảnh" },
       ],
     },
@@ -50,6 +52,46 @@ export const DEVELOP_SHORTCUTS: ShortcutScreen = {
         { keys: [["F7"]], label: "Bảng trái" },
         { keys: [["F8"]], label: "Bảng phải" },
         { keys: [["Esc"]], label: "Về màn trước" },
+      ],
+    },
+  ],
+};
+
+/** Phím tắt khi đang mở công cụ Xoá vật thể. */
+export const RETOUCH_SHORTCUTS: ShortcutScreen = {
+  id: "retouch",
+  title: "Xoá vật thể",
+  groups: [
+    {
+      title: "Cọ",
+      items: [
+        { keys: [["["], ["]"]], label: "Cọ nhỏ hơn, lớn hơn" },
+        { keys: [["lăn chuột"]], label: "Đổi cỡ cọ" },
+        { keys: [["Shift", "tô"]], label: "Tô nhiều nét, nhả Shift mới xoá" },
+        { keys: [["Ctrl", "Z"]], label: "Bỏ nét vừa tô, hoặc hoàn tác" },
+      ],
+    },
+    {
+      title: "Vùng đã xoá",
+      items: [
+        { keys: [["Del"]], label: "Khôi phục vùng đang chọn" },
+        { keys: [["H"]], label: "Ẩn hoặc hiện ghim" },
+      ],
+    },
+    {
+      title: "Xem",
+      items: [
+        { keys: [["Space", "kéo"]], label: "Di chuyển ảnh khi phóng to" },
+        { keys: [["Ctrl", "lăn chuột"]], label: "Phóng to quanh con trỏ" },
+        { keys: [["\\"]], label: "Xem ảnh trước khi chỉnh" },
+        { keys: [["←"], ["→"]], label: "Ảnh trước, ảnh sau (công cụ vẫn mở)" },
+      ],
+    },
+    {
+      title: "Kết thúc",
+      items: [
+        { keys: [["Enter"], ["Q"]], label: "Xong" },
+        { keys: [["Esc"]], label: "Bỏ nét đang tô, rồi đóng công cụ" },
       ],
     },
   ],

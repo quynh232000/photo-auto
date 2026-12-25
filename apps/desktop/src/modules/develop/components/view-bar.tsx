@@ -1,7 +1,8 @@
 /**
  * @module modules/develop/components/view-bar
  * Thanh dưới vùng xem của Develop: so sánh Trước/Sau bên trái, mức phóng ở giữa, tình trạng mở ảnh và kích thước
- * ảnh bên phải. Khi mở công cụ Cắt thì chỉ còn gợi ý phím, vì lúc đó ảnh luôn vừa khung.
+ * ảnh bên phải. Khi mở công cụ Cắt thì chỉ còn gợi ý phím, vì lúc đó ảnh luôn vừa khung; công cụ Xoá vật thể vẫn
+ * phóng to được nên chỉ thay phần so sánh bằng gợi ý phím.
  */
 import type { ReactNode } from "react";
 import { Kbd } from "@/core/ui";
@@ -14,6 +15,8 @@ export interface ViewBarProps {
   zoom: ZoomControl;
   /** Đang mở công cụ Cắt. */
   cropping: boolean;
+  /** Đang mở công cụ Xoá vật thể. */
+  retouching: boolean;
   /** Đang hiện JPEG của máy trong lúc file gốc chưa giải mã xong. */
   opening: boolean;
   /** Kích thước ảnh khi xuất đủ cỡ (px); `null` khi chưa có ảnh. */
@@ -38,6 +41,7 @@ export interface ViewBarProps {
 export function ViewBar({
   zoom,
   cropping,
+  retouching,
   opening,
   output,
   cropped,
@@ -50,9 +54,11 @@ export function ViewBar({
 }: ViewBarProps) {
   return (
     <div className="bg-panel flex h-8 shrink-0 items-center gap-2 border-t border-black/40 px-3 text-[12px]">
-      <div className="flex flex-1 items-center gap-2">
+      <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
         {cropping ? (
-          <CropHints />
+          <ToolHints title="Cắt & Xoay" keys={CROP_KEYS} />
+        ) : retouching ? (
+          <ToolHints title="Xoá vật thể" keys={RETOUCH_KEYS} />
         ) : (
           <>
             <BarButton
@@ -149,14 +155,24 @@ const CROP_KEYS = [
   ["O", "lưới"],
 ] as const;
 
-/** Phím của công cụ Cắt. */
-function CropHints() {
+const RETOUCH_KEYS = [
+  ["Shift", "tô nhiều nét"],
+  ["Enter", "xong"],
+  ["Space", "kéo ảnh"],
+] as const;
+
+/** Tên công cụ đang mở và các phím chính của nó; phím nào không đủ chỗ thì ẩn hẳn, không cắt cụt. */
+function ToolHints({
+  title,
+  keys,
+}: {
+  title: string;
+  keys: ReadonlyArray<readonly [string, string]>;
+}) {
   return (
-    <span className="flex items-center gap-4 whitespace-nowrap text-neutral-400">
-      <span className="bg-lamp-500/15 text-lamp-300 rounded px-2 py-0.5 font-medium">
-        Cắt & Xoay
-      </span>
-      {CROP_KEYS.map(([key, label]) => (
+    <span className="flex h-6 flex-wrap items-center gap-x-4 gap-y-2 overflow-hidden whitespace-nowrap text-neutral-400">
+      <span className="bg-lamp-500/15 text-lamp-300 rounded px-2 py-0.5 font-medium">{title}</span>
+      {keys.map(([key, label]) => (
         <span key={key} className="flex items-center gap-1.5">
           <Kbd>{key}</Kbd> {label}
         </span>

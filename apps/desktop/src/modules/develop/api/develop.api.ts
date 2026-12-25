@@ -2,7 +2,7 @@
  * @module modules/develop/api/develop.api
  * Lệnh IPC cho màn hình Develop: chuẩn bị khung ảnh `RGBA16F`, đọc/lưu recipe, lịch sử và `.cube` LUT.
  */
-import type { EditRecipe } from "@photo-auto/gl-pipeline";
+import type { EditRecipe, RetouchOp } from "@photo-auto/gl-pipeline";
 import { command } from "@/core/ipc";
 import type {
   ArrayLink,
@@ -11,6 +11,7 @@ import type {
   HistoryEntry,
   LoadedCubeLut,
   PresetItem,
+  RetouchReply,
   StoredRecipe,
 } from "../types";
 
@@ -27,11 +28,36 @@ export const prepareFrame = (photoId: number, engineVersion: string) =>
  * Chuẩn bị bản đồ làm mịn da của ảnh (AI tìm vùng da nếu chưa có trong cache) và trả nơi tải, dạng `RGBA8`.
  * @param photoId định danh ảnh trong catalog
  * @param engineVersion `engine_version` của recipe sắp vẽ
+ * @param ops các vật đã xoá khỏi ảnh: da được làm mịn trên ảnh đã xoá. Phải dựng xong bằng `retouch` trước
  * @returns `null` khi ảnh không có khuôn mặt nào
  * @throws khi thiếu model hoặc AI không chạy được; thông điệp hiện được cho người dùng
  */
-export const prepareSkinMap = (photoId: number, engineVersion: string) =>
-  command<ArrayLink | null>("develop_skin_map", { photoId, engineVersion });
+export const prepareSkinMap = (photoId: number, engineVersion: string, ops: readonly RetouchOp[]) =>
+  command<ArrayLink | null>("develop_skin_map", { photoId, engineVersion, ops });
+
+/**
+ * Xoá các vật thể khỏi ảnh và trả những vùng phải vẽ lại. Mỗi vùng mới mất khoảng một tới vài giây; vùng đã xoá
+ * trước đó đọc từ cache.
+ * @param photoId định danh ảnh trong catalog
+ * @param engineVersion `engine_version` của recipe sắp vẽ
+ * @param ops các lần xoá, theo thứ tự trong recipe
+ * @param cachedOnly chỉ lấy những gì có sẵn, không chờ AI
+ * @throws khi không đọc được file gốc; lỗi của AI nằm ở `failed`
+ */
+export const retouch = (
+  photoId: number,
+  engineVersion: string,
+  ops: readonly RetouchOp[],
+  cachedOnly: boolean,
+) => command<RetouchReply>("develop_retouch", { photoId, engineVersion, ops, cachedOnly });
+
+/**
+ * Nạp sẵn ảnh cỡ gốc và model, để lần xoá vật thể đầu tiên không phải chờ.
+ * @param photoId định danh ảnh trong catalog
+ * @param engineVersion `engine_version` của recipe sắp vẽ
+ */
+export const prepareRetouch = (photoId: number, engineVersion: string) =>
+  command<null>("develop_retouch_prepare", { photoId, engineVersion });
 
 /**
  * Lấy recipe hiện tại của ảnh (`null` nếu chưa chỉnh).

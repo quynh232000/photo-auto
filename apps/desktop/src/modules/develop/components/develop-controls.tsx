@@ -1,7 +1,7 @@
 /**
  * @module modules/develop/components/develop-controls
  * Panel phải của Develop (bảng công cụ chỉnh màu): Histogram + thông số chụp ở đầu (cố định),
- * rồi các mục thu gọn Cơ bản (cân bằng trắng / tông / sắc thái), Da ({@link SkinSection}),
+ * rồi các mục thu gọn Cắt & Xoay, Xoá vật thể ({@link RetouchPanel}), Cơ bản (cân bằng trắng / tông / sắc thái), Da ({@link SkinSection}),
  * Tone Curve (điểm + tham số), HSL 8 kênh và LUT sáng tạo `.cube`. Chân panel có nút đặt lại toàn bộ.
  * Preset và Lịch sử nằm ở panel trái ({@link DevelopLeftPanel}).
  */
@@ -12,6 +12,7 @@ import {
   type HslAdjust,
   hasSkinRetouch,
   normalizedTemp,
+  retouchOf,
 } from "@photo-auto/gl-pipeline";
 import { type ReactNode, useRef, useState } from "react";
 import { deepEqual } from "@/core/lib/deep-equal";
@@ -26,6 +27,7 @@ import { BaseInfo } from "./base-info";
 import { CollapsibleSection } from "./collapsible-section";
 import { CropPanel } from "./crop-panel";
 import { HistogramChart } from "./histogram-chart";
+import { RetouchPanel } from "./retouch-panel";
 import { SceneSection } from "./scene-section";
 import { SkinSection } from "./skin-section";
 import { ToneCurveEditor, type ToneCurveEditorProps } from "./tone-curve-editor";
@@ -175,7 +177,8 @@ export function DevelopControls({ photo, size, sourceSize, onApplyToScene }: Dev
     curveModified ||
     hslModified ||
     recipe.lut_ref !== null ||
-    hasSkinRetouch(recipe);
+    hasSkinRetouch(recipe) ||
+    retouchOf(recipe).length > 0;
 
   return (
     <aside className="bg-panel flex w-[300px] shrink-0 flex-col border-l border-black/40">
@@ -184,6 +187,9 @@ export function DevelopControls({ photo, size, sourceSize, onApplyToScene }: Dev
       <div className="flex-1 overflow-y-auto">
         {/* ── Cắt & Xoay ── */}
         <CropPanel size={size} sourceSize={sourceSize} />
+
+        {/* ── Xoá vật thể ── */}
+        <RetouchPanel ready={size !== null} />
 
         {/* ── Cân theo cảnh (chỉ khi ảnh thuộc một cảnh) ── */}
         <SceneSection

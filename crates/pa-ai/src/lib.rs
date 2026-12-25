@@ -13,6 +13,7 @@
 //! | `landmark` | Face Landmarker v2: [`mesh_batch`] (cắt mặt xoay thẳng 256 px, theo lô), [`decode_mesh`], [`blendshape_input`], [`decode_blendshapes`] → [`Eyes`] |
 //! | `embedding` | tiền xử lý embedding ảnh, chuẩn hoá L2, lưu f16 ([`to_f16_bytes`]), [`cosine`] |
 //! | `skin` | tách da cho công cụ làm mịn da: khung cả ảnh + từng mặt cho [`SKIN_SEGMENTER`], ghép thành [`SkinCoverage`] |
+//! | `inpaint` | vào/ra của [`INPAINTER`] (LaMa), model dựng lại vùng ảnh bị che cho công cụ xoá vật thể |
 //! | `quality` | chỉ số không cần model: độ nét lưới 4×4, mờ chuyển động, cháy/đen, độ nét trên mặt |
 //! | `analyzer` | [`prepare`] (CPU) + [`Analyzer::analyze`] (worker): phân tích một ảnh cho culling |
 //!
@@ -27,6 +28,7 @@
 mod analyzer;
 mod embedding;
 mod face;
+mod inpaint;
 mod landmark;
 mod models;
 mod plan;
@@ -39,14 +41,15 @@ mod supervisor;
 pub use analyzer::{AnalysisTimings, AnalyzeError, Analyzer, MAX_MESH_FACES, PhotoAnalysis, Prepared, prepare};
 pub use embedding::{cosine, embedding_input, from_f16_bytes, l2_normalize, to_f16_bytes};
 pub use face::{DEFAULT_SCORE_THRESHOLD, DecodeError, Face, YUNET_EDGE, YunetInput, decode_yunet, yunet_input};
+pub use inpaint::INPAINT_EDGE;
 pub use landmark::{
     BLENDSHAPE_SUBSET, BLENDSHAPES, BLENDSHAPES_OUTPUT, CROP_SCALE, Eyes, LANDMARKS_OUTPUT, MESH_EDGE, MIN_FACE_PX,
     MeshBatch, MeshResult, POINTS, PRESENCE_OUTPUT, blendshape_input, decode_blendshapes, decode_mesh, mesh_batch,
     mesh_eligible,
 };
 pub use models::{
-    CULLING_MODELS, FACE_BLENDSHAPES, FACE_LANDMARKER, IMAGE_EMBEDDING, ModelError, ModelSpec, SKIN_SEGMENTER, YUNET,
-    resolve_model, sha256_file, verify,
+    CULLING_MODELS, FACE_BLENDSHAPES, FACE_LANDMARKER, IMAGE_EMBEDDING, INPAINTER, ModelError, ModelSpec,
+    SKIN_SEGMENTER, YUNET, resolve_model, sha256_file, verify,
 };
 pub use quality::{FACE_CROP_EDGE, GlobalQuality, SHARPNESS_EDGE, face_sharpness, global_quality, luma};
 

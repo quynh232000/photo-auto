@@ -7,11 +7,12 @@ Phần không dùng React hay store của module Develop.
 | Đường dẫn | Vai trò |
 | --- | --- |
 | `crop-geometry.ts` | Hình học vùng cắt: `CropRect` (chuẩn hoá 0..1, cùng quy ước với `@photo-auto/gl-pipeline` `crop.ts` và `pa-render/src/crop.rs`) ↔ khung theo pixel trong hệ toạ độ ảnh đã xoay; ràng buộc khung nằm trong ảnh, resize theo tay nắm (khoá tỉ lệ, đối xứng), di chuyển, căn thẳng, xoay 90°, khung xem toàn ảnh xoay (`viewCrop`), danh sách tỉ lệ (`ASPECTS`) |
+| `retouch-geometry.ts` | Hình học cọ xoá vật thể: cỡ cọ, làm gọn nét (Ramer–Douglas–Peucker), nhận ra nét khoanh kín, đường SVG, đổi giữa ảnh và khung đang hiện |
 | `temperature.ts` | Thang của thanh Nhiệt độ (log₂ Kelvin, 2000–25000 K): đổi giữa Kelvin và vị trí thanh trượt, làm tròn, kẹp biên |
-| `photo-source.ts` | Đọc hai nguồn hình của một ảnh: JPEG xem trước và ảnh làm việc từ `FrameServer`; `loadSkin` tải bản đồ da |
-| `photo-images.ts` | `PhotoImages`: giữ hình trên GPU, tải theo thứ tự ưu tiên, giới hạn bộ nhớ; giữ bản đồ da kèm trạng thái (`SkinStatus`) của từng ảnh |
+| `photo-source.ts` | Đọc hai nguồn hình của một ảnh: JPEG xem trước và ảnh làm việc từ `FrameServer`; `loadSkin` tải bản đồ da, `loadRetouch` tải các vùng đã xoá vật thể |
+| `photo-images.ts` | `PhotoImages`: giữ hình trên GPU, tải theo thứ tự ưu tiên, giới hạn bộ nhớ; giữ bản đồ da kèm trạng thái (`SkinStatus`) của từng ảnh, và dán các vùng đã xoá vật thể (`RetouchStatus`): kết quả về trễ thì bỏ |
 | `motion.ts` | Người dùng có bật giảm chuyển động hay không |
-| `shortcuts.ts` | Mô tả phím tắt của Chỉnh màu và công cụ Cắt cho bảng phím tắt |
+| `shortcuts.ts` | Mô tả phím tắt của Chỉnh màu, công cụ Cắt và công cụ Xoá vật thể cho bảng phím tắt |
 
 ## Phụ thuộc
 

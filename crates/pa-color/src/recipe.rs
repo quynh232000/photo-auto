@@ -175,6 +175,38 @@ impl SkinRetouch {
     }
 }
 
+/// Một nét cọ trên ảnh gốc đã xoay đúng chiều, chưa cắt.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BrushStroke {
+    /// Bán kính cọ, theo tỉ lệ cạnh dài của ảnh.
+    pub radius: f32,
+    /// Nét khoanh tròn quanh vật: phần bên trong cũng được chọn.
+    pub fill: bool,
+    /// Các điểm `[x, y]` nối tiếp nhau, 0..=1 theo chiều rộng và chiều cao ảnh.
+    pub points: Vec<[f32; 2]>,
+}
+
+/// Một lần xoá vật thể (05-pipeline-spec §6.2): vùng được tô và cách dựng lại nó.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct InpaintOp {
+    /// Định danh trong recipe, để giao diện nhận ra vùng nào.
+    pub id: String,
+    /// Các nét cọ tạo thành vùng cần xoá.
+    pub strokes: Vec<BrushStroke>,
+    /// Lần thử thứ mấy (từ 0); mỗi lần cho một kết quả khác.
+    pub variant: u32,
+}
+
+/// Một phép sửa điểm ảnh. Các phép áp lần lượt, phép sau thấy kết quả của phép trước.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum RetouchOp {
+    /// Xoá vật thể.
+    Inpaint(InpaintOp),
+}
+
 /// Tham chiếu một file LUT 3D sáng tạo (`.cube`, bước 10).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -250,6 +282,8 @@ pub struct EditRecipe {
     pub lut_ref: Option<LutRef>,
     /// Làm mịn da và đều màu da.
     pub skin: SkinRetouch,
+    /// Các vật đã xoá khỏi ảnh. Vị trí chỉ đúng với chính ảnh này nên không theo preset hay sao chép chỉnh sửa.
+    pub retouch_ops: Vec<RetouchOp>,
     /// Vùng cắt/xoay nếu có.
     pub crop: Option<CropRect>,
 }
@@ -266,6 +300,7 @@ impl Default for EditRecipe {
             hsl: HslAdjust::default(),
             lut_ref: None,
             skin: SkinRetouch::default(),
+            retouch_ops: Vec::new(),
             crop: None,
         }
     }
@@ -339,7 +374,7 @@ impl EditRecipe {
     }
 
     /// Áp một preset lên recipe hiện tại theo quy tắc 05 §3:
-    /// không đụng `engine_version`, `normalize`, `skin` và `crop`; giữ `exposure`/`temp_offset`/`tint_offset`
+    /// không đụng `engine_version`, `normalize`, `skin`, `retouch_ops` và `crop`; giữ `exposure`/`temp_offset`/`tint_offset`
     /// trừ khi `include_wb_exposure = true`.
     pub fn apply_preset(&mut self, preset: &EditRecipe, include_wb_exposure: bool) {
         let prev_exp = self.basic.exposure;
@@ -425,6 +460,25 @@ mod tests {
         recipe.apply_preset(&EditRecipe::default(), true);
         assert_eq!(recipe.skin.smooth, 40.0);
         assert!(recipe.skin.is_active());
+    }
+
+    /// Các vật đã xoá lưu đúng dạng JSON của 05 §3, recipe cũ không có vẫn đọc được, preset không đụng tới.
+    #[test]
+    fn retouch_ops_roundtrip_and_survive_presets() {
+        let json = serde_json::json!({
+            "retouch_ops": [{
+                "kind": "inpaint", "id": "a1", "variant": 1,
+                "strokes": [{ "radius": 0.01, "fill": true, "points": [[0.1, 0.2], [0.3, 0.4]] }],
+            }],
+        });
+        let mut recipe: EditRecipe = serde_json::from_value(json.clone()).unwrap();
+        assert_eq!(recipe.retouch_ops.len(), 1);
+        let back = serde_json::to_string(&recipe).unwrap();
+        assert_eq!(serde_json::from_str::<EditRecipe>(&back).unwrap(), recipe);
+        assert!(serde_json::from_str::<EditRecipe>("{}").unwrap().retouch_ops.is_empty());
+        let before = recipe.retouch_ops.clone();
+        recipe.apply_preset(&EditRecipe::default(), true);
+        assert_eq!(recipe.retouch_ops, before);
     }
 
     #[test]

@@ -11,12 +11,15 @@ import {
   type EditRecipe,
   engineOf,
   NOMINAL_BASELINE_EV,
+  type RetouchOp,
+  type RetouchTiles,
+  retouchOf,
   type SkinMapData,
   type SourceImage,
   type ToneMaskData,
 } from "@photo-auto/gl-pipeline";
 import { paAssetUrl } from "@/core/ipc";
-import { prepareFrame, prepareSkinMap } from "../api/develop.api";
+import { prepareFrame, prepareSkinMap, retouch } from "../api/develop.api";
 import type { ArrayLink, DevelopPhoto } from "../types";
 import type { Size } from "./crop-geometry";
 
@@ -36,6 +39,14 @@ export interface FullPixels {
   mask: ToneMaskData;
 }
 
+/** Kết quả xoá vật thể trên bản đầy đủ. */
+export interface RetouchPixels {
+  /** Các vùng phải dán lên ảnh; `null` khi không có gì thay đổi. */
+  tiles: RetouchTiles | null;
+  /** Vị trí của lần xoá không dựng được và lý do hiện được cho người dùng; `null` khi xong hết. */
+  failed: { op: number; message: string } | null;
+}
+
 /** Nơi lấy hình của một ảnh. */
 export interface PhotoSource {
   /** Khoá của hình: hai nguồn cùng khoá thì cho cùng điểm ảnh. */
@@ -44,6 +55,8 @@ export interface PhotoSource {
   readonly photoId: number;
   /** Kích thước ảnh làm việc sẽ có (px), để dựng khung trước khi tải xong; `null` khi không đoán được. */
   readonly expectedSize: Size | null;
+  /** Các vật đã xoá theo recipe đã lưu, để lúc ảnh vừa lên đã đúng. */
+  readonly retouchOps: readonly RetouchOp[];
   /**
    * Tải bản nháp.
    * @param signal huỷ tải
@@ -64,10 +77,26 @@ export interface PhotoSource {
   /**
    * Tải bản đồ làm mịn da; lần đầu Rust phải tìm vùng da, mất khoảng một giây.
    * @param signal huỷ tải
+   * @param ops các vật đã xoá, đang có trên ảnh
    * @returns `null` khi ảnh không có khuôn mặt nào
    * @throws khi không tìm được vùng da; thông điệp hiện được cho người dùng
    */
-  readonly loadSkin: (signal: AbortSignal) => Promise<SkinMapData | null>;
+  readonly loadSkin: (
+    signal: AbortSignal,
+    ops: readonly RetouchOp[],
+  ) => Promise<SkinMapData | null>;
+  /**
+   * Xoá các vật thể khỏi bản đầy đủ.
+   * @param signal bỏ kết quả; Rust vẫn dựng xong và giữ trong cache
+   * @param ops các lần xoá theo thứ tự
+   * @param cachedOnly chỉ lấy những gì đã dựng sẵn
+   * @throws khi không đọc được file gốc; thông điệp hiện được cho người dùng
+   */
+  readonly loadRetouch: (
+    signal: AbortSignal,
+    ops: readonly RetouchOp[],
+    cachedOnly: boolean,
+  ) => Promise<RetouchPixels>;
 }
 
 /** Số byte mỗi điểm ảnh `RGBA16F`. */
@@ -130,11 +159,11 @@ function sameAspect(a: Size, b: Size): boolean {
 /**
  * Nguồn hình của một ảnh cho recipe sắp vẽ.
  * @param photo ảnh trong catalog
- * @param recipe recipe sắp vẽ (chỉ cần engine của nó)
+ * @param recipe recipe sắp vẽ (chỉ cần engine và các vật đã xoá)
  */
 export function photoSource(
   photo: DevelopPhoto,
-  recipe: Pick<EditRecipe, "engine_version">,
+  recipe: Pick<EditRecipe, "engine_version" | "retouch_ops">,
 ): PhotoSource {
   const expectedSize = guessSize(photo);
   // Engine cũ đọc ảnh nguồn JPEG theo cách khác, bản nháp dựng cho engine mới sẽ sai độ sáng.
@@ -143,6 +172,7 @@ export function photoSource(
     key: imageKey(photo, recipe),
     photoId: photo.id,
     expectedSize,
+    retouchOps: retouchOf(recipe),
 
     loadDraft: async (signal) => {
       if (!hasDraft) return null;
@@ -182,12 +212,34 @@ export function photoSource(
       throw new Error("Không lấy được khung ảnh từ bộ giải mã");
     },
 
-    loadSkin: async (signal) => {
-      const link = await prepareSkinMap(photo.id, recipe.engine_version);
+    loadSkin: async (signal, ops) => {
+      const link = await prepareSkinMap(photo.id, recipe.engine_version, ops);
       if (!link || signal.aborted) return null;
       const bytes = await fetchArray(link, signal);
       if (!bytes) throw new Error("không đọc lại được kết quả đã lưu");
       return { width: link.width, height: link.height, data: new Uint8Array(bytes) };
+    },
+
+    loadRetouch: async (signal, ops, cachedOnly) => {
+      const reply = await retouch(photo.id, recipe.engine_version, ops, cachedOnly);
+      const { regions, pixels, mask, failed } = reply;
+      if (!pixels || !mask || signal.aborted) return { tiles: null, failed };
+      const [texels, coeffs] = await Promise.all([
+        fetchArray(pixels, signal),
+        fetchArray(mask, signal),
+      ]);
+      if (!texels || !coeffs) throw new Error("không đọc lại được kết quả");
+      // Nửa đầu là ảnh gốc, nửa sau là ảnh đã xoá.
+      const half = texels.byteLength / 2;
+      return {
+        tiles: {
+          regions,
+          original: new Uint16Array(texels, 0, half / 2),
+          patched: new Uint16Array(texels, half, half / 2),
+          mask: { width: mask.width, height: mask.height, data: new Float32Array(coeffs) },
+        },
+        failed,
+      };
     },
   };
 }

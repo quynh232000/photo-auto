@@ -13,12 +13,14 @@
 
 use crate::embedding::{embedding_input, l2_normalize};
 use crate::face::{DEFAULT_SCORE_THRESHOLD, DecodeError, Face, YunetInput, decode_yunet, yunet_input};
+use crate::inpaint::{decode_inpaint, inpaint_input};
 use crate::landmark::{
     BLENDSHAPES_OUTPUT, LANDMARKS_OUTPUT, PRESENCE_OUTPUT, blendshape_input, decode_blendshapes, decode_mesh,
     mesh_batch, mesh_eligible,
 };
 use crate::models::{
-    FACE_BLENDSHAPES, FACE_LANDMARKER, IMAGE_EMBEDDING, ModelError, ModelSpec, SKIN_SEGMENTER, YUNET, resolve_model,
+    FACE_BLENDSHAPES, FACE_LANDMARKER, IMAGE_EMBEDDING, INPAINTER, ModelError, ModelSpec, SKIN_SEGMENTER, YUNET,
+    resolve_model,
 };
 use crate::protocol::{InferBatch, LoadModel, ModelInfo, Tensor, TensorData, TensorSource};
 use crate::quality::{GlobalQuality, face_sharpness, global_quality, luma};
@@ -26,6 +28,7 @@ use crate::skin::{SKIN_OUTPUT, SkinCoverage, Square, crop_faces, decode_skin, sk
 use crate::supervisor::{AiError, Supervisor};
 use image::{GrayImage, RgbImage};
 use serde::Serialize;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
@@ -134,8 +137,8 @@ pub struct Analyzer {
     embedding_input: String,
     face_threshold: f32,
     model_dirs: Vec<PathBuf>,
-    /// Tên đầu vào của model tách da; `None` tới lần dùng đầu tiên.
-    skin_input: Mutex<Option<String>>,
+    /// Tên các đầu vào của những model chỉ nạp khi cần, theo tên model; trống tới lần dùng đầu tiên.
+    lazy_inputs: Mutex<HashMap<&'static str, Vec<String>>>,
 }
 
 impl Analyzer {
@@ -185,7 +188,7 @@ impl Analyzer {
             sup,
             face_threshold: DEFAULT_SCORE_THRESHOLD,
             model_dirs: model_dirs.to_vec(),
-            skin_input: Mutex::new(None),
+            lazy_inputs: Mutex::default(),
         })
     }
 
@@ -320,7 +323,9 @@ impl Analyzer {
     /// # Errors
     /// [`AnalyzeError::Model`] khi thiếu file model; [`AnalyzeError::Ai`], [`AnalyzeError::Output`].
     pub fn segment_skin(&self, img: &RgbImage, faces: &[Face]) -> Result<SkinCoverage, AnalyzeError> {
-        let input = self.skin_model()?;
+        let names = self.lazy_model(&SKIN_SEGMENTER)?;
+        let input = names.first();
+        let input = input.ok_or_else(|| AnalyzeError::Output(format!("{} không có đầu vào", SKIN_SEGMENTER.name)))?;
         let run = |at: Square| -> Result<Vec<f32>, AnalyzeError> {
             let tensor = skin_input(img, at);
             let out = self.sup.infer(InferBatch {
@@ -340,23 +345,49 @@ impl Analyzer {
         Ok(coverage)
     }
 
-    /// Nạp model tách da nếu chưa nạp; trả tên đầu vào của nó.
-    fn skin_model(&self) -> Result<String, AnalyzeError> {
-        let mut known = self.skin_input.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(name) = &*known {
-            return Ok(name.clone());
+    /// Dựng lại các điểm bị che của một ảnh vuông cạnh [`crate::INPAINT_EDGE`] bằng LaMa.
+    ///
+    /// - `rgb`: ảnh sRGB 0..=1 theo hàng; nội dung ở chỗ bị che không ảnh hưởng tới kết quả.
+    /// - `hole`: `true` ở điểm cần dựng lại.
+    ///
+    /// Trả ảnh cùng cỡ; chỉ những điểm bị che là đáng dùng. Lần gọi đầu nạp thêm model (208 MB, vài giây).
+    ///
+    /// # Errors
+    /// [`AnalyzeError::Model`] khi thiếu file model; [`AnalyzeError::Ai`], [`AnalyzeError::Output`].
+    ///
+    /// # Panics
+    /// Khi `rgb` hoặc `hole` không đủ `INPAINT_EDGE²` điểm.
+    pub fn inpaint(&self, rgb: &[[f32; 3]], hole: &[bool]) -> Result<Vec<[f32; 3]>, AnalyzeError> {
+        let names = self.lazy_model(&INPAINTER)?;
+        let [image, mask] = names.as_slice() else {
+            return Err(AnalyzeError::Output(format!("{} phải có hai đầu vào", INPAINTER.name)));
+        };
+        let (pixels, holes) = inpaint_input(rgb, hole);
+        let out = self.sup.infer(InferBatch {
+            model: INPAINTER.name.to_string(),
+            inputs: vec![
+                (image.clone(), TensorSource::Inline { tensor: pixels }),
+                (mask.clone(), TensorSource::Inline { tensor: holes }),
+            ],
+        })?;
+        let first = out.outputs.first();
+        let first = first.ok_or_else(|| AnalyzeError::Output(format!("{} không có đầu ra", INPAINTER.name)))?;
+        decode_inpaint(&first.tensor).map_err(AnalyzeError::Output)
+    }
+
+    /// Nạp model chỉ dùng khi cần, nếu chưa nạp; trả tên các đầu vào của nó.
+    fn lazy_model(&self, spec: &ModelSpec) -> Result<Vec<String>, AnalyzeError> {
+        let mut known = self.lazy_inputs.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(names) = known.get(spec.name) {
+            return Ok(names.clone());
         }
         let info = self.sup.load_model(LoadModel {
-            model: SKIN_SEGMENTER.name.to_string(),
-            path: resolve_model(&SKIN_SEGMENTER, &self.model_dirs)?,
+            model: spec.name.to_string(),
+            path: resolve_model(spec, &self.model_dirs)?,
         })?;
-        let input = info.inputs.first();
-        let name = input
-            .ok_or_else(|| AnalyzeError::Output(format!("{} không có đầu vào", info.model)))?
-            .name
-            .clone();
-        *known = Some(name.clone());
-        Ok(name)
+        let names: Vec<String> = info.inputs.into_iter().map(|i| i.name).collect();
+        known.insert(spec.name, names.clone());
+        Ok(names)
     }
 
     /// Chỉ tính embedding (chuẩn hoá L2) từ tensor của [`embedding_input`]. Dùng khi ảnh đã có kết

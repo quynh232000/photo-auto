@@ -32,6 +32,17 @@
   --color-lamp-600: #b87424;
   --color-lamp-900: #4b3013;
   --color-lamp-950: #2b1d0d;
+
+  /* Dải sáng chạy qua vùng đang xoá vật thể (Develop). */
+  --animate-retouch-sweep: retouch-sweep 1.1s ease-in-out infinite;
+  @keyframes retouch-sweep {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(100%);
+    }
+  }
 }
 
 :root {
@@ -56,6 +67,11 @@ body {
 :focus-visible {
   outline: 2px solid var(--color-lamp-400);
   outline-offset: 1px;
+}
+
+/* Phần trăm trong `transform` tính theo chính hình SVG, không theo cả ảnh. */
+.animate-retouch-sweep {
+  transform-box: fill-box;
 }
 
 /* Thanh trượt gốc (Develop tự vẽ thanh riêng và đặt input trong suốt lên trên). */
