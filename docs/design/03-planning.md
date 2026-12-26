@@ -146,6 +146,7 @@ P7 Body reshape                                                       ███�
   - **2026-12-25, xoá vật thể:** cọ tô hoặc khoanh trong màn Chỉnh màu (`Q`), thử cách khác, khôi phục từng vùng, có trong bản xuất. Khoảng 1 giây mỗi vật trên máy dev. Đặc tả: [05 §6.2](./05-pipeline-spec.md#62-xoá-vật-thể); số đo: [báo cáo](../reports/phase-6-object-removal.md).
   - **2026-12-26, chỉnh da từng người:** trong một ảnh, bấm vào khuôn mặt để đặt mức riêng cho người đó; người khác theo mức chung. Chưa nhận ra cùng một người giữa các ảnh (cần model nhận diện khuôn mặt có giấy phép thương mại). Đặc tả: [05 §6.1](./05-pipeline-spec.md#61-làm-mịn-da).
   - **2026-12-26, chỉnh da hàng loạt:** áp mức da của một ảnh cho cả cảnh, cho ảnh đã Giữ hoặc cả dự án, và cho vùng chọn ở Thư viện; hoàn tác được cả lượt. Đặc tả: [05 §6.1](./05-pipeline-spec.md#61-làm-mịn-da).
+  - **2026-12-26, thử nhận diện khuôn mặt:** AuraFace (Apache-2.0) xếp đúng bốn người chính của một đám cưới, 2 mặt sai trên 385; khách ít ảnh còn lẫn. Chưa viết tính năng. Số đo: [spike](../../spikes/face-identity/results/face-identity-2026-12-26-i5-10300H.md).
   - Còn lại: đóng gói model retouch, photographer đánh giá, kiểm trên máy tham chiếu.
 
 ### Phase 7 — Body reshape hàng loạt (6–8 tuần)
