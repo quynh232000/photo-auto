@@ -1,17 +1,23 @@
-//! Xoá vật thể trên từng ảnh của dự án (05-pipeline-spec §6.2).
+//! Xoá vật thể và bóp eo trên từng ảnh của dự án (05-pipeline-spec §6.2, §7).
 //!
-//! Recipe chỉ lưu nét cọ. Miếng vá dựng từ nét cọ nằm trong cache `cache/retouch/<tên ảnh>.<băm>.patch`, mất thì dựng
+//! Recipe chỉ lưu nét cọ hoặc đường eo. Miếng vá dựng từ đó nằm trong cache `cache/retouch/<tên ảnh>.<băm>.patch`, mất thì dựng
 //! lại; màn Chỉnh màu và bản xuất dùng **cùng một file** ([`ensure`]). Băm gồm nét cọ, lần thử, model, cách dựng, và
 //! những lần xoá trước đó ở gần: sửa một vùng thì các vùng ở xa không phải dựng lại.
+//!
+//! Bóp eo có thêm một file **lớp nền** cho mỗi vị trí (`<băm>.base.patch`, phần cần AI) và một file cho mức bóp đang
+//! dùng (`<băm>-<mức>.patch`). Đổi mức chỉ tính lại file sau.
 
 use crate::ai::AiService;
 use crate::develop::{self, WorkingFrame};
-use pa_ai::{INPAINT_EDGE, INPAINTER};
+use pa_ai::{INPAINT_EDGE, INPAINTER, PERSON_EDGE, SKIN_SEGMENTER};
 use pa_catalog::{CatalogPaths, DecodeSupport, Photo};
-use pa_color::{Engine, InpaintOp, Patch, RetouchOp, ToneMask, luminance_row};
+use pa_color::{Engine, InpaintOp, Patch, RetouchOp, ToneMask, WaistOp, luminance_row};
 use pa_raw::RawFile;
 use pa_render::WorkingImage;
-use pa_retouch::{PATCH_VERSION, affects, build_patches, read_patches, write_patches};
+use pa_retouch::{
+    PATCH_VERSION, WAIST_VERSION, affects, build_patches, build_waist_base, edge_is_unclear, read_patches, reshape,
+    write_patches,
+};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::path::Path;
@@ -36,7 +42,7 @@ struct FullImage {
     used: Instant,
 }
 
-/// Lần xoá đầu tiên không dựng được.
+/// Phép sửa đầu tiên không dựng được.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Failure {
     /// Vị trí trong danh sách.
@@ -54,6 +60,8 @@ pub struct Retouched {
     pub tag: String,
     /// Lần xoá không dựng được; những lần sau nó cũng chưa có trong `patches`.
     pub failed: Option<Failure>,
+    /// Vị trí của những lần bóp eo mà mép người không rõ, nên xem kỹ.
+    pub unclear: Vec<usize>,
 }
 
 /// Các miếng vá của `ops`: đọc từ cache, chưa có thì dựng và lưu lại. **Chặn**: mỗi vùng mới mất khoảng một tới vài
@@ -72,18 +80,37 @@ pub fn ensure(
     let name = develop::cache_name(photo, engine);
     let mut out = Retouched::default();
     let hashes = hashes(ops, upright_size(photo));
-    for (i, (RetouchOp::Inpaint(op), hash)) in ops.iter().zip(&hashes).enumerate() {
-        let file = paths.retouch.join(format!("{name}.{hash}.{PATCH_EXT}"));
-        let patches = match read_patches(&file) {
-            Some(patches) => {
-                develop::touch(&file);
-                Ok(patches)
-            }
+    for (i, (op, hash)) in ops.iter().zip(&hashes).enumerate() {
+        if matches!(op, RetouchOp::Waist(w) if w.amount <= 0.0) {
+            continue;
+        }
+        let file = |part: &str| paths.retouch.join(format!("{name}.{part}.{PATCH_EXT}"));
+        let (file, base) = match op {
+            RetouchOp::Inpaint(_) => (file(hash), None),
+            RetouchOp::Waist(_) => (file(hash), Some(file(&format!("{}.base", place_of(hash))))),
+        };
+        let patches = match read_cached(&file) {
+            Some(patches) => Ok(patches),
             None => match ai {
-                Some(ai) => build(photo, paths, engine, baseline_ev, op, &out.patches, &file, ai),
+                Some(ai) => {
+                    let source = Source {
+                        photo,
+                        paths,
+                        engine,
+                        baseline_ev,
+                        before: &out.patches,
+                        ai,
+                    };
+                    source.build(op, &file, base.as_deref())
+                }
                 None => Err("chưa dựng".to_string()),
             },
         };
+        if let (Ok(_), RetouchOp::Waist(op), Some(base)) = (&patches, op, &base)
+            && read_cached(base).is_some_and(|b| b.first().is_some_and(|b| edge_is_unclear(op, b)))
+        {
+            out.unclear.push(i);
+        }
         match patches {
             Ok(patches) => {
                 out.patches.extend(patches);
@@ -112,6 +139,9 @@ pub fn warm_up(photo: &Photo, engine: Engine, ai: &AiService) {
             if let Err(e) = analyzer.inpaint(&vec![[0.5; 3]; n], &hole) {
                 tracing::warn!("không nạp sẵn được model xoá vật thể: {e}");
             }
+            if let Err(e) = analyzer.segment_person(&vec![[0.5; 3]; PERSON_EDGE * PERSON_EDGE]) {
+                tracing::warn!("không nạp sẵn được model tách người: {e}");
+            }
             ai.persist_blocklist(&analyzer);
         });
         if kept.as_ref().is_none_or(|k| k.name != name) {
@@ -125,56 +155,139 @@ pub fn warm_up(photo: &Photo, engine: Engine, ai: &AiService) {
     });
 }
 
-/// Dựng miếng vá của một lần xoá rồi ghi ra `file`.
-#[allow(clippy::too_many_arguments)]
-fn build(
-    photo: &Photo,
-    paths: &CatalogPaths,
-    engine: Engine,
-    baseline_ev: f32,
-    op: &InpaintOp,
-    before: &[Patch],
-    file: &Path,
-    ai: &AiService,
-) -> Result<Vec<Patch>, String> {
-    let mut kept = BUILDING.lock().unwrap_or_else(PoisonError::into_inner);
-    // Nơi khác vừa dựng xong trong lúc chờ.
-    if let Some(patches) = read_patches(file) {
-        return Ok(patches);
-    }
-    let analyzer = ai.analyzer()?;
-    let name = develop::cache_name(photo, engine);
-    let image = match kept.take_if(|k| k.name == name) {
-        Some(k) => k.image,
-        None => {
-            // Bỏ ảnh cũ trước khi giải mã ảnh mới, để không giữ hai ảnh cùng lúc.
-            *kept = None;
-            Arc::new(load_full(photo, engine)?)
-        }
-    };
-    let pixel = |x: usize, y: usize| {
-        let mut rgb = image.pixel(x, y);
-        for patch in before {
-            patch.apply(x, y, &mut rgb);
-        }
-        rgb
-    };
-    let built = build_patches(op, (image.width, image.height), baseline_ev, pixel, |rgb, hole| {
-        analyzer.inpaint(rgb, hole)
-    });
-    ai.persist_blocklist(&analyzer);
-    *kept = Some(FullImage {
-        name,
-        image: Arc::clone(&image),
-        used: Instant::now(),
-    });
-    let patches = built.map_err(|e| e.to_string())?;
-    if let Err(e) = write_patches(file, &patches) {
-        // Không ghi được (hết chỗ, ổ chỉ đọc) thì lần sau dựng lại.
+/// Đọc miếng vá trong cache và đánh dấu là vừa dùng.
+fn read_cached(file: &Path) -> Option<Vec<Patch>> {
+    let patches = read_patches(file)?;
+    develop::touch(file);
+    Some(patches)
+}
+
+/// Ghi miếng vá vào cache. Không ghi được (hết chỗ, ổ chỉ đọc) thì lần sau dựng lại.
+fn store(file: &Path, patches: &[Patch]) {
+    if let Err(e) = write_patches(file, patches) {
         tracing::warn!("không ghi được {}: {e}", file.display());
     }
-    develop::trim_cache(&paths.retouch, PATCH_EXT, |_| CACHE_LIMIT);
-    Ok(patches)
+}
+
+/// Mọi thứ cần để dựng một phép sửa trên một ảnh.
+struct Source<'a> {
+    photo: &'a Photo,
+    paths: &'a CatalogPaths,
+    engine: Engine,
+    baseline_ev: f32,
+    /// Miếng vá của các phép sửa đứng trước.
+    before: &'a [Patch],
+    ai: &'a AiService,
+}
+
+impl Source<'_> {
+    /// Dựng miếng vá của `op` rồi ghi ra `file`; `base` là file lớp nền khi bóp eo.
+    fn build(&self, op: &RetouchOp, file: &Path, base: Option<&Path>) -> Result<Vec<Patch>, String> {
+        let mut kept = BUILDING.lock().unwrap_or_else(PoisonError::into_inner);
+        // Nơi khác vừa dựng xong trong lúc chờ.
+        if let Some(patches) = read_patches(file) {
+            return Ok(patches);
+        }
+        let name = develop::cache_name(self.photo, self.engine);
+        let image = match kept.take_if(|k| k.name == name) {
+            Some(k) => k.image,
+            None => {
+                // Bỏ ảnh cũ trước khi giải mã ảnh mới, để không giữ hai ảnh cùng lúc.
+                *kept = None;
+                Arc::new(load_full(self.photo, self.engine)?)
+            }
+        };
+        let pixel = |x: usize, y: usize| {
+            let mut rgb = image.pixel(x, y);
+            for patch in self.before {
+                patch.apply(x, y, &mut rgb);
+            }
+            rgb
+        };
+        let size = (image.width, image.height);
+        let built = match op {
+            RetouchOp::Inpaint(op) => self.inpaint(op, size, pixel),
+            RetouchOp::Waist(op) => self.waist(op, size, pixel, base),
+        };
+        *kept = Some(FullImage {
+            name,
+            image: Arc::clone(&image),
+            used: Instant::now(),
+        });
+        let patches = built?;
+        store(file, &patches);
+        if let RetouchOp::Waist(_) = op {
+            forget_other_amounts(file);
+        }
+        develop::trim_cache(&self.paths.retouch, PATCH_EXT, |_| CACHE_LIMIT);
+        Ok(patches)
+    }
+
+    fn inpaint(
+        &self,
+        op: &InpaintOp,
+        size: (usize, usize),
+        pixel: impl Fn(usize, usize) -> [f32; 3] + Sync,
+    ) -> Result<Vec<Patch>, String> {
+        let analyzer = self.ai.analyzer()?;
+        let built = build_patches(op, size, self.baseline_ev, pixel, |rgb, hole| {
+            analyzer.inpaint(rgb, hole)
+        });
+        self.ai.persist_blocklist(&analyzer);
+        built.map_err(|e| e.to_string())
+    }
+
+    fn waist(
+        &self,
+        op: &WaistOp,
+        size: (usize, usize),
+        pixel: impl Fn(usize, usize) -> [f32; 3] + Sync,
+        base: Option<&Path>,
+    ) -> Result<Vec<Patch>, String> {
+        let layer = match base.and_then(read_cached).and_then(|b| b.into_iter().next()) {
+            Some(layer) => layer,
+            None => {
+                let analyzer = self.ai.analyzer()?;
+                let built = build_waist_base(
+                    op,
+                    size,
+                    self.baseline_ev,
+                    &pixel,
+                    |rgb| analyzer.segment_person(rgb),
+                    |rgb, hole| analyzer.inpaint(rgb, hole),
+                );
+                self.ai.persist_blocklist(&analyzer);
+                let layer = built.map_err(|e| e.to_string())?;
+                let layer = layer.ok_or("không thấy người ở đường vừa kéo. Hãy kéo từ mép eo này sang mép eo kia.")?;
+                if let Some(base) = base {
+                    store(base, std::slice::from_ref(&layer));
+                }
+                layer
+            }
+        };
+        Ok(reshape(op, &layer, pixel).into_iter().collect())
+    }
+}
+
+/// Phần băm chỉ phụ thuộc vị trí của một lần bóp eo, không phụ thuộc mức bóp.
+fn place_of(hash: &str) -> &str {
+    hash.split('-').next().unwrap_or(hash)
+}
+
+/// Xoá kết quả của các mức bóp khác ở cùng vị trí với `file`: kéo thanh trượt sinh ra rất nhiều, mà tính lại chỉ mất
+/// vài trăm ms.
+fn forget_other_amounts(file: &Path) {
+    let name = file.file_name().and_then(|n| n.to_str());
+    let (Some(folder), Some((place, _))) = (file.parent(), name.and_then(|n| n.rsplit_once('-'))) else {
+        return;
+    };
+    let same_place = format!("{place}-");
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let other = entry.file_name();
+        if other.to_str().is_some_and(|n| n.starts_with(&same_place)) && entry.path() != file {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
 }
 
 /// Bỏ ảnh cỡ gốc khỏi RAM nếu đã [`KEEP_FULL`] không ai dùng; trả thời gian còn phải chờ khi chưa tới lúc, `None` khi
@@ -217,25 +330,41 @@ fn upright_size(photo: &Photo) -> Option<(usize, usize)> {
     (w > 0 && h > 0).then_some(if turned { (h, w) } else { (w, h) })
 }
 
-/// Băm của từng lần xoá, gồm cả những lần trước mà nó phụ thuộc. Không biết kích thước ảnh thì coi như phụ thuộc hết.
+/// Băm của từng phép sửa, gồm cả những phép trước mà nó phụ thuộc; bóp eo có thêm `-<mức>`. Không biết kích thước ảnh
+/// thì coi như phụ thuộc hết.
 fn hashes(ops: &[RetouchOp], size: Option<(usize, usize)>) -> Vec<String> {
     let mut out: Vec<String> = Vec::with_capacity(ops.len());
-    for (i, RetouchOp::Inpaint(op)) in ops.iter().enumerate() {
+    for (i, op) in ops.iter().enumerate() {
         // Định danh chỉ để giao diện dùng.
-        let anonymous = InpaintOp {
-            id: String::new(),
-            ..op.clone()
+        let mut key = op.clone();
+        let (version, amount) = match &mut key {
+            RetouchOp::Inpaint(op) => {
+                op.id.clear();
+                (format!("{}|{PATCH_VERSION}", INPAINTER.model_ref()), None)
+            }
+            RetouchOp::Waist(op) => {
+                op.id.clear();
+                let models = format!("{}|{}", INPAINTER.model_ref(), SKIN_SEGMENTER.model_ref());
+                let amount = std::mem::take(&mut op.amount);
+                (format!("{models}|waist{WAIST_VERSION}"), Some(amount))
+            }
         };
-        let json = serde_json::to_string(&anonymous).unwrap_or_default();
-        let version = format!("{}|{PATCH_VERSION}", INPAINTER.model_ref());
+        let json = match &key {
+            RetouchOp::Inpaint(op) => serde_json::to_string(op),
+            RetouchOp::Waist(op) => serde_json::to_string(op),
+        }
+        .unwrap_or_default();
         let mut parts: Vec<&str> = vec![&version, &json];
-        for (j, RetouchOp::Inpaint(earlier)) in ops[..i].iter().enumerate() {
+        for (j, earlier) in ops[..i].iter().enumerate() {
             if size.is_none_or(|(w, h)| affects(earlier, op, w, h)) {
                 parts.push(&out[j]);
             }
         }
-        let hash = digest(&parts);
-        out.push(hash);
+        let place = digest(&parts);
+        out.push(match amount {
+            Some(amount) => format!("{place}-{amount}"),
+            None => place,
+        });
     }
     out
 }
@@ -358,9 +487,38 @@ mod tests {
         let unknown = hashes(&[op(0.1, 1), op(0.9, 0)], None);
         assert_ne!(unknown[1], after[2], "không biết cỡ ảnh thì phụ thuộc hết");
         let mut renamed = op(0.1, 0);
-        let RetouchOp::Inpaint(o) = &mut renamed;
-        o.id = "khác".into();
+        if let RetouchOp::Inpaint(o) = &mut renamed {
+            o.id = "khác".into();
+        }
         assert_eq!(hashes(&[renamed], size)[0], before[0]);
+    }
+
+    /// Đổi mức bóp eo giữ nguyên lớp nền; đổi vị trí thì không. Kết quả của mức cũ bị dọn, lớp nền thì giữ.
+    #[test]
+    fn waist_amounts_share_one_base() {
+        let waist = |x: f32, amount: f32| {
+            RetouchOp::Waist(WaistOp {
+                from: [x, 0.5],
+                to: [x + 0.1, 0.5],
+                amount,
+                ..WaistOp::default()
+            })
+        };
+        let hash = |x: f32, amount: f32| hashes(&[waist(x, amount)], Some((6000, 4000))).remove(0);
+        assert_ne!(hash(0.2, 40.0), hash(0.2, 41.0));
+        assert_eq!(place_of(&hash(0.2, 40.0)), place_of(&hash(0.2, 41.0)));
+        assert_ne!(place_of(&hash(0.2, 40.0)), place_of(&hash(0.3, 40.0)));
+
+        let dir = tempfile::tempdir().expect("tạm");
+        let file = |name: &str| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, "x").expect("ghi");
+            path
+        };
+        let (base, old, other) = (file("a.12.base.patch"), file("a.12-40.patch"), file("a.99-40.patch"));
+        let new = file("a.12-41.5.patch");
+        forget_other_amounts(&new);
+        assert!(base.exists() && other.exists() && new.exists() && !old.exists());
     }
 
     /// Dữ liệu gửi cho giao diện: ảnh gốc rồi ảnh đã dán của từng vùng; mask theo ảnh đã dán.

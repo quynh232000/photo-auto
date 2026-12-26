@@ -153,6 +153,7 @@ P7 Body reshape                                                       ███�
 - **Sản phẩm bàn giao:** v1.2.
 - **Tiêu chí xong:** ≤ 5% ảnh có artefact nhìn thấy được ở mức 30% trên bộ đánh giá; xử lý ≤ 4 s/ảnh trên máy tham chiếu.
 - **Phụ thuộc:** Phase 6 (inpainting, hạ tầng mask).
+- **Tiến độ 2026-12-26, bóp eo:** công cụ có người chỉ dẫn (`W`) đã xong, có trong bản xuất ([báo cáo](../reports/phase-7-waist.md)). Còn lại: thử trên ảnh cưới thật, kéo chân, gợi ý vị trí bằng pose, chạy hàng loạt.
 
 ### Phase 8+ — Mở rộng (chưa lên lịch)
 - Generative Fill qua cloud proxy có tính credit.

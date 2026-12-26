@@ -4,6 +4,8 @@
 //! Đầu ra là một [`pa_color::SkinMap`]: lượng đổi sáng và đổi màu của từng điểm ở độ mạnh tối đa. Preview và bản
 //! xuất cùng nhân bản đồ này, nên kéo thanh trượt không phải tính lại gì.
 //!
+//! **Bóp eo.** Đầu vào là đường ngang eo người dùng kéo; đầu ra cũng là một [`pa_color::Patch`].
+//!
 //! **Xoá vật thể.** Đầu vào là các nét cọ của người dùng và ảnh cỡ gốc; đầu ra là các [`pa_color::Patch`]. Crate này
 //! không gọi AI: bên gọi đưa vào hàm chạy model.
 //!
@@ -17,6 +19,7 @@
 //! | `brush` | nét cọ → vùng cần xoá theo điểm ảnh: gom nét gần nhau, nới mép, viền mềm (nội bộ) |
 //! | `detail` | chọn chỗ lấy chi tiết và hạt nhiễu thật cho từng điểm của vùng dựng lại (nội bộ) |
 //! | `inpaint` | [`build_patches`]: khung quanh vật → model → ghép chi tiết ở cỡ gốc → miếng vá |
+//! | `waist` | [`build_waist_base`]: tách người, dựng nền sau lưng; [`reshape`]: bóp eo theo thanh trượt (05 §7) |
 //! | `patch_file` | [`read_patches`], [`write_patches`]: miếng vá trong cache của dự án |
 
 mod blur;
@@ -28,9 +31,11 @@ mod inpaint;
 mod mask;
 mod patch_file;
 mod smooth;
+mod waist;
 
 pub use file::{read_map, write_map};
 pub use grid::{GRID_EDGE, LinearGrid};
 pub use inpaint::{PATCH_VERSION, affects, build_patches};
 pub use patch_file::{read_patches, write_patches};
 pub use smooth::{MAP_VERSION, build_skin_map};
+pub use waist::{WAIST_VERSION, build_waist_base, edge_is_unclear, reshape};

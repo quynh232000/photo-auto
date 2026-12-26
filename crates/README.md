@@ -13,7 +13,7 @@ Cargo workspace của core Rust. Mỗi crate là một thư mục `pa-<tên>/` c
 | `pa-ai-worker` | binary tiến trình AI: `ort` (DirectML/CoreML/CPU), liệt kê GPU DXGI                      | ADR-02         |
 | [pa-culling](pa-culling/) | gom burst, chấm điểm, đề xuất Pick/Reject từ số đo AI (tính toán thuần). **Đã có** (chưa có mắt nhắm) | |
 | [pa-normalize](pa-normalize/) | Smart Normalize: đo da, vùng xám và độ sáng trên ảnh 512 px, chia cảnh theo ánh sáng, tính EV/WB cho từng ảnh (tính toán thuần). **Đã có** | ADR-07 |
-| [pa-retouch](pa-retouch/) | làm mịn da: dựng bản đồ da theo cỡ khuôn mặt từ vùng da AI tìm (tính toán thuần). **Đã có** | ADR-03 |
+| [pa-retouch](pa-retouch/) | làm mịn da: dựng bản đồ da theo cỡ khuôn mặt từ vùng da AI tìm (tính toán thuần); dựng miếng vá xoá vật thể và bóp eo. **Đã có** | ADR-03 |
 | `pa-license`   | xác thực token license, HWID                                                             |                |
 | `pa-brand`     | hằng số thương hiệu sinh từ `config/brand.json`                                          | ADR-11         |
 

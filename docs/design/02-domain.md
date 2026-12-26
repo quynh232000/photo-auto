@@ -22,8 +22,9 @@
 | **Lớp chuẩn hoá** (`NormalizeAdjust`) | Phần EditRecipe do Smart Normalize sinh ra (ΔEV, Temp, Tint). Tách riêng khỏi chỉnh tay. |
 | **Preset** | Gói tham số màu tái sử dụng: thông số cơ bản + curve + HSL + LUT tuỳ chọn. Không chứa phơi sáng/WB tuyệt đối. |
 | **LUT** | Bảng tra màu 3D `.cube`, là một phần của Preset. |
-| **Thao tác retouch** (`RetouchOp`) | Thao tác cục bộ dựa trên AI/mask: `Inpaint` (đã có), `BodyReshape`. Nằm trong EditRecipe. |
+| **Thao tác retouch** (`RetouchOp`) | Thao tác cục bộ dựa trên AI/mask: `Inpaint` và `Waist` (đã có); kéo chân để sau. Nằm trong EditRecipe. |
 | **Xoá vật thể** (`InpaintOp`) | Một lần xoá: các nét cọ (`BrushStroke`) và lần thử (`variant`). Kết quả là **miếng vá** (`Patch`) ở cỡ gốc, cache dựng lại được ([05 §6.2](./05-pipeline-spec.md#62-xoá-vật-thể)). |
+| **Bóp eo** (`WaistOp`) | Một lần bóp cho một người: đường ngang eo người dùng kéo, tầm ảnh hưởng, mức 0–100 (100 = hẹp đi 12%). Kết quả là miếng vá như Xoá vật thể ([05 §7](./05-pipeline-spec.md)). |
 | **Làm mịn da** (`SkinRetouch`) | Hai mức 0–100 trong EditRecipe: làm mịn và đều màu. Áp qua **bản đồ da** (`SkinMap`) của ảnh, là cache dựng lại được ([05 §6.1](./05-pipeline-spec.md#61-làm-mịn-da)). |
 | **Mask** | Ảnh 8-bit xác định vùng tác động, do AI sinh hoặc người dùng vẽ. Tham chiếu theo hash. |
 | **Phân tích** (`Analysis`) | Kết quả AI chưa phải chỉnh sửa (embedding, bbox mặt, landmark, pose, mask matting). Lưu để dùng lại. |
@@ -104,7 +105,7 @@ Jobs: dùng chung cho mọi context      Licensing: cấp Entitlement cho UI/Job
 | **EditRecipe** (value object, gắn Photo) | schema_version, engine_version, normalize{}, basic{}, tone_curve{}, hsl{}, lut_ref?, preset_ref?, skin{}, retouch_ops[], crop?, history_ptr | Develop | chi tiết JSON ở [05 §3](./05-pipeline-spec.md#3-editrecipe--schema) |
 | **EditHistory** | photo_id, seq, recipe_snapshot / diff, label, created_at | Develop | undo/redo, snapshot đặt tên |
 | **Preset** | id, name, version, params (tập con của EditRecipe), lut_file_hash?, source (`local` \| `studio` \| `store`) | Develop | áp preset = merge lên recipe, không đè `normalize` |
-| **RetouchOp** | kind; `inpaint`: id, strokes[], variant; `body_reshape` (Phase 7): params, target | Retouch | áp theo thứ tự trong danh sách |
+| **RetouchOp** | kind; `inpaint`: id, strokes[], variant; `waist`: id, from, to, reach, amount | Retouch | áp theo thứ tự trong danh sách |
 | **ExportProfile** | id, format, quality, bit_depth, color_space, resize, sharpen_output, naming_template, dest_dir, conflict_policy, metadata_policy | Render & Export | |
 | **ExportBatch** | id, profile_snapshot, photo_ids, status, started_at, finished_at, errors[] | Render & Export | lưu bản chụp profile lúc chạy |
 | **Job** | id, kind, payload, resource_class, priority, status, attempts, progress, error, idempotency_key, group_id?, result? | Jobs | `queued → running → done \| failed \| cancelled` |

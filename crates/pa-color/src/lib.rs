@@ -60,7 +60,7 @@ pub use patch::Patch;
 pub use pipeline::ColorPipeline;
 pub use recipe::{
     BasicAdjust, BrushStroke, CropRect, ENGINE_VERSION, EditRecipe, HslAdjust, HslBand, InpaintOp, LutRef,
-    NormalizeAdjust, ParametricCurve, RetouchOp, SCHEMA_VERSION, SkinRetouch, ToneCurve,
+    MAX_WAIST_SQUEEZE, NormalizeAdjust, ParametricCurve, RetouchOp, SCHEMA_VERSION, SkinRetouch, ToneCurve, WaistOp,
 };
 pub use skin::{SKIN_RANGE_EV, SkinMap, SkinTone};
 pub use tone::{Engine, NOMINAL_BASELINE_EV, ToneMap, engine_upgrade_offset, engine_upgrade_shift, film_exposure_for};

@@ -14,3 +14,4 @@ Quy ước:
 | [tauri-protocol](./tauri-protocol/) (D2) | truyền ảnh f16 lên WebGL2: `pa://`, `invoke`, HTTP loopback, WebView2 SharedBuffer | **xong trên Windows** → sửa ADR-09 (còn D5 trên Mac) |
 | [color-equivalence](./color-equivalence/) (D3b) + [raw-decode `--demosaic-quality`](./raw-decode/README.md#spike-d3a-chất-lượng-demosaic-2026-12-13) (D3a) | GLSL vs Rust CPU (ΔE2000, fps); chất lượng demosaic | **xong** → bổ sung ADR-03, ADR-12 |
 | [ort-ep](./ort-ep/) (D4) | ONNX (YuNet + CLIP) trên DirectML / CUDA / CPU, mỗi EP một tiến trình con | **xong trên Windows** → bổ sung ADR-02 (CUDA hoãn; CoreML ở D5) |
+| [body-reshape](./body-reshape/) (Phase 7) | bóp eo: bao nhiêu người tự động tìm được eo, cách bóp không làm cong nền | **xong** → sửa 05 §7 |

@@ -22,7 +22,7 @@ Rust shell của app desktop (crate `pa-desktop`, thuộc Cargo workspace gốc)
 | `src/normalize_report.rs`   | chỉ biên dịch khi test: đo độ đều trong cảnh, và độ khớp với ảnh màu da chuẩn, trên một dự án thật (xem dưới) |
 | `src/develop.rs`            | tạo & cache đĩa `WorkingImage` (RGBA16F Rec.2020, đã khôi phục vùng cháy) từ `pa-raw` + `pa-color`; dựng mask Highlights / Shadows. Cache tối đa 20 GB và không quá nửa chỗ còn dành được (`fs4` đọc dung lượng trống), đầy thì bỏ ảnh lâu không mở nhất |
 | `src/skin.rs`               | làm mịn da: dựng bản đồ da của một ảnh khi cần (tìm da qua AI + `pa-retouch`), lưu `cache/skin/`; preview và bản xuất dùng chung. Test `skin_report` đo và xuất thử trên ảnh thật |
-| `src/retouch.rs`            | xoá vật thể: dựng miếng vá của từng lần xoá khi cần (LaMa + `pa-retouch`), lưu `cache/retouch/` (tối đa 4 GB); nạp sẵn ảnh cỡ gốc và model khi mở công cụ. Test `retouch_report` đo và xuất thử trên ảnh thật |
+| `src/retouch.rs`            | xoá vật thể và bóp eo: dựng miếng vá của từng phép sửa khi cần (LaMa + `pa-retouch`), lưu `cache/retouch/` (tối đa 4 GB); nạp sẵn ảnh cỡ gốc và model khi mở công cụ. Test `retouch_report` đo và xuất thử trên ảnh thật |
 | `src/frame_server.rs`       | máy chủ HTTP loopback có token phiên (ADR-09): khung ảnh `RGBA16F`, ảnh đo `RGB9E5`, bản đồ da `RGBA8` và mask tông `RG32F` của cả hai; `/blob/` cho dữ liệu chỉ tải một lần (các vùng vừa xoá vật thể) |
 | `src/presets.rs`            | lưu/xoá preset JSON, áp preset hàng loạt theo 05 §3, nhập preset Lightroom `.xmp`           |
 | `src/sidecar.rs`            | sidecar `.pa.json` (ADR-04): ghi tay, tự ghi khi bật thiết lập dự án, tìm ảnh chưa chỉnh có sidecar và khôi phục (catalog thắng) |

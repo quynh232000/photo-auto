@@ -1,8 +1,10 @@
 # crates/pa-retouch
 
-Hai phép sửa ảnh cục bộ. Tính toán thuần và tất định: không tự nạp model, không đọc RAW, không đọc catalog.
+Ba phép sửa ảnh cục bộ. Tính toán thuần và tất định: không tự nạp model, không đọc RAW, không đọc catalog.
 
 **Xoá vật thể** ([05 §6.2](../../docs/design/05-pipeline-spec.md)): từ nét cọ, dựng các **miếng vá** (`pa_color::Patch`) ở cỡ gốc. Bên gọi đưa vào hàm đọc điểm ảnh và hàm chạy model; crate lo phần chọn khung, đổi không gian màu, bỏ màu lạ và trả lại chi tiết thật.
+
+**Bóp eo** ([05 §7](../../docs/design/05-pipeline-spec.md)): từ đường ngang eo người dùng kéo, tách người khỏi nền, dựng nền sau lưng, rồi co riêng lớp người. Kết quả cũng là một miếng vá.
 
 **Làm mịn da** ([05 §6.1](../../docs/design/05-pipeline-spec.md)): từ ảnh làm việc, các khuôn mặt và vùng da do AI tìm, dựng một **bản đồ da** (`pa_color::SkinMap`) ở độ mạnh tối đa.
 
@@ -21,13 +23,14 @@ Vì sao là bản đồ dựng sẵn chứ không phải shader: phép lọc c�
 | `src/brush.rs` | nét cọ → các vùng xoá: gộp nét gần nhau, nới vùng, tô thành độ che phủ có viền mềm |
 | `src/inpaint.rs` | `build_patches`: khung quanh vùng, chạy model, ghép chi tiết, đổi về tuyến tính; `affects` cho biết hai lần xoá có ảnh hưởng nhau không; `PATCH_VERSION` |
 | `src/detail.rs` | tìm mảng ảnh thật giống nhất cho từng điểm (PatchMatch), thay màu lạ của model |
+| `src/waist.rs` | bóp eo: `build_waist_base` (tìm người, làm sắc mép theo ảnh, dựng nền; cần AI) và `reshape` (co lớp người ở một mức; không cần AI); `edge_is_unclear` báo mép không rõ; `WAIST_VERSION` |
 | `src/patch_file.rs` | `read_patches` / `write_patches`: miếng vá trong cache của dự án, ghi `.tmp` rồi đổi tên |
 | `src/file.rs` | `read_map` / `write_map`: bản đồ trong cache của dự án, dạng PNG, ghi `.tmp` rồi đổi tên |
 
 ## Lưu ý
 
 - Mọi hằng số bán kính tính theo bề rộng khuôn mặt, nên ảnh cận mặt và ảnh toàn thân mịn như nhau.
-- Đổi thuật toán hay hằng số thì tăng `MAP_VERSION` (da) hoặc `PATCH_VERSION` (xoá vật thể): tên file cache đổi theo và kết quả cũ được dựng lại.
+- Đổi thuật toán hay hằng số thì tăng `MAP_VERSION` (da), `PATCH_VERSION` (xoá vật thể) hoặc `WAIST_VERSION` (bóp eo): tên file cache đổi theo và kết quả cũ được dựng lại.
 - Người quay lưng (không thấy mặt) không được làm mịn: không có mặt thì không biết cỡ, và model hay nhận nhầm gỗ, cát là da.
 
 ```powershell
@@ -36,4 +39,4 @@ cargo test -p pa-retouch
 
 Đo và xuất thử trên ảnh thật: test `skin_report` trong `apps/desktop/src-tauri/src/skin.rs` và `retouch_report` trong `retouch.rs` cạnh đó.
 
-**Phụ thuộc:** `pa-ai` (kiểu `Face`, `INPAINT_EDGE`), `pa-color` (`SkinMap`, `Patch`, `ToneMap`), `half`, `rayon`, `image` (chỉ PNG). **Được dùng bởi:** `pa-desktop`.
+**Phụ thuộc:** `pa-ai` (kiểu `Face`, `INPAINT_EDGE`, `PERSON_EDGE`), `pa-color` (`SkinMap`, `Patch`, `ToneMap`), `half`, `rayon`, `image` (chỉ PNG). **Được dùng bởi:** `pa-desktop`.

@@ -40,4 +40,5 @@ export {
   type TileRegion,
   type ToneCurve,
   type ToneMaskData,
+  type WaistOp,
 } from "./types";

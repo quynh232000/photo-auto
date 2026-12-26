@@ -16,7 +16,7 @@ export interface ViewBarProps {
   /** Đang mở công cụ Cắt. */
   cropping: boolean;
   /** Đang mở công cụ Xoá vật thể. */
-  retouching: boolean;
+  tool: "retouch" | "waist" | null;
   /** Đang hiện JPEG của máy trong lúc file gốc chưa giải mã xong. */
   opening: boolean;
   /** Kích thước ảnh khi xuất đủ cỡ (px); `null` khi chưa có ảnh. */
@@ -41,7 +41,7 @@ export interface ViewBarProps {
 export function ViewBar({
   zoom,
   cropping,
-  retouching,
+  tool,
   opening,
   output,
   cropped,
@@ -57,7 +57,9 @@ export function ViewBar({
       <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
         {cropping ? (
           <ToolHints title="Cắt & Xoay" keys={CROP_KEYS} />
-        ) : retouching ? (
+        ) : tool === "waist" ? (
+          <ToolHints title="Bóp eo" keys={WAIST_KEYS} />
+        ) : tool === "retouch" ? (
           <ToolHints title="Xoá vật thể" keys={RETOUCH_KEYS} />
         ) : (
           <>
@@ -158,6 +160,12 @@ const CROP_KEYS = [
 const RETOUCH_KEYS = [
   ["Shift", "tô nhiều nét"],
   ["Enter", "xong"],
+  ["Space", "kéo ảnh"],
+] as const;
+
+const WAIST_KEYS = [
+  ["Enter", "xong"],
+  ["Del", "bỏ đường đang chọn"],
   ["Space", "kéo ảnh"],
 ] as const;
 

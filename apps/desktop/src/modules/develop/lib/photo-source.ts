@@ -45,6 +45,8 @@ export interface RetouchPixels {
   tiles: RetouchTiles | null;
   /** Vị trí của lần xoá không dựng được và lý do hiện được cho người dùng; `null` khi xong hết. */
   failed: { op: number; message: string } | null;
+  /** Vị trí những lần bóp eo có mép người không rõ, nên xem kỹ. */
+  unclear: readonly number[];
 }
 
 /** Nơi lấy hình của một ảnh. */
@@ -222,8 +224,8 @@ export function photoSource(
 
     loadRetouch: async (signal, ops, cachedOnly) => {
       const reply = await retouch(photo.id, recipe.engine_version, ops, cachedOnly);
-      const { regions, pixels, mask, failed } = reply;
-      if (!pixels || !mask || signal.aborted) return { tiles: null, failed };
+      const { regions, pixels, mask, failed, unclear } = reply;
+      if (!pixels || !mask || signal.aborted) return { tiles: null, failed, unclear };
       const [texels, coeffs] = await Promise.all([
         fetchArray(pixels, signal),
         fetchArray(mask, signal),
@@ -239,6 +241,7 @@ export function photoSource(
           mask: { width: mask.width, height: mask.height, data: new Float32Array(coeffs) },
         },
         failed,
+        unclear,
       };
     },
   };

@@ -3,7 +3,7 @@
  * State UI cục bộ của màn hình Develop (Zustand): recipe đang kéo trực tiếp ở 60 fps,
  * chế độ so sánh Trước/Sau, LUT 3D đang nạp trên GPU, ngăn xếp Undo/Redo cục bộ và trạng thái
  * hai công cụ vẽ thẳng lên ảnh: Cắt & Xoay (đang mở, tỉ lệ khoá, lưới hướng dẫn) và Xoá vật thể (đang mở, cỡ cọ,
- * vùng đang chọn). Mỗi lúc chỉ mở một công cụ.
+ * vùng đang chọn); cùng công cụ Bóp eo. Mỗi lúc chỉ mở một công cụ.
  *
  * `photoId` cho biết `recipe` là của ảnh nào. Lúc vừa chuyển ảnh, recipe của ảnh mới còn đang đọc thì store vẫn
  * giữ ảnh cũ: chỗ nào vẽ hoặc lưu đều theo `photoId` này, không theo đường dẫn đang mở.
@@ -16,9 +16,10 @@ import {
   defaultRecipe,
   type EditRecipe,
   type HistogramData,
-  type InpaintOp,
   type Lut3DData,
+  type RetouchOp,
   retouchOf,
+  type WaistOp,
 } from "@photo-auto/gl-pipeline";
 import { create } from "zustand";
 import { deepEqual } from "@/core/lib/deep-equal";
@@ -100,7 +101,9 @@ export interface DevelopState {
   retouchMode: boolean;
   /** Bán kính cọ xoá, theo tỉ lệ cạnh dài của ảnh. */
   brushRadius: number;
-  /** Vùng xoá đang chọn (`InpaintOp.id`). */
+  /** Đang mở công cụ Bóp eo; giữ nguyên khi sang ảnh khác. */
+  waistMode: boolean;
+  /** Phép sửa đang chọn trong công cụ đang mở (`RetouchOp.id`). */
   retouchSelected: string | null;
   /** Việc dựng các vùng xoá của ảnh đang hiện; do vùng xem ghi vào. */
   retouchStatus: RetouchStatus;
@@ -153,15 +156,26 @@ export interface DevelopState {
   enterRetouch: () => void;
   /** Đóng công cụ Xoá vật thể; các vùng đã xoá giữ nguyên. */
   finishRetouch: () => void;
+  /** Mở công cụ Bóp eo (đóng các công cụ khác, tắt chế độ xem Trước). */
+  enterWaist: () => void;
+  /** Đóng công cụ Bóp eo; các chỗ đã bóp giữ nguyên. */
+  finishWaist: () => void;
+  /** Sửa một lần bóp eo; `commitUndo` ghi một mốc Undo. */
+  updateWaist: (
+    id: string,
+    change: Partial<Pick<WaistOp, "from" | "to" | "reach" | "amount">>,
+    label: string,
+    commitUndo?: boolean,
+  ) => void;
   /** Đổi cỡ cọ (tỉ lệ cạnh dài), tự giới hạn trong khoảng cho phép. */
   setBrushRadius: (radius: number) => void;
-  /** Chọn một vùng xoá, `null` = bỏ chọn. */
+  /** Chọn một phép sửa, `null` = bỏ chọn. */
   selectRetouch: (id: string | null) => void;
-  /** Thêm một vùng xoá và chọn nó (ghi một mốc Undo). */
-  addRetouch: (op: InpaintOp) => void;
+  /** Thêm một phép sửa và chọn nó (ghi một mốc Undo). */
+  addRetouch: (op: RetouchOp) => void;
   /** Dựng lại một vùng theo cách khác (ghi một mốc Undo). */
   varyRetouch: (id: string) => void;
-  /** Bỏ một vùng xoá, trả lại điểm ảnh gốc (ghi một mốc Undo). */
+  /** Bỏ một phép sửa, trả lại điểm ảnh gốc (ghi một mốc Undo). */
   removeRetouch: (id: string) => void;
   /** Ghi trạng thái dựng các vùng xoá. */
   setRetouchStatus: (status: RetouchStatus) => void;
@@ -184,6 +198,16 @@ const untouched = () => ({
   retouchSelected: null,
 });
 
+/** Đóng công cụ Cắt nếu đang mở, giữ vùng cắt. */
+const closeCrop = (s: DevelopState) =>
+  s.cropMode
+    ? {
+        cropMode: false,
+        cropStart: null,
+        recipe: { ...s.recipe, crop: normalizeCrop(s.recipe.crop) },
+      }
+    : {};
+
 /** Mốc Undo mới cộng thay đổi của recipe. */
 const edited = (s: DevelopState, recipe: EditRecipe, lastLabel: string) => ({
   recipe,
@@ -205,6 +229,7 @@ export const useDevelopStore = create<DevelopState>((set) => ({
   cropAspect: "original",
   cropGuide: "thirds",
   retouchMode: false,
+  waistMode: false,
   brushRadius: DEFAULT_BRUSH,
   retouchStatus: RETOUCH_IDLE,
   retouchRetries: 0,
@@ -218,6 +243,7 @@ export const useDevelopStore = create<DevelopState>((set) => ({
       frame: null,
       histogram: null,
       retouchMode: false,
+      waistMode: false,
       ...untouched(),
     }),
   setFrame: (frame) => set({ frame }),
@@ -286,6 +312,7 @@ export const useDevelopStore = create<DevelopState>((set) => ({
       cropStart: s.recipe.crop,
       beforeMode: false,
       retouchMode: false,
+      waistMode: false,
       retouchSelected: null,
     })),
 
@@ -323,36 +350,60 @@ export const useDevelopStore = create<DevelopState>((set) => ({
 
   enterRetouch: () =>
     set((s) => ({
-      ...(s.cropMode
-        ? {
-            cropMode: false,
-            cropStart: null,
-            recipe: { ...s.recipe, crop: normalizeCrop(s.recipe.crop) },
-          }
-        : {}),
+      ...closeCrop(s),
       retouchMode: true,
+      waistMode: false,
+      retouchSelected: null,
       beforeMode: false,
     })),
   finishRetouch: () => set({ retouchMode: false, retouchSelected: null }),
+  enterWaist: () =>
+    set((s) => ({
+      ...closeCrop(s),
+      retouchMode: false,
+      waistMode: true,
+      // Đã có chỗ bóp thì chọn sẵn, để thanh trượt dùng được ngay.
+      retouchSelected: retouchOf(s.recipe).find((op) => op.kind === "waist")?.id ?? null,
+      beforeMode: false,
+    })),
+  finishWaist: () => set({ waistMode: false, retouchSelected: null }),
+  updateWaist: (id, change, label, commitUndo = false) =>
+    set((s) => {
+      const ops = retouchOf(s.recipe).map((op) =>
+        op.id === id && op.kind === "waist" ? { ...op, ...change } : op,
+      );
+      const recipe = { ...s.recipe, retouch_ops: ops };
+      return commitUndo ? edited(s, recipe, label) : { recipe, dirty: true, lastLabel: label };
+    }),
   setBrushRadius: (radius) => set({ brushRadius: clampBrush(radius) }),
   selectRetouch: (retouchSelected) => set({ retouchSelected }),
   addRetouch: (op) =>
     set((s) => ({
-      ...edited(s, { ...s.recipe, retouch_ops: [...retouchOf(s.recipe), op] }, "Xoá vật thể"),
+      ...edited(
+        s,
+        { ...s.recipe, retouch_ops: [...retouchOf(s.recipe), op] },
+        op.kind === "waist" ? "Bóp eo" : "Xoá vật thể",
+      ),
       retouchSelected: op.id,
     })),
   varyRetouch: (id) =>
     set((s) => {
       const ops = retouchOf(s.recipe).map((op) =>
-        op.id === id ? { ...op, variant: op.variant + 1 } : op,
+        op.id === id && op.kind === "inpaint" ? { ...op, variant: op.variant + 1 } : op,
       );
       return edited(s, { ...s.recipe, retouch_ops: ops }, "Xoá vật thể theo cách khác");
     }),
   removeRetouch: (id) =>
     set((s) => {
-      const ops = retouchOf(s.recipe).filter((op) => op.id !== id);
+      const all = retouchOf(s.recipe);
+      const waist = all.find((op) => op.id === id)?.kind === "waist";
+      const ops = all.filter((op) => op.id !== id);
       return {
-        ...edited(s, { ...s.recipe, retouch_ops: ops }, "Khôi phục vật đã xoá"),
+        ...edited(
+          s,
+          { ...s.recipe, retouch_ops: ops },
+          waist ? "Bỏ bóp eo" : "Khôi phục vật đã xoá",
+        ),
         retouchSelected: null,
       };
     }),

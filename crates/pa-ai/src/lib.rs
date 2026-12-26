@@ -12,7 +12,7 @@
 //! | `face` | tiền/hậu xử lý YuNet: [`yunet_input`], [`decode_yunet`], [`Face`] (toạ độ chuẩn hoá 0..1) |
 //! | `landmark` | Face Landmarker v2: [`mesh_batch`] (cắt mặt xoay thẳng 256 px, theo lô), [`decode_mesh`], [`blendshape_input`], [`decode_blendshapes`] → [`Eyes`] |
 //! | `embedding` | tiền xử lý embedding ảnh, chuẩn hoá L2, lưu f16 ([`to_f16_bytes`]), [`cosine`] |
-//! | `skin` | tách da cho công cụ làm mịn da: khung cả ảnh + từng mặt cho [`SKIN_SEGMENTER`], ghép thành [`SkinCoverage`] |
+//! | `skin` | tách da cho công cụ làm mịn da: khung cả ảnh + từng mặt cho [`SKIN_SEGMENTER`], ghép thành [`SkinCoverage`]; tách người cho công cụ bóp eo |
 //! | `inpaint` | vào/ra của [`INPAINTER`] (LaMa), model dựng lại vùng ảnh bị che cho công cụ xoá vật thể |
 //! | `quality` | chỉ số không cần model: độ nét lưới 4×4, mờ chuyển động, cháy/đen, độ nét trên mặt |
 //! | `analyzer` | [`prepare`] (CPU) + [`Analyzer::analyze`] (worker): phân tích một ảnh cho culling |
@@ -53,7 +53,7 @@ pub use models::{
 };
 pub use quality::{FACE_CROP_EDGE, GlobalQuality, SHARPNESS_EDGE, face_sharpness, global_quality, luma};
 
-pub use skin::{MAX_SKIN_FACES, SkinCoverage};
+pub use skin::{MAX_SKIN_FACES, PERSON_EDGE, SkinCoverage};
 
 pub use plan::{auto_plan, is_discrete};
 pub use protocol::{

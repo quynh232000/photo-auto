@@ -10,6 +10,7 @@
  * - **Vùng cắt:** khung là vùng đã cắt. Khi mở công cụ Cắt (`R`) thì vẽ toàn bộ ảnh đã xoay (hình bao, `viewCrop`)
  *   và phủ {@link CropOverlay} lên trên; Vừa khung tính theo ảnh xoay bội 90° nên khi căn thẳng, ảnh xoay tại chỗ
  *   chứ không co giãn.
+ * - **Bóp eo** (`W`): phủ {@link WaistOverlay} lên khung đang xem, như Xoá vật thể.
  * - **Xoá vật thể** (`Q`): phủ {@link RetouchOverlay} lên khung đang xem; phóng to và di chuyển như thường. Các vùng đã
  *   xoá được dựng ở đây mỗi khi recipe đổi, kể cả lúc công cụ đóng (hoàn tác, mở ảnh khác).
  * - **So sánh Trước/Sau:** toàn ảnh (`\`), hoặc thanh quét (`Y`, {@link CompareSplit}). "Trước" là ảnh chưa chỉnh gì
@@ -43,6 +44,7 @@ import { useGpu, usePhotoImage } from "../hooks/use-gpu";
 import { type Painting, usePainter } from "../hooks/use-painter";
 import { useRetouchBrush } from "../hooks/use-retouch-brush";
 import { useRetouchKeys } from "../hooks/use-retouch-keys";
+import { useWaistLine } from "../hooks/use-waist-line";
 import { useZoom } from "../hooks/use-zoom";
 import { quarterOf, rotatedBounds, type Size, viewCrop } from "../lib/crop-geometry";
 import { RETOUCH_IDLE, SKIN_IDLE } from "../lib/photo-images";
@@ -52,6 +54,7 @@ import { CompareSplit } from "./compare-split";
 import { CropOverlay } from "./crop-overlay";
 import { RetouchActions, RetouchOverlay } from "./retouch-overlay";
 import { ViewBar } from "./view-bar";
+import { WaistActions, WaistOverlay } from "./waist-overlay";
 
 /** Thuộc tính của {@link DevelopCanvas}. */
 export interface DevelopCanvasProps {
@@ -115,6 +118,10 @@ export function DevelopCanvas({ sources, sourceSize, problem }: DevelopCanvasPro
   const setFrame = useDevelopStore((s) => s.setFrame);
   const retouchMode = useDevelopStore((s) => s.retouchMode);
   const enterRetouch = useDevelopStore((s) => s.enterRetouch);
+  const waistMode = useDevelopStore((s) => s.waistMode);
+  const enterWaist = useDevelopStore((s) => s.enterWaist);
+  /** Công cụ vẽ lên ảnh đang mở, không kể Cắt. */
+  const tool = retouchMode ? "retouch" : waistMode ? "waist" : null;
 
   // ── Hình của ảnh đang mở ──
   const { gpu, error: gpuError } = useGpu(canvasRef);
@@ -170,7 +177,7 @@ export function DevelopCanvas({ sources, sourceSize, problem }: DevelopCanvasPro
             width: bufferWidth,
             height: bufferHeight,
             before: beforeMode,
-            split: split && !cropMode && !retouchMode,
+            split: split && !cropMode && tool === null,
           }
         : null,
     [
@@ -185,7 +192,7 @@ export function DevelopCanvas({ sources, sourceSize, problem }: DevelopCanvasPro
       beforeMode,
       split,
       cropMode,
-      retouchMode,
+      tool,
     ],
   );
   usePainter(gpu, { canvasRef, fadeRef, beforeRef }, painting);
@@ -201,6 +208,8 @@ export function DevelopCanvas({ sources, sourceSize, problem }: DevelopCanvasPro
 
   // ── Vật thể đã xoá ──
   const ops = retouchOf(recipe);
+  const erased = useMemo(() => ops.filter((op) => op.kind === "inpaint"), [ops]);
+  const waists = useMemo(() => ops.filter((op) => op.kind === "waist"), [ops]);
   const retouchRetries = useDevelopStore((s) => s.retouchRetries);
   const setRetouchStatus = useDevelopStore((s) => s.setRetouchStatus);
   const removeRetouch = useDevelopStore((s) => s.removeRetouch);
@@ -221,10 +230,19 @@ export function DevelopCanvas({ sources, sourceSize, problem }: DevelopCanvasPro
     crop,
     content,
   });
-  const { panning, pinsHidden } = useRetouchKeys(retouchMode, brush);
+  const pulling = waistMode && live && !beforeMode;
+  const line = useWaistLine({
+    active: pulling,
+    photoId: recipePhoto,
+    size: view?.size ?? NOTHING,
+    crop,
+    content,
+    scale: zoom.scale,
+  });
+  const { panning, pinsHidden } = useRetouchKeys(tool, waistMode ? line : brush);
   // Nạp sẵn ảnh cỡ gốc và model trong lúc người dùng còn đang tô.
   const engineVersion = recipe.engine_version;
-  const canPrepare = retouchMode && live && image.full !== null;
+  const canPrepare = tool !== null && live && image.full !== null;
   useEffect(() => {
     if (!canPrepare || recipePhoto === null) return;
     const timer = window.setTimeout(() => {
@@ -256,9 +274,10 @@ export function DevelopCanvas({ sources, sourceSize, problem }: DevelopCanvasPro
     if (cropMode || isTyping(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
     const action = {
       z: () => zoom.toggle(),
-      y: retouchMode ? undefined : toggleSplit,
+      y: tool === null ? toggleSplit : undefined,
       r: live ? enterCrop : undefined,
       q: live ? enterRetouch : undefined,
+      w: live ? enterWaist : undefined,
     }[e.key.toLowerCase()];
     if (!action) return;
     e.preventDefault();
@@ -281,13 +300,13 @@ export function DevelopCanvas({ sources, sourceSize, problem }: DevelopCanvasPro
 
   const failure = problem ?? gpuError ?? (live ? null : image.error);
   const comparing =
-    view !== null && !failure && !cropMode && (beforeMode || (split && !retouchMode));
+    view !== null && !failure && !cropMode && (beforeMode || (split && tool === null));
   const fullSize = sourceSize ?? view?.size;
   const retry = key === null ? undefined : () => gpu?.images.retry(key);
 
   return (
     <div
-      data-shortcuts={cropMode ? "crop" : retouchMode ? "retouch" : undefined}
+      data-shortcuts={cropMode ? "crop" : (tool ?? undefined)}
       className="bg-canvas relative flex min-w-0 flex-1 flex-col overflow-hidden"
     >
       <div className="relative min-h-0 flex-1">
@@ -352,10 +371,22 @@ export function DevelopCanvas({ sources, sourceSize, problem }: DevelopCanvasPro
                   crop={view.crop}
                   content={view.content}
                   scale={zoom.scale}
-                  ops={ops}
+                  ops={erased}
                   brush={brush}
                   panning={panning}
                   pinsHidden={pinsHidden}
+                />
+              ) : null}
+              {pulling && view ? (
+                <WaistOverlay
+                  size={view.size}
+                  crop={view.crop}
+                  content={view.content}
+                  scale={zoom.scale}
+                  ops={waists}
+                  line={line}
+                  panning={panning}
+                  hidden={pinsHidden}
                 />
               ) : null}
             </div>
@@ -394,18 +425,21 @@ export function DevelopCanvas({ sources, sourceSize, problem }: DevelopCanvasPro
           <RetouchFailure
             message={retouchStatus.error.message}
             opId={retouchStatus.error.opId}
+            waist={waists.some((op) => op.id === retouchStatus.error?.opId)}
             onRemove={removeRetouch}
             onRetry={retryRetouch}
           />
         ) : brushing && !brush.drawing ? (
-          <RetouchActions ops={ops} />
+          <RetouchActions ops={erased} />
+        ) : pulling && !line.draft ? (
+          <WaistActions ops={waists} />
         ) : null}
       </div>
 
       <ViewBar
         zoom={zoom}
         cropping={cropMode}
-        retouching={retouchMode}
+        tool={tool}
         opening={opening && !image.error}
         output={fullSize ? cropOutputSize(recipe.crop, fullSize.width, fullSize.height) : null}
         cropped={recipe.crop !== null}
@@ -447,15 +481,17 @@ function Spinner() {
   );
 }
 
-/** Báo một vật chưa xoá được, ở dưới vùng xem. */
+/** Báo một phép sửa chưa dựng được, ở dưới vùng xem. */
 function RetouchFailure({
   message,
   opId,
+  waist,
   onRemove,
   onRetry,
 }: {
   message: string;
   opId: string | null;
+  waist: boolean;
   onRemove: (id: string) => void;
   onRetry: () => void;
 }) {
@@ -466,11 +502,14 @@ function RetouchFailure({
         className="bg-bar/95 pointer-events-auto flex max-w-2xl items-center gap-2 rounded-lg py-1.5 pr-1.5 pl-3.5 text-[12.5px] text-neutral-200 shadow-lg"
       >
         <span className="mr-1 min-w-0 [overflow-wrap:anywhere] select-text">
-          <span className="text-red-300">Chưa xoá được vật thể:</span> {message}
+          <span className="text-red-300">
+            {waist ? "Chưa bóp được eo:" : "Chưa xoá được vật thể:"}
+          </span>{" "}
+          {message}
         </span>
         {opId !== null ? (
           <Button variant="ghost" onClick={() => onRemove(opId)}>
-            Bỏ vùng này
+            {waist ? "Bỏ đường này" : "Bỏ vùng này"}
           </Button>
         ) : null}
         <Button onClick={onRetry}>Thử lại</Button>

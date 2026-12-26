@@ -11,10 +11,12 @@ import { CollapsibleSection } from "./collapsible-section";
 
 /** Mục Xoá vật thể. `ready`: đã có ảnh để tô. */
 export function RetouchPanel({ ready }: { ready: boolean }) {
-  const count = useDevelopStore((s) => retouchOf(s.recipe).length);
+  const count = useDevelopStore(
+    (s) => retouchOf(s.recipe).filter((op) => op.kind === "inpaint").length,
+  );
   const active = useDevelopStore((s) => s.retouchMode);
   const radius = useDevelopStore((s) => s.brushRadius);
-  const status = useDevelopStore((s) => s.retouchStatus);
+  const busy = useDevelopStore((s) => s.retouchStatus.busy && !s.waistMode);
   const updateRecipe = useDevelopStore((s) => s.updateRecipe);
   const enterRetouch = useDevelopStore((s) => s.enterRetouch);
   const finishRetouch = useDevelopStore((s) => s.finishRetouch);
@@ -24,9 +26,13 @@ export function RetouchPanel({ ready }: { ready: boolean }) {
     <CollapsibleSection
       title="Xoá vật thể"
       modified={count > 0}
-      trailing={status.busy && <Working />}
+      trailing={busy && count > 0 && <Working />}
       onReset={() =>
-        updateRecipe((p) => ({ ...p, retouch_ops: [] }), "Khôi phục mọi vật đã xoá", true)
+        updateRecipe(
+          (p) => ({ ...p, retouch_ops: retouchOf(p).filter((op) => op.kind !== "inpaint") }),
+          "Khôi phục mọi vật đã xoá",
+          true,
+        )
       }
     >
       {active ? (
@@ -81,15 +87,15 @@ function Count({ count }: { count: number }) {
   );
 }
 
-/** Báo đang dựng, trên thanh tiêu đề để các mục bên dưới không bị đẩy đi. Hiện chậm một nhịp để không nháy. */
-function Working() {
+/** Báo đang làm việc, trên thanh tiêu đề để các mục bên dưới không bị đẩy đi. Hiện chậm một nhịp để không nháy. */
+export function Working({ children = "Đang xoá…" }: { children?: string }) {
   return (
     <span
       role="status"
       className="flex items-center gap-1.5 text-[11.5px] leading-4 text-neutral-400 transition-opacity delay-150 duration-150 starting:opacity-0"
     >
       <span className="border-t-lamp-500 h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-neutral-700" />
-      Đang xoá…
+      {children}
     </span>
   );
 }

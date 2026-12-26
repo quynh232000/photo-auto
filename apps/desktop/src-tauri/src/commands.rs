@@ -382,7 +382,7 @@ pub async fn develop_skin_map(
     Ok(Some(server.skin_link(&catalog.paths().skin, &name, &map)))
 }
 
-/// Ảnh đang mở sau khi xoá các vật; khớp kiểu `RetouchReply` ở `modules/develop/types`.
+/// Ảnh đang mở sau khi xoá các vật và bóp eo; khớp kiểu `RetouchReply` ở `modules/develop/types`.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RetouchReply {
@@ -394,9 +394,11 @@ pub struct RetouchReply {
     pub mask: Option<ArrayLink>,
     /// Lần xoá không dựng được; những lần đứng sau nó cũng chưa có trong kết quả.
     pub failed: Option<retouch::Failure>,
+    /// Vị trí những lần bóp eo có mép người không rõ, nên xem kỹ.
+    pub unclear: Vec<usize>,
 }
 
-/// Xoá các vật thể `ops` khỏi ảnh đang mở và trả các vùng phải vẽ lại. Mỗi vùng mới mất khoảng một tới vài giây, lần
+/// Áp các phép sửa `ops` (xoá vật thể, bóp eo) lên ảnh đang mở và trả các vùng phải vẽ lại. Mỗi vùng mới mất khoảng một tới vài giây, lần
 /// đầu cộng thêm thời gian nạp model; vùng đã xoá trước đó đọc từ cache.
 ///
 /// - `engine_version`: của recipe sắp vẽ, như [`develop_prepare_frame`].
@@ -425,13 +427,19 @@ pub async fn develop_retouch(
     let reply = tokio::task::spawn_blocking(move || {
         let engine = Engine::of(&engine_version);
         let ai = (!cached_only).then_some(&*service);
-        let Retouched { patches, failed, .. } = retouch::ensure(&photo, &paths, engine, baseline_ev, &ops, ai);
+        let Retouched {
+            patches,
+            failed,
+            unclear,
+            ..
+        } = retouch::ensure(&photo, &paths, engine, baseline_ev, &ops, ai);
         if patches.is_empty() {
             return Ok(RetouchReply {
                 regions: Vec::new(),
                 pixels: None,
                 mask: None,
                 failed,
+                unclear,
             });
         }
         let read = |frame: &develop::WorkingFrame| FramePatches::new(frame, &patches);
@@ -445,6 +453,7 @@ pub async fn develop_retouch(
             pixels: Some(server.put_blob((shown.pixels.len() / 8) as u32, 1, shown.pixels)),
             regions: shown.regions,
             failed,
+            unclear,
         })
     })
     .await

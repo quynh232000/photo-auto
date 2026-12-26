@@ -24,7 +24,9 @@ use crate::models::{
 };
 use crate::protocol::{InferBatch, LoadModel, ModelInfo, Tensor, TensorData, TensorSource};
 use crate::quality::{GlobalQuality, face_sharpness, global_quality, luma};
-use crate::skin::{SKIN_OUTPUT, SkinCoverage, Square, crop_faces, decode_skin, skin_input};
+use crate::skin::{
+    SKIN_OUTPUT, SkinCoverage, Square, crop_faces, decode_person, decode_skin, person_input, skin_input,
+};
 use crate::supervisor::{AiError, Supervisor};
 use image::{GrayImage, RgbImage};
 use serde::Serialize;
@@ -323,18 +325,8 @@ impl Analyzer {
     /// # Errors
     /// [`AnalyzeError::Model`] khi thiếu file model; [`AnalyzeError::Ai`], [`AnalyzeError::Output`].
     pub fn segment_skin(&self, img: &RgbImage, faces: &[Face]) -> Result<SkinCoverage, AnalyzeError> {
-        let names = self.lazy_model(&SKIN_SEGMENTER)?;
-        let input = names.first();
-        let input = input.ok_or_else(|| AnalyzeError::Output(format!("{} không có đầu vào", SKIN_SEGMENTER.name)))?;
         let run = |at: Square| -> Result<Vec<f32>, AnalyzeError> {
-            let tensor = skin_input(img, at);
-            let out = self.sup.infer(InferBatch {
-                model: SKIN_SEGMENTER.name.to_string(),
-                inputs: vec![(input.clone(), TensorSource::Inline { tensor })],
-            })?;
-            let grid = out.outputs.iter().find(|o| o.name == SKIN_OUTPUT);
-            let grid = grid.ok_or_else(|| AnalyzeError::Output(format!("thiếu {SKIN_OUTPUT}")))?;
-            decode_skin(&grid.tensor).map_err(AnalyzeError::Output)
+            decode_skin(&self.segment(skin_input(img, at))?).map_err(AnalyzeError::Output)
         };
         let (w, h) = img.dimensions();
         let mut coverage = SkinCoverage::new(w, h, run(Square::whole(w, h))?);
@@ -343,6 +335,36 @@ impl Analyzer {
             coverage.push(at, run(at)?);
         }
         Ok(coverage)
+    }
+
+    /// Xác suất là người (cả tóc, quần áo, đồ cầm tay) của từng điểm trong một ảnh vuông cạnh
+    /// [`crate::PERSON_EDGE`].
+    ///
+    /// - `rgb`: ảnh sRGB 0..=1 theo hàng; chỗ nằm ngoài ảnh thật để đen.
+    ///
+    /// Lần gọi đầu nạp thêm model (16 MB).
+    ///
+    /// # Errors
+    /// [`AnalyzeError::Model`] khi thiếu file model; [`AnalyzeError::Ai`], [`AnalyzeError::Output`].
+    ///
+    /// # Panics
+    /// Khi `rgb` không đủ `PERSON_EDGE²` điểm.
+    pub fn segment_person(&self, rgb: &[[f32; 3]]) -> Result<Vec<f32>, AnalyzeError> {
+        decode_person(&self.segment(person_input(rgb))?).map_err(AnalyzeError::Output)
+    }
+
+    /// Chạy model tách da và người trên một khung; trả logit của các lớp.
+    fn segment(&self, tensor: Tensor) -> Result<Tensor, AnalyzeError> {
+        let names = self.lazy_model(&SKIN_SEGMENTER)?;
+        let input = names.first();
+        let input = input.ok_or_else(|| AnalyzeError::Output(format!("{} không có đầu vào", SKIN_SEGMENTER.name)))?;
+        let out = self.sup.infer(InferBatch {
+            model: SKIN_SEGMENTER.name.to_string(),
+            inputs: vec![(input.clone(), TensorSource::Inline { tensor })],
+        })?;
+        let grid = out.outputs.into_iter().find(|o| o.name == SKIN_OUTPUT);
+        let grid = grid.ok_or_else(|| AnalyzeError::Output(format!("thiếu {SKIN_OUTPUT}")))?;
+        Ok(grid.tensor)
     }
 
     /// Dựng lại các điểm bị che của một ảnh vuông cạnh [`crate::INPAINT_EDGE`] bằng LaMa.

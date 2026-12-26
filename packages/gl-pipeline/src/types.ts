@@ -123,8 +123,24 @@ export interface InpaintOp {
   variant: number;
 }
 
+/** Một lần bóp eo (05-pipeline-spec §7). Toạ độ 0..1 theo ảnh đã xoay theo EXIF, chưa cắt. */
+export interface WaistOp {
+  /** Loại phép sửa. */
+  kind: "waist";
+  /** Định danh trong recipe. */
+  id: string;
+  /** Một mép eo. */
+  from: [number, number];
+  /** Mép eo bên kia. */
+  to: [number, number];
+  /** Tầm ảnh hưởng về phía ngực và phía hông, theo tỉ lệ độ dài đường eo. */
+  reach: number;
+  /** Mức bóp (0..100). */
+  amount: number;
+}
+
 /** Một phép sửa điểm ảnh; các phép áp lần lượt, phép sau thấy kết quả của phép trước. */
-export type RetouchOp = InpaintOp;
+export type RetouchOp = InpaintOp | WaistOp;
 
 /** Tham chiếu LUT sáng tạo (`.cube`, bước 10). */
 export interface LutRef {
@@ -172,7 +188,7 @@ export interface EditRecipe {
   lut_ref: LutRef | null;
   /** Làm mịn da và đều màu da; recipe lưu trước khi có công cụ này thì thiếu (xem `skinOf`). */
   skin?: SkinRetouch;
-  /** Các lần xoá vật thể của riêng ảnh này; recipe lưu trước khi có công cụ này thì thiếu (xem `retouchOf`). */
+  /** Các lần xoá vật thể và bóp eo của riêng ảnh này; recipe lưu trước khi có công cụ này thì thiếu (xem `retouchOf`). */
   retouch_ops?: RetouchOp[];
   /** Vùng cắt/xoay nếu có. */
   crop: CropRect | null;

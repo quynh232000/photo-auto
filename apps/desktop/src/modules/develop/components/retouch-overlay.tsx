@@ -6,7 +6,7 @@
  * - mỗi vùng đã xoá có một ghim: rê vào để xem lại vùng đã tô, bấm để chọn. {@link RetouchActions} là các nút của
  *   vùng đang chọn.
  */
-import type { BrushStroke, CropRect, InpaintOp } from "@photo-auto/gl-pipeline";
+import type { BrushStroke, CropRect, InpaintOp, RetouchOp } from "@photo-auto/gl-pipeline";
 import { type PointerEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { deepEqual } from "@/core/lib/deep-equal";
 import { Icon, type IconName } from "@/core/ui";
@@ -89,7 +89,7 @@ export function RetouchOverlay({
     cursor.style.opacity = e.target === e.currentTarget && !panning ? "1" : "0";
   };
 
-  const waiting = ops.filter((op, i) => !deepEqual(op, status.shown[i]));
+  const waiting = ops.filter((op) => !isShown(op, status.shown));
   const working = status.error ? [] : waiting;
   const outlined = ops.find((op) => op.id === hovered);
   const pins = brush.drawing || pinsHidden || !inside ? [] : ops;
@@ -167,6 +167,10 @@ export function RetouchOverlay({
   );
 }
 
+/** Đúng phép sửa này đã có trên hình. */
+export const isShown = (op: RetouchOp, shown: readonly RetouchOp[]) =>
+  shown.some((other) => deepEqual(op, other));
+
 /** Tâm vùng đã tô (px ảnh làm việc). */
 function centerOf(op: InpaintOp, size: Size): Point {
   const { left, right, top, bottom } = strokesBounds(op.strokes, size);
@@ -232,9 +236,10 @@ function Working({ op, size, transform }: { op: InpaintOp; size: Size; transform
   );
 }
 
-/** Ghim của một vùng đã xoá; không hiện khi nó nằm ngoài phần ảnh đang xem. */
-function Pin({
+/** Ghim của một phép sửa; không hiện khi nó nằm ngoài phần ảnh đang xem. */
+export function Pin({
   label,
+  title = "Bấm để thử cách khác hoặc khôi phục",
   at: [x, y],
   content,
   active,
@@ -242,6 +247,7 @@ function Pin({
   onHover,
 }: {
   label: string;
+  title?: string;
   at: Point;
   content: Size;
   active: boolean;
@@ -254,7 +260,7 @@ function Pin({
       type="button"
       aria-label={label}
       aria-pressed={active}
-      title="Bấm để thử cách khác hoặc khôi phục"
+      title={title}
       onPointerDown={(e) => e.stopPropagation()}
       onPointerEnter={() => onHover(true)}
       onPointerLeave={() => onHover(false)}
@@ -282,10 +288,9 @@ export function RetouchActions({ ops }: { ops: readonly InpaintOp[] }) {
   const shown = useDevelopStore((s) => s.retouchStatus.shown);
   const varyRetouch = useDevelopStore((s) => s.varyRetouch);
   const removeRetouch = useDevelopStore((s) => s.removeRetouch);
-  const index = ops.findIndex((op) => op.id === selected);
-  const op = ops[index];
+  const op = ops.find((op) => op.id === selected);
   if (!op) return null;
-  const busy = !deepEqual(op, shown[index]);
+  const busy = !isShown(op, shown);
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
       <div className="bg-bar/95 pointer-events-auto flex items-center rounded-lg p-1 shadow-[0_4px_16px_rgba(0,0,0,0.5)] transition-opacity duration-150 starting:opacity-0">
@@ -310,7 +315,7 @@ export function RetouchActions({ ops }: { ops: readonly InpaintOp[] }) {
 }
 
 /** Một nút trong {@link RetouchActions}. */
-function ActionButton({
+export function ActionButton({
   icon,
   title,
   disabled = false,

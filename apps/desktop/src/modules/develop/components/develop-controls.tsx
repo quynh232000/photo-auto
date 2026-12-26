@@ -1,7 +1,7 @@
 /**
  * @module modules/develop/components/develop-controls
  * Panel phải của Develop (bảng công cụ chỉnh màu): Histogram + thông số chụp ở đầu (cố định),
- * rồi các mục thu gọn Cắt & Xoay, Xoá vật thể ({@link RetouchPanel}), Cơ bản (cân bằng trắng / tông / sắc thái), Da ({@link SkinSection}),
+ * rồi các mục thu gọn Cắt & Xoay, Xoá vật thể ({@link RetouchPanel}), Bóp eo ({@link WaistPanel}), Cơ bản (cân bằng trắng / tông / sắc thái), Da ({@link SkinSection}),
  * Tone Curve (điểm + tham số), HSL 8 kênh và LUT sáng tạo `.cube`. Chân panel có nút đặt lại toàn bộ.
  * Preset và Lịch sử nằm ở panel trái ({@link DevelopLeftPanel}).
  */
@@ -31,6 +31,7 @@ import { RetouchPanel } from "./retouch-panel";
 import { SceneSection } from "./scene-section";
 import { SkinSection } from "./skin-section";
 import { ToneCurveEditor, type ToneCurveEditorProps } from "./tone-curve-editor";
+import { WaistPanel } from "./waist-panel";
 
 /** Thuộc tính của {@link DevelopControls}. */
 export interface DevelopControlsProps {
@@ -190,6 +191,7 @@ export function DevelopControls({ photo, size, sourceSize, onApplyToScene }: Dev
 
         {/* ── Xoá vật thể ── */}
         <RetouchPanel ready={size !== null} />
+        <WaistPanel ready={size !== null} />
 
         {/* ── Cân theo cảnh (chỉ khi ảnh thuộc một cảnh) ── */}
         <SceneSection

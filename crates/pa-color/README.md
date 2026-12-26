@@ -13,7 +13,7 @@
 | `src/highlight.rs` | Bước 0: `HighlightRecovery` đưa vùng cháy về trắng trung tính (không ám hồng), chạy trên camera RGB đã nhân WB as-shot |
 | `src/zones.rs` | Bước 4: `ToneMask` (hệ số guided filter trên lưới 512, dùng chung cho preview và export, đọc theo dải bằng `MaskBand`), `LocalTone` (Highlights / Shadows cục bộ), Whites / Blacks theo từng kênh (mức nâng của Blacks theo engine) |
 | `src/skin.rs` | Làm mịn da (đầu bước 2): `SkinMap` (lượng đổi sáng và màu của từng điểm, 8-bit, ±0,75 EV) và `SkinTone` (nhân bản đồ theo hai thanh trượt); khớp `SKIN_GLSL` của `gl-pipeline` |
-| `src/patch.rs` | Xoá vật thể (trước mọi bước màu): `Patch`, một vùng ảnh Rec.2020 tuyến tính f16 kèm độ che phủ ở cỡ gốc; `apply` cho bản xuất, `apply_scaled` cho ảnh làm việc nhỏ hơn; đọc, ghi nhị phân |
+| `src/patch.rs` | Xoá vật thể và bóp eo (trước mọi bước màu): `Patch`, một vùng ảnh Rec.2020 tuyến tính f16 kèm độ che phủ ở cỡ gốc; `apply` cho bản xuất, `apply_scaled` cho ảnh làm việc nhỏ hơn; đọc, ghi nhị phân |
 | `src/curve.rs` | Đường cong tham số + spline Fritsch–Carlson đơn điệu (1024 mẫu) |
 | `src/oklch.rs` | Chuyển đổi Oklab/OkLCh, HSL 8 dải raised-cosine và Vibrance bảo vệ tông da |
 | `src/lut.rs` | Bộ đọc file `.cube`, nội suy tứ diện (bản miền `[0,1]` không rẽ nhánh), nướng LUT hiển thị 65³ cho bước 7–10 |

@@ -11,7 +11,7 @@
 //! - **Báo cáo** ([`ExportBatchReport`]) đọc thẳng từ DB: số ảnh theo trạng thái, lỗi từng ảnh.
 //! - **LUT sáng tạo** (`lut_ref`, bước 10) tra trong kho LUT của dự án ([`crate::luts`]); ảnh
 //!   tham chiếu LUT không có trong dự án bị báo lỗi, không xuất sai màu so với preview.
-//! - **Xoá vật thể:** dùng đúng miếng vá của màn Chỉnh màu ([`crate::retouch`]); thiếu thì dựng ngay trong job, không
+//! - **Xoá vật thể, bóp eo:** dùng đúng miếng vá của màn Chỉnh màu ([`crate::retouch`]); thiếu thì dựng ngay trong job, không
 //!   dựng được thì báo lỗi chứ không xuất ảnh còn nguyên vật đó.
 //! - **Làm mịn da:** dùng đúng bản đồ da của màn Chỉnh màu ([`crate::skin`]); ảnh chưa có thì dựng ngay trong job.
 //!   Không dựng được (thiếu model, AI lỗi) thì ảnh đó báo lỗi, không lặng lẽ xuất bản chưa làm mịn.
@@ -23,7 +23,7 @@ use crate::luts::LutCache;
 use crate::retouch::{self, Retouched};
 use crate::skin;
 use pa_catalog::{Catalog, DecodeSupport, JobGroup, JobGroupId, JobStatus, Photo, PhotoId};
-use pa_color::{EditRecipe, Lut3D, NOMINAL_BASELINE_EV, SkinMap};
+use pa_color::{EditRecipe, Lut3D, NOMINAL_BASELINE_EV, RetouchOp, SkinMap};
 use pa_jobs::{JobContext, JobError, JobRunner, NewJob, ResourceClass};
 use pa_render::{
     ConflictPolicy, ExportProfile, PhotoLayers, PlannedOutput, plan_output_paths, render_jpeg_to_file,
@@ -239,7 +239,11 @@ pub fn run_export_photo(
     let ops = &recipe.retouch_ops;
     let retouched = retouch::ensure(&photo, catalog.paths(), recipe.engine(), baseline_ev, ops, Some(ai));
     if let Some(failure) = &retouched.failed {
-        let message = format!("{}: không xoá được vật thể: {}", photo.source_path, failure.message);
+        let what = match ops.get(failure.op) {
+            Some(RetouchOp::Waist(_)) => "không bóp được eo",
+            _ => "không xoá được vật thể",
+        };
+        let message = format!("{}: {what}: {}", photo.source_path, failure.message);
         return Err(JobError::fatal(message));
     }
     ctx.check_cancelled()?;
