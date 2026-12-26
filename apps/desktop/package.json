@@ -10,7 +10,8 @@
     "brand-config": "node scripts/brand-config.mjs",
     "tauri": "tauri",
     "tauri:dev": "node scripts/brand-config.mjs && cargo build -p pa-ai-worker && tauri dev --config src-tauri/tauri.brand.conf.json",
-    "tauri:build": "node scripts/brand-config.mjs && cargo build --release -p pa-ai-worker && tauri build --config src-tauri/tauri.brand.conf.json"
+    "tauri:build": "node scripts/brand-config.mjs && cargo build --release -p pa-ai-worker && tauri build --config src-tauri/tauri.brand.conf.json",
+    "tauri:installer": "node scripts/build-installer.mjs"
   },
   "dependencies": {
     "@fontsource/be-vietnam-pro": "5.3.1",

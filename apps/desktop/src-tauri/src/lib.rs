@@ -14,6 +14,7 @@ mod export;
 mod frame_server;
 mod import;
 mod job_groups;
+mod logging;
 mod luts;
 mod measure;
 mod normalize;
@@ -42,6 +43,21 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState::new())
         .setup(|app| {
+            // Không có log thì app vẫn chạy: chỉ báo ra stderr (thấy được ở bản dev).
+            if let Err(e) = app
+                .path()
+                .app_log_dir()
+                .map_err(|e| e.to_string())
+                .and_then(|d| logging::init(&d))
+            {
+                eprintln!("không bật được log: {e}");
+            }
+            tracing::info!(
+                version = %app.package_info().version,
+                os = std::env::consts::OS,
+                arch = std::env::consts::ARCH,
+                "khởi động"
+            );
             let cfg = ai::AiConfig::for_app(app.path().resource_dir().ok(), app.path().app_config_dir().ok());
             app.state::<AppState>().set_ai(ai::AiService::new(cfg));
             Ok(())

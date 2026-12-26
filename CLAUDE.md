@@ -26,6 +26,7 @@ Phase 0 (spikes D1–D4, report D6) is done and approved; see [docs/reports/phas
 - [docs/design/03-planning.md](docs/design/03-planning.md): phases. Phase 0 table D1–D6 tracks spike status and pass criteria.
 - [docs/design/05-pipeline-spec.md](docs/design/05-pipeline-spec.md): the fixed-order color pipeline and the intermediate image sizes.
 - [docs/guides/dev-setup.md](docs/guides/dev-setup.md): machine setup (Windows + macOS) and troubleshooting.
+- [docs/guides/windows-installer.md](docs/guides/windows-installer.md): building the unsigned Windows installer (`tauri:installer`) and collecting logs from testers.
 - [docs/reports/phase-0-report.md](docs/reports/phase-0-report.md): Phase 0 measurements vs budgets, verified license table, go/no-go.
 
 ## Monorepo (Phase 1)
