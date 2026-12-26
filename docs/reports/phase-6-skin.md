@@ -26,6 +26,14 @@ Bản release, i5-10300H + GTX 1650 Ti, RAW 24 MP:
 | Các ảnh sau, trên 23 ảnh chưa có bản đồ | 0,27–1,03 s, trung vị ~0,6 s |
 | Kéo thanh trượt (WebView2, Intel UHD) | không khung hình nào quá 17 ms |
 
+Áp hàng loạt (2026-12-26, bản release, 16 ảnh RAW 24 MP đã phân tích, ổ D:):
+
+| Việc | Thời gian |
+| --- | --- |
+| Từ lúc bấm Áp tới khi mức mới có hiệu lực cho cả 16 ảnh | 0,05–0,09 s |
+| Chuẩn bị vùng da ở nền, chưa ảnh nào có bản đồ, gồm khởi động AI | 8,0 s |
+| Đổi mức lần nữa, 15 ảnh đã có bản đồ | 0,3 s |
+
 Bản đồ lưu trong cache của dự án, 120–260 KB mỗi ảnh.
 
 Đo lại: test `skin_report` trong `apps/desktop/src-tauri/src/skin.rs`.

@@ -31,7 +31,7 @@ Khi đã có ảnh phân tích, thanh **lọc tự động** (module `culling`) 
 | `components/project-welcome.tsx` | Màn chào tạo dự án mới hoặc mở dự án có sẵn |
 | `components/library-toolbar.tsx` | Đầu trang: dự án, nhập/xuất, các bước chọn ảnh |
 | `components/library-filters.tsx` | Hàng lọc (cờ kèm số ảnh, sao, nhãn, điểm AI, nhóm, thư mục) và cỡ ô lưới |
-| `components/selection-bar.tsx` | Thanh thao tác nổi cho ảnh đang chọn |
+| `components/selection-bar.tsx` | Thanh thao tác nổi cho ảnh đang chọn, gồm nút Chỉnh da mở hộp thoại của `skin-batch` |
 | `components/photo-marks.tsx` | Cụm nút giữ/loại, sao, nhãn màu dùng chung |
 | `components/analysis-control.tsx` | Bước phân tích AI kèm tiến độ và lỗi |
 | `components/face-overlay.tsx` | Khung mặt vẽ đè lên ảnh xem lớn |
@@ -41,5 +41,5 @@ Khi đã có ảnh phân tích, thanh **lọc tự động** (module `culling`) 
 
 ## Phụ thuộc
 
-- `@/core/ipc`, `@/core/ui` và public API của `@/modules/culling` (một chiều: `culling` không import `library`).
+- `@/core/ipc`, `@/core/ui` và public API của `@/modules/culling`, `@/modules/skin-batch` (một chiều: hai module đó không import `library`).
 - Nối với Rust core qua lệnh `project_*`, `library_*`, `analysis_*`, `pick_folder`, sự kiện `jobs:event` và giao thức `pa://`.

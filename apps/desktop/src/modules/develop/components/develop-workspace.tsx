@@ -25,7 +25,13 @@
  * Khi đang mở công cụ Cắt, `Esc`, mũi tên và `\` thuộc về công cụ Cắt (xem `hooks/use-crop-keys`);
  * công cụ Xoá vật thể chỉ giữ `Esc` và phím cọ (xem `hooks/use-retouch-keys`).
  */
-import { defaultRecipe, type EditRecipe, retouchOf } from "@photo-auto/gl-pipeline";
+import {
+  defaultRecipe,
+  type EditRecipe,
+  retouchOf,
+  type SkinRetouch,
+  skinOf,
+} from "@photo-auto/gl-pipeline";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
@@ -38,6 +44,7 @@ import {
 } from "@/core/lib/recipe-clipboard";
 import { isTyping } from "@/core/lib/shortcuts";
 import { EngineBanner, engineKeys } from "@/modules/engine";
+import { SkinBatchDialog } from "@/modules/skin-batch";
 import {
   applyToScene,
   deletePreset,
@@ -119,6 +126,8 @@ export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
     filmstrip: true,
   });
   const [filter, setFilter] = useState<FilmstripFilter>("all");
+  /** Hộp thoại áp mức da cho nhiều ảnh đang mở, với mức của ảnh lúc bấm. */
+  const [skinBatch, setSkinBatch] = useState<{ photoId: number; skin: SkinRetouch } | null>(null);
   /** Hướng chuyển ảnh gần nhất: ảnh kề phía đó được tải sẵn trước. */
   const [direction, setDirection] = useState<1 | -1>(1);
 
@@ -284,6 +293,23 @@ export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
       showToast("Đã áp cho cả cảnh");
     } catch (e) {
       showToast(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  /**
+   * Mở hộp thoại áp mức da cho nhiều ảnh. Lưu trước, để mức của ảnh này cũng được tính là đã áp; đóng công cụ đang mở,
+   * vì phím của nó sẽ tranh với hộp thoại.
+   */
+  const openSkinBatch = async () => {
+    const store = useDevelopStore.getState();
+    if (store.cropMode) store.finishCrop();
+    if (store.retouchMode) store.finishRetouch();
+    if (store.waistMode) store.finishWaist();
+    try {
+      await flush();
+      setSkinBatch({ photoId, skin: skinOf(useDevelopStore.getState().recipe) });
+    } catch {
+      // `flush` đã báo lỗi lưu.
     }
   };
 
@@ -488,6 +514,7 @@ export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
             size={size}
             sourceSize={sourceSize}
             onApplyToScene={() => void applyEditsToScene()}
+            onApplySkin={() => void openSkinBatch()}
             photo={photo ?? null}
           />
         )}
@@ -504,6 +531,7 @@ export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
           onStep={stepPhoto}
         />
       )}
+      {skinBatch ? <SkinBatchDialog from={skinBatch} onClose={() => setSkinBatch(null)} /> : null}
     </div>
   );
 }

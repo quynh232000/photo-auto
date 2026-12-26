@@ -1,13 +1,14 @@
 /**
  * @module modules/library/components/selection-bar
  * Thanh thao tác nổi dưới lưới, hiện khi có ảnh được chọn: gắn cờ/sao/nhãn, dán chỉnh sửa, áp
- * preset và mở Chỉnh màu cho các ảnh đó.
+ * preset, chỉnh da và mở Chỉnh màu cho các ảnh đó.
  */
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import { getCopiedRecipe, subscribeRecipeClipboard } from "@/core/lib/recipe-clipboard";
 import { Button, IconButton } from "@/core/ui";
+import { SkinBatchDialog } from "@/modules/skin-batch";
 import { applyRecipeBatch, listLibraryPresets } from "../api/library.api";
 import { useLibraryStore } from "../store/library.store";
 import type { Photo } from "../types";
@@ -30,6 +31,8 @@ export function SelectionBar({ photos }: SelectionBarProps) {
   const clearSelection = useLibraryStore((s) => s.clearSelection);
   const [hasCopied, setHasCopied] = useState(() => getCopiedRecipe() !== null);
   const [notice, setNotice] = useState<{ text: string; ok: boolean } | null>(null);
+  /** Các ảnh đang chỉnh da trong hộp thoại; `null` khi hộp thoại đóng. */
+  const [skinIds, setSkinIds] = useState<number[] | null>(null);
   const presets = useQuery({ queryKey: ["library", "presets"], queryFn: listLibraryPresets }).data;
 
   useEffect(() => subscribeRecipeClipboard(() => setHasCopied(getCopiedRecipe() !== null)), []);
@@ -121,6 +124,15 @@ export function SelectionBar({ photos }: SelectionBarProps) {
             </select>
           ) : null}
           <Button
+            variant="ghost"
+            icon="face"
+            title="Làm mịn và đều màu da cho các ảnh đã chọn"
+            className="hover:bg-neutral-700"
+            onClick={() => setSkinIds(selectedIds)}
+          >
+            Chỉnh da
+          </Button>
+          <Button
             icon="sliders"
             title="Chỉnh màu (D)"
             className="bg-neutral-700 hover:bg-neutral-600"
@@ -136,6 +148,11 @@ export function SelectionBar({ photos }: SelectionBarProps) {
           />
         </div>
       </div>
+      {skinIds ? (
+        <div className="pointer-events-auto">
+          <SkinBatchDialog from={{ photoIds: skinIds }} onClose={() => setSkinIds(null)} />
+        </div>
+      ) : null}
     </div>
   );
 }

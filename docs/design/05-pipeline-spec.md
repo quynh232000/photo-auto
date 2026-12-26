@@ -283,6 +283,13 @@ gain = 2^( smooth/100 · ΔY + even/100 · [Δ(R/G), 0, Δ(B/G)] )
 
 **Khác bản thiết kế đầu:** không chạy phép lọc trong shader và không chạy lại lúc xuất. Nhờ đó hai bên khớp nhau tuyệt đối về phép lọc, và kéo thanh trượt không tốn thêm gì. Phép này đứng trước cân bằng trắng chứ không ở sau LUT, nên đổi preset hay phơi sáng không phải tính lại.
 
+**Áp cho nhiều ảnh** (`skin_batch.rs` ở `pa-desktop`, `modules/skin-batch` ở UI):
+- Mức `skin` của mọi ảnh được ghi trong **một giao dịch**, mỗi ảnh đổi thêm một mục lịch sử. Chỉ đụng tới `skin`. Mức mới có hiệu lực ngay, vì bản đồ da thiếu sẽ được dựng lúc mở ảnh hoặc lúc xuất.
+- Sau đó mỗi ảnh một job nền `skin_map` dựng sẵn bản đồ, từng ảnh một, ưu tiên thấp hơn phân tích và đo. Dừng các job này không đổi mức da.
+- Mức cũ của từng ảnh nằm trong `meta` của nhóm job, nên hoàn tác được cả lượt. Ảnh đã được chỉnh da lại sau lượt đó thì giữ nguyên.
+- Nhóm ảnh: cùng cảnh, đã Giữ, hoặc cả dự án, đều trừ ảnh đã loại; ở Thư viện thì là đúng các ảnh đang chọn.
+- Độ sáng và tông da không nằm ở đây: đó là việc của Smart Normalize (§5), gồm nút áp cho cả cảnh và ảnh màu da chuẩn.
+
 ### 6.2 Xoá vật thể
 
 Đã cài đặt 2026-12-25: `pa-retouch` (vùng tô, dựng miếng vá), `pa-ai/src/inpaint.rs` (LaMa), `pa-color/src/patch.rs` (dán miếng vá), `retouch.rs` ở `pa-desktop` (cache). Số đo: [báo cáo](../reports/phase-6-object-removal.md).

@@ -1,8 +1,8 @@
 /**
  * @module app/layout
  * Khung cửa sổ: thanh điều hướng hẹp bên trái + vùng trang (`<Outlet />`). Đặt tiêu đề cửa sổ
- * theo tên sản phẩm (ADR-11) khi khởi động. Gắn hộp thoại Xuất, khung tiến độ xuất (module
- * `export`) và bảng phím tắt để dùng được từ mọi màn.
+ * theo tên sản phẩm (ADR-11) khi khởi động. Gắn hộp thoại Xuất, bảng phím tắt và cột thẻ nổi (tiến độ
+ * xuất, kết quả chỉnh da hàng loạt) để dùng được từ mọi màn.
  */
 import { type ReactNode, useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router";
@@ -10,6 +10,7 @@ import { brand } from "@/core/config";
 import { setWindowTitle } from "@/core/ipc";
 import { Icon, type IconName } from "@/core/ui";
 import { ExportDialog, ExportProgressDock } from "@/modules/export";
+import { SkinBatchDock } from "@/modules/skin-batch";
 import { useShortcutsStore } from "./shortcuts/shortcuts.store";
 import { ShortcutsDialog } from "./shortcuts/shortcuts-dialog";
 
@@ -66,9 +67,17 @@ export function RootLayout() {
       <main className="min-w-0 flex-1 overflow-hidden">
         <Outlet />
       </main>
-      {/* Xuất ảnh: hộp thoại mở từ mọi màn + khung tiến độ nổi khi đang xuất. */}
       <ExportDialog />
-      <ExportProgressDock />
+      {/* Cột thẻ nổi: chỗ trống giữa các thẻ không chặn chuột của màn bên dưới. Ở Thư viện thì đứng trên thanh thao
+          tác của các ảnh đang chọn. */}
+      <div
+        className={`pointer-events-none fixed right-4 z-40 flex max-h-[80vh] flex-col items-end gap-2 ${
+          pathname.startsWith("/library") ? "bottom-20" : "bottom-4"
+        }`}
+      >
+        <SkinBatchDock />
+        <ExportProgressDock />
+      </div>
       <ShortcutsDialog />
     </div>
   );
