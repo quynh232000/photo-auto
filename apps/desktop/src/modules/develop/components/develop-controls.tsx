@@ -284,6 +284,7 @@ export function DevelopControls({
         {/* ── Da ── */}
         <SkinSection
           recipe={recipe}
+          fileHash={photo?.fileHash ?? null}
           onCommitStart={startEdit}
           onEdit={applyEdit}
           onApplyToMany={onApplySkin}

@@ -93,12 +93,32 @@ export interface HslAdjust {
   magenta: HslBand;
 }
 
-/** Chỉnh da (05-pipeline-spec §6.1), chỉ tác động lên da của những người có khuôn mặt trong ảnh. */
-export interface SkinRetouch {
+/** Một mức chỉnh da. */
+export interface SkinLevel {
   /** Làm mịn (0..100). */
   smooth: number;
   /** Đều màu (0..100). */
   even: number;
+}
+
+/** Mức chỉnh da riêng của một người, thay cho mức chung của ảnh. */
+export interface SkinPerson extends SkinLevel {
+  /** Tâm khuôn mặt `[x, y]`, 0..1 theo chiều rộng và chiều cao ảnh đã xoay theo EXIF, chưa cắt. */
+  at: [number, number];
+}
+
+/** Chỉnh da (05-pipeline-spec §6.1), chỉ tác động lên da của những người có khuôn mặt trong ảnh. */
+export interface SkinRetouch extends SkinLevel {
+  /** Những người có mức riêng; thiếu khi mọi người theo mức chung. */
+  people?: SkinPerson[];
+}
+
+/** Một khuôn mặt mà bản đồ da được dựng từ đó. */
+export interface SkinFace {
+  /** Tâm mặt `[x, y]`, 0..1 theo chiều rộng và chiều cao ảnh. */
+  at: [number, number];
+  /** Cỡ mặt (căn bậc hai diện tích khung mặt), theo tỉ lệ cạnh dài của ảnh. */
+  size: number;
 }
 
 /** Một nét cọ trên ảnh đã xoay theo EXIF, chưa cắt. */
@@ -226,6 +246,8 @@ export interface SkinMapData {
   height: number;
   /** `width * height * 4` byte: `ΔY, Δ(R/G), Δ(B/G)`, alpha 255; 128 là không đổi. Hàng trên cùng trước. */
   data: Uint8Array;
+  /** Các khuôn mặt, mặt lớn trước. */
+  faces: readonly SkinFace[];
 }
 
 /** Một vùng chữ nhật của ảnh (px). */
@@ -281,8 +303,8 @@ export function skinOf(recipe: Pick<EditRecipe, "skin">): SkinRetouch {
 
 /** Recipe có chỉnh da hay không, tức có cần bản đồ da của ảnh. */
 export function hasSkinRetouch(recipe: Pick<EditRecipe, "skin">): boolean {
-  const { smooth, even } = skinOf(recipe);
-  return smooth > 0 || even > 0;
+  const skin = skinOf(recipe);
+  return [skin, ...(skin.people ?? [])].some(({ smooth, even }) => smooth > 0 || even > 0);
 }
 
 const NO_RETOUCH: readonly RetouchOp[] = [];

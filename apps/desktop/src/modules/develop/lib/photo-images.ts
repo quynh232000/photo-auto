@@ -17,7 +17,7 @@
  * Lượt tải dở của ảnh vẫn còn cần thì chạy tiếp chứ không bắt đầu lại. Ảnh lâu không xem bị bỏ khi vượt
  * {@link MAX_BYTES}.
  */
-import type { GlColorPipeline, GpuImage, RetouchOp } from "@photo-auto/gl-pipeline";
+import type { GlColorPipeline, GpuImage, RetouchOp, SkinPlace } from "@photo-auto/gl-pipeline";
 import { deepEqual } from "@/core/lib/deep-equal";
 import type { PhotoSource, RetouchPixels } from "./photo-source";
 
@@ -27,8 +27,8 @@ export type SkinStatus =
   | { readonly state: "idle" }
   /** Đang tìm vùng da. */
   | { readonly state: "loading" }
-  /** Đã nằm trên GPU cùng bản đầy đủ. */
-  | { readonly state: "ready" }
+  /** Đã nằm trên GPU cùng bản đầy đủ; `place` cho biết trong ảnh có những khuôn mặt nào. */
+  | { readonly state: "ready"; readonly place: SkinPlace }
   /** Ảnh không có khuôn mặt nào. */
   | { readonly state: "no-face" }
   /** Không tìm được; `message` hiện được cho người dùng. */
@@ -220,7 +220,11 @@ export class PhotoImages {
       const map = await entry.source.loadSkin(signal, entry.image.retouch.shown);
       if (signal.aborted || turn !== entry.skinSent) return;
       this.pipeline.setImageSkin(full, map);
-      skin = { state: map ? "ready" : "no-face" };
+      if (map) {
+        // Không giữ mảng điểm trong RAM: nó đã nằm trên GPU.
+        const { width, height, faces } = map;
+        skin = { state: "ready", place: { width, height, faces } };
+      } else skin = { state: "no-face" };
     } catch (e) {
       if (signal.aborted || turn !== entry.skinSent) return;
       skin = { state: "error", message: messageOf(e) };

@@ -2,14 +2,14 @@
  * @module modules/skin-batch/types
  * Kiểu dữ liệu của việc áp mức da cho nhiều ảnh, khớp JSON camelCase từ `skin_batch.rs`.
  */
-import type { SkinRetouch } from "@photo-auto/gl-pipeline";
+import type { SkinLevel } from "@photo-auto/gl-pipeline";
 
-/** Mức da của một ảnh. */
+/** Mức da chung của một ảnh. */
 export interface PhotoSkin {
   /** Định danh ảnh. */
   photoId: number;
   /** Mức làm mịn và đều màu (0–100). */
-  skin: SkinRetouch;
+  skin: SkinLevel;
 }
 
 /** Những ảnh có thể áp. */
@@ -20,8 +20,10 @@ export interface SkinTargets {
   picked: number[];
   /** Mọi ảnh trừ ảnh đã loại. */
   all: number[];
-  /** Những ảnh đang có chỉnh da; ảnh không có ở đây là mức 0. */
+  /** Những ảnh có mức chung khác 0; ảnh không có ở đây là mức 0. */
   edited: PhotoSkin[];
+  /** Những ảnh có người mang mức riêng; áp hàng loạt không đổi các mức đó. */
+  personal: number[];
 }
 
 /** Một lượt áp. */
@@ -31,7 +33,7 @@ export interface SkinBatchReport {
   /** Lúc áp (Unix ms). */
   createdAt: number;
   /** Mức đã áp. */
-  skin: SkinRetouch;
+  skin: SkinLevel;
   /** Số ảnh đã đổi mức. */
   changed: number;
   /** Số ảnh cần chuẩn bị vùng da. */

@@ -9,6 +9,10 @@
 //! ```text
 //! gain = 2^(mịn · ΔY + đều · [Δ(R/G), 0, Δ(B/G)])
 //! ```
+//!
+//! **Mức riêng từng người.** Bản đồ mang theo các khuôn mặt ([`SkinFace`]) mà nó được dựng từ đó. Mỗi điểm da thuộc về
+//! người gần nhất, tính theo cỡ mặt và biết thân người nằm dưới mặt ([`SkinTone::level`]); ranh giới giữa hai người
+//! được trộn mềm. Phép chia này chỉ gồm vài phép tính trên toạ độ, nên shader làm lại y hệt.
 
 use crate::recipe::SkinRetouch;
 
@@ -19,8 +23,26 @@ const NEUTRAL: u8 = 128;
 /// Số bậc từ trung tính tới [`SKIN_RANGE_EV`].
 const STEPS: f32 = 127.0;
 
+/// Mức riêng áp cho khuôn mặt có tâm cách vị trí đã lưu trong chừng này lần cỡ mặt.
+const MATCH_WITHIN: f32 = 0.5;
+/// Thân người ở ngay dưới mặt coi như cách mặt chừng này (lần cỡ mặt)...
+const BODY_START: f32 = 0.6;
+/// ...và xa thêm chừng này mỗi khi xuống một lần cỡ mặt. Lớn hơn 0 để cổ người đứng trước không bị tính cho người đứng sau.
+const BODY_SLOPE: f32 = 0.3;
+/// Hai người có khoảng cách chênh nhau dưới mức này (lần cỡ mặt) thì trộn mức của cả hai.
+const SOFT: f32 = 0.3;
+
+/// Một khuôn mặt trong ảnh mà bản đồ da được dựng từ đó.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SkinFace {
+    /// Tâm mặt `[x, y]`, 0..1 theo chiều rộng và chiều cao ảnh.
+    pub at: [f32; 2],
+    /// Cỡ mặt (căn bậc hai diện tích khung mặt), theo tỉ lệ cạnh dài của ảnh.
+    pub size: f32,
+}
+
 /// Bản đồ da của một ảnh, theo ảnh đã xoay đúng chiều và **chưa cắt**.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SkinMap {
     /// Số cột.
     width: usize,
@@ -28,16 +50,34 @@ pub struct SkinMap {
     height: usize,
     /// `[ΔY, Δ(R/G), Δ(B/G)]` mỗi điểm, theo hàng từ trên xuống.
     texels: Vec<[u8; 3]>,
+    /// Các khuôn mặt, mặt lớn trước.
+    faces: Vec<SkinFace>,
 }
 
 impl SkinMap {
+    /// Số khuôn mặt tối đa một bản đồ mang theo. Khớp `MAX_SKIN_FACES` trong `gl-pipeline/src/shaders.ts`.
+    pub const MAX_FACES: usize = 64;
+
     /// Bản đồ từ dữ liệu đã mã hoá (xem [`Self::encode`]); `None` khi rỗng hoặc sai số điểm.
     pub fn new(width: usize, height: usize, texels: Vec<[u8; 3]>) -> Option<Self> {
         (width > 0 && height > 0 && width.checked_mul(height) == Some(texels.len())).then_some(Self {
             width,
             height,
             texels,
+            faces: Vec::new(),
         })
+    }
+
+    /// Bản đồ kèm các khuôn mặt của ảnh, **mặt lớn trước**; chỉ giữ [`Self::MAX_FACES`] mặt đầu.
+    pub fn with_faces(mut self, mut faces: Vec<SkinFace>) -> Self {
+        faces.truncate(Self::MAX_FACES);
+        self.faces = faces;
+        self
+    }
+
+    /// Các khuôn mặt của ảnh, mặt lớn trước.
+    pub fn faces(&self) -> &[SkinFace] {
+        &self.faces
     }
 
     /// Bản đồ một điểm, không đổi gì: ảnh không có khuôn mặt nào.
@@ -46,6 +86,7 @@ impl SkinMap {
             width: 1,
             height: 1,
             texels: vec![[NEUTRAL; 3]],
+            faces: Vec::new(),
         }
     }
 
@@ -105,35 +146,112 @@ impl SkinMap {
     }
 }
 
-/// Phép làm mịn da của một recipe trên bản đồ của ảnh.
+/// Một khuôn mặt và mức của người đó, đã đổi đơn vị sẵn cho hot path.
 #[derive(Debug, Clone, Copy)]
+struct Owner {
+    /// Tâm mặt, đơn vị là cạnh dài của ảnh.
+    at: [f32; 2],
+    /// Nghịch đảo cỡ mặt.
+    per_size: f32,
+    /// `[mịn, đều]`, 0..1.
+    level: [f32; 2],
+}
+
+impl Owner {
+    /// Khoảng cách từ người này tới điểm `[x, y]` (đơn vị cạnh dài), tính bằng lần cỡ mặt.
+    #[inline]
+    fn distance(&self, [x, y]: [f32; 2]) -> f32 {
+        let (dx, dy) = ((x - self.at[0]) * self.per_size, (y - self.at[1]) * self.per_size);
+        let face = (dx * dx + dy * dy).sqrt();
+        let body = BODY_START + dx.abs() + BODY_SLOPE * dy;
+        if dy > 0.0 { face.min(body) } else { face }
+    }
+}
+
+/// Phép làm mịn da của một recipe trên bản đồ của ảnh.
+#[derive(Debug, Clone)]
 pub struct SkinTone<'a> {
     map: &'a SkinMap,
-    /// Độ mạnh làm mịn 0..1.
-    smooth: f32,
-    /// Độ mạnh đều màu 0..1.
-    even: f32,
+    /// Mức `[mịn, đều]` 0..1 khi mọi người như nhau.
+    level: [f32; 2],
+    /// Mức của từng người; rỗng khi mọi người như nhau.
+    owners: Vec<Owner>,
+    /// Đổi toạ độ 0..1 sang đơn vị cạnh dài.
+    aspect: [f32; 2],
 }
 
 impl<'a> SkinTone<'a> {
     /// `None` khi recipe không dùng, chưa có bản đồ, hoặc ảnh không có khuôn mặt: không phải làm gì.
+    ///
+    /// Mỗi khuôn mặt lấy mức riêng nằm gần tâm nó nhất, trong nửa cỡ mặt; không có thì theo mức chung.
     pub fn new(skin: &SkinRetouch, map: Option<&'a SkinMap>) -> Option<Self> {
         let map = map.filter(|m| !m.is_neutral())?;
-        skin.is_active().then(|| Self {
+        let share = |v: f32| (v / 100.0).clamp(0.0, 1.0);
+        let long = map.width.max(map.height) as f32;
+        let aspect = [map.width as f32 / long, map.height as f32 / long];
+        let base = [share(skin.smooth), share(skin.even)];
+        let owners: Vec<Owner> = map
+            .faces
+            .iter()
+            .map(|face| {
+                let mut nearest = MATCH_WITHIN * face.size;
+                let mut level = base;
+                for person in &skin.people {
+                    let dx = (person.at[0] - face.at[0]) * aspect[0];
+                    let dy = (person.at[1] - face.at[1]) * aspect[1];
+                    let distance = (dx * dx + dy * dy).sqrt();
+                    if distance < nearest {
+                        nearest = distance;
+                        level = [share(person.smooth), share(person.even)];
+                    }
+                }
+                Owner {
+                    at: [face.at[0] * aspect[0], face.at[1] * aspect[1]],
+                    per_size: 1.0 / face.size.max(1e-6),
+                    level,
+                }
+            })
+            .collect();
+        let level = owners.first().map_or(base, |o| o.level);
+        let same = owners.iter().all(|o| o.level == level);
+        (!same || level != [0.0; 2]).then(|| Self {
             map,
-            smooth: (skin.smooth / 100.0).clamp(0.0, 1.0),
-            even: (skin.even / 100.0).clamp(0.0, 1.0),
+            level,
+            owners: if same { Vec::new() } else { owners },
+            aspect,
         })
+    }
+
+    /// Mức `[mịn, đều]` (0..1) tại toạ độ ảnh nguồn `(u, v)`: của người gần nhất, trộn mềm ở ranh giới.
+    #[inline]
+    pub fn level(&self, [u, v]: [f32; 2]) -> [f32; 2] {
+        if self.owners.is_empty() {
+            return self.level;
+        }
+        let at = [u * self.aspect[0], v * self.aspect[1]];
+        let nearest = self.owners.iter().map(|o| o.distance(at)).fold(f32::MAX, f32::min);
+        let (mut sum, mut total) = ([0.0f32; 2], 0.0f32);
+        for owner in &self.owners {
+            let w = 1.0 - (owner.distance(at) - nearest) / SOFT;
+            if w > 0.0 {
+                let w = w * w;
+                sum[0] += w * owner.level[0];
+                sum[1] += w * owner.level[1];
+                total += w;
+            }
+        }
+        [sum[0] / total, sum[1] / total]
     }
 
     /// Nhân điểm ảnh **Rec.2020 tuyến tính**, chưa cân bằng trắng, tại toạ độ ảnh nguồn `(u, v)` (0..1). Hot path.
     #[inline]
-    pub fn apply(&self, px: &mut [f32; 3], [u, v]: [f32; 2]) {
-        if let Some([l, r, b]) = self.map.sample(u, v) {
-            let l = l * self.smooth;
-            px[0] *= (l + r * self.even).exp2();
+    pub fn apply(&self, px: &mut [f32; 3], uv: [f32; 2]) {
+        if let Some([l, r, b]) = self.map.sample(uv[0], uv[1]) {
+            let [smooth, even] = self.level(uv);
+            let l = l * smooth;
+            px[0] *= (l + r * even).exp2();
             px[1] *= l.exp2();
-            px[2] *= (l + b * self.even).exp2();
+            px[2] *= (l + b * even).exp2();
         }
     }
 }
@@ -141,9 +259,14 @@ impl<'a> SkinTone<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::recipe::SkinPerson;
 
     fn skin(smooth: f32, even: f32) -> SkinRetouch {
-        SkinRetouch { smooth, even }
+        SkinRetouch {
+            smooth,
+            even,
+            people: Vec::new(),
+        }
     }
 
     /// Hai điểm: bên trái tăng 0,5 EV, bên phải không đổi.
@@ -194,5 +317,97 @@ mod tests {
     fn rgba_has_one_opaque_texel_per_point() {
         assert_eq!(half().to_rgba8().len(), 8);
         assert_eq!(SkinMap::neutral().to_rgba8(), [128, 128, 128, 255]);
+    }
+
+    /// Ảnh 3:2 có hai người: trái mặt to, phải mặt nhỏ hơn.
+    fn couple() -> SkinMap {
+        let texels = vec![SkinMap::encode([0.5, 0.0, 0.0]); 30 * 20];
+        let face = |x, y, size| SkinFace { at: [x, y], size };
+        let faces = vec![face(0.3, 0.4, 0.12), face(0.7, 0.4, 0.1)];
+        SkinMap::new(30, 20, texels).unwrap().with_faces(faces)
+    }
+
+    fn person(x: f32, y: f32, smooth: f32) -> SkinPerson {
+        SkinPerson {
+            at: [x, y],
+            smooth,
+            even: 0.0,
+        }
+    }
+
+    #[test]
+    fn each_person_keeps_their_own_level() {
+        let map = couple();
+        let mut recipe = skin(40.0, 0.0);
+        recipe.people = vec![person(0.31, 0.41, 0.0)];
+        let tone = SkinTone::new(&recipe, Some(&map)).unwrap();
+        assert_eq!(tone.level([0.3, 0.4])[0], 0.0, "người trái có mức riêng");
+        assert_eq!(tone.level([0.32, 0.95])[0], 0.0, "tay người trái, xa dưới mặt");
+        assert!(
+            (tone.level([0.7, 0.4])[0] - 0.4).abs() < 1e-6,
+            "người phải theo mức chung"
+        );
+        let mut px = [0.2; 3];
+        tone.apply(&mut px, [0.3, 0.4]);
+        assert_eq!(px, [0.2; 3]);
+    }
+
+    /// Đi từ người này sang người kia, mức đổi dần chứ không nhảy bậc.
+    #[test]
+    fn the_border_between_people_is_soft() {
+        let map = couple();
+        let mut recipe = skin(0.0, 0.0);
+        recipe.people = vec![person(0.3, 0.4, 100.0)];
+        let tone = SkinTone::new(&recipe, Some(&map)).unwrap();
+        let steps: Vec<f32> = (0..=400)
+            .map(|i| tone.level([0.3 + i as f32 * 0.001, 0.4])[0])
+            .collect();
+        assert_eq!((steps[0], steps[400]), (1.0, 0.0));
+        assert!(steps.windows(2).all(|w| w[1] <= w[0] && w[0] - w[1] < 0.1), "{steps:?}");
+    }
+
+    /// Người ngồi trước che thân người đứng sau: mặt và cổ người trước vẫn là của họ.
+    #[test]
+    fn a_face_in_front_of_a_body_is_not_the_body() {
+        let face = |y| SkinFace {
+            at: [0.5, y],
+            size: 0.1,
+        };
+        let map = SkinMap::new(20, 20, vec![[200; 3]; 400]).unwrap();
+        let map = map.with_faces(vec![face(0.3), face(0.45)]);
+        let mut recipe = skin(0.0, 0.0);
+        recipe.people = vec![person(0.5, 0.45, 100.0)];
+        let tone = SkinTone::new(&recipe, Some(&map)).unwrap();
+        assert_eq!(tone.level([0.5, 0.45])[0], 1.0);
+        assert_eq!(tone.level([0.5, 0.54])[0], 1.0, "cổ người trước");
+        assert_eq!(tone.level([0.5, 0.3])[0], 0.0);
+    }
+
+    /// Cô dâu đứng sát, mặt to hơn: tay chú rể ngay dưới mặt chú rể vẫn là của chú rể (tỉ lệ từ một ảnh cưới thật).
+    #[test]
+    fn hands_belong_to_the_face_above_them() {
+        let face = |x, y, size| SkinFace { at: [x, y], size };
+        let map = SkinMap::new(20, 30, vec![[200; 3]; 600]).unwrap();
+        let map = map.with_faces(vec![face(0.7, 0.29, 0.257), face(0.29, 0.225, 0.199)]);
+        let mut recipe = skin(0.0, 0.0);
+        recipe.people = vec![person(0.7, 0.29, 100.0)];
+        let tone = SkinTone::new(&recipe, Some(&map)).unwrap();
+        assert_eq!(tone.level([0.28, 0.5])[0], 0.0, "tay chú rể");
+        assert_eq!(tone.level([0.47, 0.54])[0], 1.0, "tay cô dâu");
+    }
+
+    #[test]
+    fn levels_that_match_no_face_are_ignored() {
+        let map = couple();
+        let mut recipe = skin(0.0, 0.0);
+        recipe.people = vec![person(0.5, 0.9, 100.0)];
+        assert!(SkinTone::new(&recipe, Some(&map)).is_none(), "không có mặt nào ở đó");
+        recipe.people = vec![person(0.3, 0.4, 70.0), person(0.7, 0.4, 70.0)];
+        let tone = SkinTone::new(&recipe, Some(&map)).unwrap();
+        assert!(tone.owners.is_empty(), "mọi người như nhau thì không phải chia vùng");
+        assert!((tone.level([0.5, 0.5])[0] - 0.7).abs() < 1e-6);
+        recipe.smooth = 50.0;
+        recipe.people = vec![person(0.3, 0.4, 0.0), person(0.7, 0.4, 0.0)];
+        assert!(SkinTone::new(&recipe, Some(&map)).is_none(), "ai cũng tắt");
     }
 }

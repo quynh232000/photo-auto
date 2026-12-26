@@ -138,7 +138,8 @@ Spike D3 đã dùng **giá trị tạm v0** cho các mục trên, liệt kê tro
   "lut_ref": { "hash": "sha256:…", "name": "Warm Film 01", "strength": 0.8, "input_space": "rec709_g24" },
   "preset_ref": { "id": "pr_9", "version": 3 },
   "crop": { "x": 0.02, "y": 0.0, "w": 0.96, "h": 1.0, "angle": 0.4 },
-  "skin": { "smooth": 40, "even": 30 },     // 0–100, thiếu = 0 (tắt); bản đồ da là cache, không nằm trong recipe
+  "skin": { "smooth": 40, "even": 30,       // 0–100, thiếu = 0 (tắt); bản đồ da là cache, không nằm trong recipe
+            "people": [ { "at": [0.41, 0.32], "smooth": 0, "even": 0 } ] }, // mức riêng từng người, thiếu = không có (§6.1)
   "retouch_ops": [
     { "kind": "inpaint", "id": "3f9a1c02", "variant": 0,   // nét cọ; miếng vá là cache (§6.2)
       "strokes": [{ "radius": 0.012, "fill": true, "points": [[0.31, 0.22], [0.35, 0.24]] }] },
@@ -283,8 +284,15 @@ gain = 2^( smooth/100 · ΔY + even/100 · [Δ(R/G), 0, Δ(B/G)] )
 
 **Khác bản thiết kế đầu:** không chạy phép lọc trong shader và không chạy lại lúc xuất. Nhờ đó hai bên khớp nhau tuyệt đối về phép lọc, và kéo thanh trượt không tốn thêm gì. Phép này đứng trước cân bằng trắng chứ không ở sau LUT, nên đổi preset hay phơi sáng không phải tính lại.
 
+**Mức riêng từng người** (cài đặt 2026-12-26). `skin.people` ghi tâm khuôn mặt và mức **thay cho** mức chung của người đó. Bản đồ da mang theo các mặt `(tâm c, cỡ s)` mà nó được dựng từ đó, tối đa 64, `s = √(rộng · cao)` của khung mặt theo cạnh dài.
+1. **Ghép mức với mặt:** mỗi mặt lấy mục gần tâm nó nhất trong 0,5·s; không có thì theo mức chung. Mục không trúng mặt nào thì bỏ qua.
+2. **Điểm da là của ai:** với `d = (p − c) / s`, khoảng cách tới một người là `|d|`; ở dưới tâm mặt (`d.y > 0`) thì lấy `min(|d|, 0,6 + |d.x| + 0,3·d.y)`, vì thân người nằm dưới mặt. Hệ số 0,3 giữ cho cổ của người đứng trước không bị tính cho người đứng sau.
+3. **Ranh giới mềm:** trọng số `max(0, 1 − (khoảng cách − gần nhất) / 0,3)²`, mức tại điểm đó là trung bình có trọng số của `smooth` và `even`.
+
+Mọi người cùng mức thì bỏ qua phép chia này. Rust (`SkinTone`) và GLSL (`skinLevel`) cùng công thức, golden có ca `skin-people`. Phép chia chỉ dựa vào vị trí: tay người này đặt lên người kia thì nhận mức của người kia. Mức riêng không đi theo khi áp preset, dán chỉnh sửa hay áp cho nhiều ảnh, và ảnh nhận giữ nguyên mức riêng của nó.
+
 **Áp cho nhiều ảnh** (`skin_batch.rs` ở `pa-desktop`, `modules/skin-batch` ở UI):
-- Mức `skin` của mọi ảnh được ghi trong **một giao dịch**, mỗi ảnh đổi thêm một mục lịch sử. Chỉ đụng tới `skin`. Mức mới có hiệu lực ngay, vì bản đồ da thiếu sẽ được dựng lúc mở ảnh hoặc lúc xuất.
+- Mức `skin` của mọi ảnh được ghi trong **một giao dịch**, mỗi ảnh đổi thêm một mục lịch sử. Chỉ đụng tới mức chung của `skin`. Mức mới có hiệu lực ngay, vì bản đồ da thiếu sẽ được dựng lúc mở ảnh hoặc lúc xuất.
 - Sau đó mỗi ảnh một job nền `skin_map` dựng sẵn bản đồ, từng ảnh một, ưu tiên thấp hơn phân tích và đo. Dừng các job này không đổi mức da.
 - Mức cũ của từng ảnh nằm trong `meta` của nhóm job, nên hoàn tác được cả lượt. Ảnh đã được chỉnh da lại sau lượt đó thì giữ nguyên.
 - Nhóm ảnh: cùng cảnh, đã Giữ, hoặc cả dự án, đều trừ ảnh đã loại; ở Thư viện thì là đúng các ảnh đang chọn.

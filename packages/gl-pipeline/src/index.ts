@@ -15,6 +15,7 @@ export {
   sampleToneCurve1024,
 } from "./math";
 export { BAKE_LUT_FRAG, DISPLAY_FRAG, FULLSCREEN_VERT } from "./shaders";
+export { type SkinPlace, skinPersonOf } from "./skin";
 export {
   type BasicAdjust,
   type BrushStroke,
@@ -33,7 +34,10 @@ export {
   type RetouchOp,
   type RetouchTiles,
   retouchOf,
+  type SkinFace,
+  type SkinLevel,
   type SkinMapData,
+  type SkinPerson,
   type SkinRetouch,
   type SourceImage,
   skinOf,

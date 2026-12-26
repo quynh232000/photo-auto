@@ -215,11 +215,12 @@ export function photoSource(
     },
 
     loadSkin: async (signal, ops) => {
-      const link = await prepareSkinMap(photo.id, recipe.engine_version, ops);
-      if (!link || signal.aborted) return null;
-      const bytes = await fetchArray(link, signal);
+      const reply = await prepareSkinMap(photo.id, recipe.engine_version, ops);
+      if (!reply || signal.aborted) return null;
+      const { map, faces } = reply;
+      const bytes = await fetchArray(map, signal);
       if (!bytes) throw new Error("không đọc lại được kết quả đã lưu");
-      return { width: link.width, height: link.height, data: new Uint8Array(bytes) };
+      return { width: map.width, height: map.height, data: new Uint8Array(bytes), faces };
     },
 
     loadRetouch: async (signal, ops, cachedOnly) => {

@@ -16,7 +16,7 @@ use crate::normalize::{Recipes, load_scenes};
 use crate::retouch;
 use crate::sidecar;
 use pa_catalog::{Catalog, Flag, JobGroup, JobGroupId, JobStatus, NewJob, PhotoId, ResourceClass};
-use pa_color::SkinRetouch;
+use pa_color::SkinLevel;
 use pa_jobs::{JobContext, JobError, JobRunner};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -34,14 +34,14 @@ const MAX_REPORTS: i64 = 5;
 /// `outcome` của ảnh không có khuôn mặt nên không có da để chỉnh.
 const NO_FACE: &str = "noFace";
 
-/// Mức da của một ảnh.
+/// Mức da chung của một ảnh.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PhotoSkin {
     /// Ảnh.
     pub photo_id: PhotoId,
     /// Mức làm mịn và đều màu.
-    pub skin: SkinRetouch,
+    pub skin: SkinLevel,
 }
 
 /// Những ảnh có thể áp; khớp kiểu `SkinTargets` ở `modules/skin-batch/types`.
@@ -54,8 +54,10 @@ pub struct SkinTargets {
     pub picked: Vec<PhotoId>,
     /// Mọi ảnh trừ ảnh đã loại.
     pub all: Vec<PhotoId>,
-    /// Những ảnh của dự án đang có chỉnh da, kể cả ảnh đã loại.
+    /// Những ảnh của dự án có mức chung khác 0, kể cả ảnh đã loại.
     pub edited: Vec<PhotoSkin>,
+    /// Những ảnh có người mang mức riêng; áp hàng loạt không đổi các mức đó.
+    pub personal: Vec<PhotoId>,
 }
 
 /// Một lượt áp; khớp kiểu `SkinBatchReport` ở `modules/skin-batch/types`.
@@ -67,7 +69,7 @@ pub struct SkinBatchReport {
     /// Lúc áp (Unix ms).
     pub created_at: i64,
     /// Mức đã áp.
-    pub skin: SkinRetouch,
+    pub skin: SkinLevel,
     /// Số ảnh đã đổi mức.
     pub changed: usize,
     /// Số ảnh cần bản đồ da.
@@ -91,7 +93,7 @@ pub struct SkinBatchReport {
 #[serde(rename_all = "camelCase")]
 struct BatchMeta {
     /// Mức đã áp.
-    skin: SkinRetouch,
+    skin: SkinLevel,
     /// Mức trước đó của từng ảnh đã đổi.
     before: Vec<PhotoSkin>,
 }
@@ -129,20 +131,30 @@ pub async fn targets(catalog: &Catalog, photo_id: Option<PhotoId>) -> Result<Ski
     let recipes = Recipes::load(catalog).await?;
     let mut edited: Vec<PhotoSkin> = recipes
         .iter()
-        .filter(|(_, r)| r.skin.is_active())
-        .map(|(photo_id, r)| PhotoSkin { photo_id, skin: r.skin })
+        .map(|(photo_id, r)| PhotoSkin {
+            photo_id,
+            skin: r.skin.level(),
+        })
+        .filter(|p| p.skin.is_active())
         .collect();
     edited.sort_by_key(|e| e.photo_id);
+    let mut personal: Vec<PhotoId> = recipes
+        .iter()
+        .filter(|(_, r)| !r.skin.people.is_empty())
+        .map(|(photo_id, _)| photo_id)
+        .collect();
+    personal.sort();
     Ok(SkinTargets {
         scene,
         picked,
         all,
         edited,
+        personal,
     })
 }
 
-/// Đặt mức da `skin` cho các ảnh rồi xếp hàng dựng bản đồ da. Ảnh đã có đúng mức đó được bỏ qua. Mỗi ảnh đổi thêm một
-/// mục lịch sử; mọi chỉnh sửa khác giữ nguyên.
+/// Đặt mức da chung `skin` cho các ảnh rồi xếp hàng dựng bản đồ da. Ảnh đã có đúng mức đó được bỏ qua. Mỗi ảnh đổi thêm
+/// một mục lịch sử; mọi chỉnh sửa khác, kể cả mức riêng của từng người, giữ nguyên.
 ///
 /// Trả lượt áp, hoặc `None` khi không ảnh nào phải đổi.
 ///
@@ -152,18 +164,18 @@ pub async fn apply(
     catalog: &Catalog,
     runner: &JobRunner,
     photo_ids: &[PhotoId],
-    skin: SkinRetouch,
+    skin: SkinLevel,
 ) -> Result<Option<SkinBatchReport>, String> {
-    let skin = SkinRetouch {
+    let skin = SkinLevel {
         smooth: level(skin.smooth),
         even: level(skin.even),
     };
     let mut recipes = Recipes::load(catalog).await?;
     let mut before: Vec<PhotoSkin> = Vec::new();
     for &photo_id in photo_ids {
-        let old = recipes.get(photo_id).skin;
+        let old = recipes.get(photo_id).skin.level();
         if old != skin {
-            recipes.edit(photo_id, |r| r.skin = skin);
+            recipes.edit(photo_id, |r| r.skin.set_level(skin));
             before.push(PhotoSkin { photo_id, skin: old });
         }
     }
@@ -213,8 +225,8 @@ pub async fn undo(catalog: &Catalog, runner: &JobRunner, id: JobGroupId) -> Resu
     runner.cancel_group(id).await.map_err(|e| e.to_string())?;
     let mut recipes = Recipes::load(catalog).await?;
     for p in &meta.before {
-        if recipes.get(p.photo_id).skin == meta.skin {
-            recipes.edit(p.photo_id, |r| r.skin = p.skin);
+        if recipes.get(p.photo_id).skin.level() == meta.skin {
+            recipes.edit(p.photo_id, |r| r.skin.set_level(p.skin));
         }
     }
     write(catalog, &recipes, "Hoàn tác da hàng loạt").await?;
@@ -330,14 +342,23 @@ mod tests {
     use crate::import::start_runner;
     use pa_ai::Analyzer;
     use pa_catalog::{DecodeSupport, FlagSource, NewAnalysis, NewPhoto};
-    use pa_color::EditRecipe;
+    use pa_color::{EditRecipe, SkinPerson, SkinRetouch};
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
 
-    const SKIN: SkinRetouch = SkinRetouch {
+    const SKIN: SkinLevel = SkinLevel {
         smooth: 40.0,
         even: 30.0,
     };
+
+    /// Cả ảnh một mức.
+    fn whole(SkinLevel { smooth, even }: SkinLevel) -> SkinRetouch {
+        SkinRetouch {
+            smooth,
+            even,
+            people: Vec::new(),
+        }
+    }
 
     /// Dự án tạm có ba ảnh nguồn JPEG đã phân tích mà không có mặt nào: dựng bản đồ được mà không cần AI.
     async fn project(dir: &Path) -> (Catalog, Vec<PhotoId>, JobRunner) {
@@ -398,9 +419,14 @@ mod tests {
         let mut edited = EditRecipe::default();
         edited.basic.contrast = 15.0;
         edited.skin.smooth = 80.0;
+        edited.skin.people = vec![SkinPerson {
+            at: [0.4, 0.3],
+            smooth: 10.0,
+            even: 0.0,
+        }];
         save(&catalog, ids[0], &edited).await;
         let same = EditRecipe {
-            skin: SKIN,
+            skin: whole(SKIN),
             ..EditRecipe::default()
         };
         save(&catalog, ids[1], &same).await;
@@ -408,7 +434,9 @@ mod tests {
         let batch = apply(&catalog, &runner, &ids, SKIN).await.expect("áp").expect("có đổi");
         assert_eq!((batch.changed, batch.total), (2, 2));
         let first = recipe_of(&catalog, ids[0]).await.expect("recipe");
-        assert_eq!((first.skin, first.basic.contrast), (SKIN, 15.0));
+        assert_eq!((first.skin.level(), first.basic.contrast), (SKIN, 15.0));
+        assert_eq!(first.skin.people, edited.skin.people, "mức riêng còn nguyên");
+        assert_eq!(targets(&catalog, None).await.expect("ảnh").personal, ids[..1]);
         assert_eq!(catalog.history(ids[1]).await.expect("lịch sử").len(), 1);
         assert_eq!(apply(&catalog, &runner, &ids, SKIN).await, Ok(None));
 
@@ -442,9 +470,7 @@ mod tests {
             EditRecipe::default()
         );
         apply(&catalog, &runner, &ids[..1], SKIN).await.expect("áp");
-        let off = apply(&catalog, &runner, &ids, SkinRetouch::default())
-            .await
-            .expect("tắt");
+        let off = apply(&catalog, &runner, &ids, SkinLevel::default()).await.expect("tắt");
         let off = off.expect("có đổi");
         assert_eq!((off.changed, off.total, off.finished), (1, 0, true));
         assert!(targets(&catalog, None).await.expect("ảnh").edited.is_empty());
@@ -460,7 +486,7 @@ mod tests {
             catalog.set_flag(&[id], flag, FlagSource::User).await.expect("cờ");
         }
         let edited = EditRecipe {
-            skin: SKIN,
+            skin: whole(SKIN),
             ..EditRecipe::default()
         };
         save(&catalog, ids[2], &edited).await;

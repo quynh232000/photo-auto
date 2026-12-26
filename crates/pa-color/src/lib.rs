@@ -20,7 +20,7 @@
 //! | `highlight` | bước 0: [`HighlightRecovery`], vùng cháy ra trắng trung tính thay vì ám hồng |
 //! | `zones` | bước 4: [`ToneMask`] (mask luminance), [`LocalTone`] (Highlights / Shadows), Whites / Blacks |
 //! | `patch` | [`Patch`]: miếng vá của công cụ Xoá vật thể, dán ở cỡ gốc hoặc cỡ ảnh làm việc |
-//! | `skin` | [`SkinMap`] (bản đồ da tính sẵn), [`SkinTone`] (làm mịn da và đều màu da) |
+//! | `skin` | [`SkinMap`] (bản đồ da tính sẵn), [`SkinFace`], [`SkinTone`] (làm mịn da và đều màu da, chung hoặc riêng từng người) |
 //! | `curve` | [`ToneCurveLut`] 1024 mẫu (tham số + Fritsch–Carlson) |
 //! | `oklch` | Oklab/OkLCh, HSL 8 dải, Vibrance bảo vệ tông da |
 //! | `lut` | [`Lut3D`] đọc `.cube`, nội suy tứ diện, [`bake_display_lut`] 65³ |
@@ -60,9 +60,10 @@ pub use patch::Patch;
 pub use pipeline::ColorPipeline;
 pub use recipe::{
     BasicAdjust, BrushStroke, CropRect, ENGINE_VERSION, EditRecipe, HslAdjust, HslBand, InpaintOp, LutRef,
-    MAX_WAIST_SQUEEZE, NormalizeAdjust, ParametricCurve, RetouchOp, SCHEMA_VERSION, SkinRetouch, ToneCurve, WaistOp,
+    MAX_WAIST_SQUEEZE, NormalizeAdjust, ParametricCurve, RetouchOp, SCHEMA_VERSION, SkinLevel, SkinPerson, SkinRetouch,
+    ToneCurve, WaistOp,
 };
-pub use skin::{SKIN_RANGE_EV, SkinMap, SkinTone};
+pub use skin::{SKIN_RANGE_EV, SkinFace, SkinMap, SkinTone};
 pub use tone::{Engine, NOMINAL_BASELINE_EV, ToneMap, engine_upgrade_offset, engine_upgrade_shift, film_exposure_for};
 pub use xmp::{ParsedXmpPreset, parse_xmp_file, parse_xmp_str};
 pub use zones::{GridColumn, LocalTone, MASK_EDGE, MaskBand, ToneMask, luminance_row};

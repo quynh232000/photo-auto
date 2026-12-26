@@ -85,6 +85,12 @@ export interface DevelopState {
   skinStatus: SkinStatus;
   /** Số lần giao diện xin tìm vùng da của ảnh đang mở; 0 = chưa cần, trừ khi recipe đã có chỉnh da. */
   skinRequests: number;
+  /** Mục Da đang chỉnh riêng từng người; tắt khi sang ảnh khác. */
+  skinByPerson: boolean;
+  /** Người đang chỉnh, là vị trí trong `skinStatus.place.faces`; 0 = mặt lớn nhất. */
+  skinFace: number;
+  /** Người mà con trỏ đang trỏ tới ở mục Da, để chỉ ra trên ảnh. */
+  skinPointed: number | null;
   /** Ngăn xếp Undo. */
   past: EditRecipe[];
   /** Ngăn xếp Redo. */
@@ -142,6 +148,12 @@ export interface DevelopState {
   setSkinStatus: (status: SkinStatus) => void;
   /** Xin tìm vùng da của ảnh đang mở ngay từ bây giờ; lần trước lỗi thì thử lại. */
   requestSkin: () => void;
+  /** Bật hoặc tắt chỉnh da từng người; bật thì tìm khuôn mặt luôn. */
+  setSkinByPerson: (on: boolean) => void;
+  /** Chọn người cần chỉnh da. */
+  selectSkinFace: (face: number) => void;
+  /** Trỏ vào một người, `null` = thôi. */
+  pointSkinFace: (face: number | null) => void;
   /** Mở công cụ Cắt (tắt chế độ xem Trước). */
   enterCrop: () => void;
   /** Đóng công cụ Cắt, giữ vùng cắt (vùng cắt toàn ảnh không xoay lưu thành `null`). */
@@ -195,6 +207,9 @@ const untouched = () => ({
   cropMode: false,
   cropStart: null,
   skinRequests: 0,
+  skinByPerson: false,
+  skinFace: 0,
+  skinPointed: null,
   retouchSelected: null,
 });
 
@@ -413,4 +428,12 @@ export const useDevelopStore = create<DevelopState>((set) => ({
   setHistogram: (histogram) => set({ histogram }),
   setSkinStatus: (skinStatus) => set({ skinStatus }),
   requestSkin: () => set((s) => ({ skinRequests: s.skinRequests + 1 })),
+  setSkinByPerson: (skinByPerson) =>
+    set((s) => ({
+      skinByPerson,
+      skinPointed: null,
+      skinRequests: s.skinRequests + (skinByPerson ? 1 : 0),
+    })),
+  selectSkinFace: (skinFace) => set({ skinFace }),
+  pointSkinFace: (skinPointed) => set({ skinPointed }),
 }));

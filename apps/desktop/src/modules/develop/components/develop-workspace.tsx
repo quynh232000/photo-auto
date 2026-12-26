@@ -29,7 +29,7 @@ import {
   defaultRecipe,
   type EditRecipe,
   retouchOf,
-  type SkinRetouch,
+  type SkinLevel,
   skinOf,
 } from "@photo-auto/gl-pipeline";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -62,6 +62,7 @@ import { developKeys } from "../api/develop.keys";
 import { useCreativeLutSync } from "../hooks/use-creative-lut-sync";
 import { usePhotoSources } from "../hooks/use-photo-sources";
 import { uprightSize } from "../lib/photo-source";
+import { pasteLevel } from "../lib/skin-people";
 import { useDevelopStore } from "../store/develop.store";
 import type { DevelopPhoto, StoredRecipe } from "../types";
 import { DevelopCanvas } from "./develop-canvas";
@@ -127,7 +128,7 @@ export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
   });
   const [filter, setFilter] = useState<FilmstripFilter>("all");
   /** Hộp thoại áp mức da cho nhiều ảnh đang mở, với mức của ảnh lúc bấm. */
-  const [skinBatch, setSkinBatch] = useState<{ photoId: number; skin: SkinRetouch } | null>(null);
+  const [skinBatch, setSkinBatch] = useState<{ photoId: number; skin: SkinLevel } | null>(null);
   /** Hướng chuyển ảnh gần nhất: ảnh kề phía đó được tải sẵn trước. */
   const [direction, setDirection] = useState<1 | -1>(1);
 
@@ -307,7 +308,9 @@ export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
     if (store.waistMode) store.finishWaist();
     try {
       await flush();
-      setSkinBatch({ photoId, skin: skinOf(useDevelopStore.getState().recipe) });
+      // Mức riêng gắn với từng khuôn mặt của ảnh này, không mang sang ảnh khác được.
+      const { smooth, even } = skinOf(useDevelopStore.getState().recipe);
+      setSkinBatch({ photoId, skin: { smooth, even } });
     } catch {
       // `flush` đã báo lỗi lưu.
     }
@@ -353,13 +356,14 @@ export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
   const pasteEdits = useCallback(() => {
     const copied = getCopiedRecipe();
     if (!copied) return;
-    // Kết quả cân theo cảnh, nền màu và vật đã xoá là của riêng từng ảnh: dán không được mang theo của ảnh nguồn.
+    // Kết quả cân theo cảnh, nền màu, vật đã xoá và mức da từng người là của riêng từng ảnh: dán không được mang theo của ảnh nguồn.
     updateRecipe(
       (own) => ({
         ...copied,
         normalize: own.normalize,
         engine_version: own.engine_version,
         retouch_ops: [...retouchOf(own)],
+        skin: pasteLevel(copied, own),
       }),
       "Dán chỉnh sửa",
       true,
@@ -424,7 +428,8 @@ export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
         e.preventDefault();
         togglePanel("right");
       } else if (e.key === "Escape") {
-        void navigate(back.path);
+        if (store.skinByPerson) store.setSkinByPerson(false);
+        else void navigate(back.path);
       }
     };
     window.addEventListener("keydown", onKeyDown);

@@ -10,12 +10,13 @@ publish.workspace = true
 
 [dependencies]
 half = "2.7"
-image = { version = "0.25", default-features = false, features = ["png"] }
 pa-ai = { path = "../pa-ai" }
 pa-color = { path = "../pa-color" }
+png = "0.18"
 rayon = "1.11"
 
 [dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }
 tempfile = "3.27.0"
 
 [lints]

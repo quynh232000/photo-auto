@@ -2749,6 +2749,7 @@ dependencies = [
  "image",
  "pa-ai",
  "pa-color",
+ "png",
  "rayon",
  "tempfile",
 ]

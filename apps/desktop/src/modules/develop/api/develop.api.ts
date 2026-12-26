@@ -5,13 +5,13 @@
 import type { EditRecipe, RetouchOp } from "@photo-auto/gl-pipeline";
 import { command } from "@/core/ipc";
 import type {
-  ArrayLink,
   DevelopPhoto,
   FrameDescriptor,
   HistoryEntry,
   LoadedCubeLut,
   PresetItem,
   RetouchReply,
+  SkinMapReply,
   StoredRecipe,
 } from "../types";
 
@@ -33,7 +33,7 @@ export const prepareFrame = (photoId: number, engineVersion: string) =>
  * @throws khi thiếu model hoặc AI không chạy được; thông điệp hiện được cho người dùng
  */
 export const prepareSkinMap = (photoId: number, engineVersion: string, ops: readonly RetouchOp[]) =>
-  command<ArrayLink | null>("develop_skin_map", { photoId, engineVersion, ops });
+  command<SkinMapReply | null>("develop_skin_map", { photoId, engineVersion, ops });
 
 /**
  * Xoá các vật thể khỏi ảnh và trả những vùng phải vẽ lại. Mỗi vùng mới mất khoảng một tới vài giây; vùng đã xoá
