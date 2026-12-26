@@ -70,6 +70,8 @@ export interface RetouchReply {
   mask: ArrayLink | null;
   /** Lần xoá không dựng được (vị trí trong danh sách) và lý do; những lần sau nó cũng chưa có trong kết quả. */
   failed: { op: number; message: string } | null;
+  /** Vị trí những lần bóp eo có mép người không rõ, nên xem kỹ. */
+  unclear: number[];
 }
 
 /** Recipe đã lưu trong `pa-catalog`. */

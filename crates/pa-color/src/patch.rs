@@ -39,17 +39,23 @@ impl Patch {
         })
     }
 
-    /// Dán vào điểm `(x, y)` của ảnh gốc. Hot path của bản xuất: gọi cho mọi điểm ảnh.
+    /// `R, G, B, độ che phủ` tại điểm `(x, y)` của ảnh gốc; `None` khi nằm ngoài miếng vá.
     #[inline]
-    pub fn apply(&self, x: usize, y: usize, rgb: &mut [f32; 3]) {
+    pub fn texel(&self, x: usize, y: usize) -> Option<[f32; 4]> {
         let (dx, dy) = (
             x.wrapping_sub(self.origin[0] as usize),
             y.wrapping_sub(self.origin[1] as usize),
         );
-        if dx >= self.size[0] as usize || dy >= self.size[1] as usize {
+        (dx < self.size[0] as usize && dy < self.size[1] as usize)
+            .then(|| self.texels[dy * self.size[0] as usize + dx].map(f16::to_f32))
+    }
+
+    /// Dán vào điểm `(x, y)` của ảnh gốc. Hot path của bản xuất: gọi cho mọi điểm ảnh.
+    #[inline]
+    pub fn apply(&self, x: usize, y: usize, rgb: &mut [f32; 3]) {
+        let Some([r, g, b, a]) = self.texel(x, y) else {
             return;
-        }
-        let [r, g, b, a] = self.texels[dy * self.size[0] as usize + dx].map(f16::to_f32);
+        };
         for (out, new) in rgb.iter_mut().zip([r, g, b]) {
             *out += (new - *out) * a;
         }

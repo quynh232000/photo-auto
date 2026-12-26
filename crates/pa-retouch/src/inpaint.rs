@@ -10,11 +10,12 @@
 //!
 //! Miếng vá ở cỡ gốc nên màn Chỉnh màu và bản xuất dùng chung một kết quả.
 
-use crate::brush::{Area, Raster, grown, overlaps};
+use crate::brush::{Area, Raster, Rect, grown, overlaps};
 use crate::detail::Search;
+use crate::waist;
 use half::f16;
 use pa_ai::INPAINT_EDGE;
-use pa_color::{InpaintOp, Patch, ToneMap, linear_to_srgb, srgb_to_linear};
+use pa_color::{InpaintOp, Patch, RetouchOp, ToneMap, linear_to_srgb, srgb_to_linear};
 use rayon::prelude::*;
 
 /// Phiên bản cách dựng miếng vá; đổi khi kết quả khác đi, để miếng vá cũ trong cache bị dựng lại.
@@ -62,18 +63,53 @@ const ATTEMPTS: [Attempt; 4] = [
 /// `context` lớn nhất trong [`ATTEMPTS`].
 const MAX_CONTEXT: f32 = 4.0;
 
-/// Miếng vá của `later` có thể phụ thuộc vào miếng vá của `earlier` hay không, trên ảnh `width × height` px. Trả
+/// Kết quả của `later` có thể phụ thuộc vào kết quả của `earlier` hay không, trên ảnh `width × height` px. Trả
 /// `true` khi không chắc.
-pub fn affects(earlier: &InpaintOp, later: &InpaintOp, width: usize, height: usize) -> bool {
-    let sources = Area::split(earlier, width, height);
-    Area::split(later, width, height).iter().any(|area| {
-        // Khung có thể bị đẩy vào trong ảnh, nên với xa tới nguyên một khung về mọi phía.
-        let reach = (area.extent() * MAX_CONTEXT * 1.2).max(MIN_WINDOW);
-        let seen = grown(&area.bounds, reach);
-        sources
+pub fn affects(earlier: &RetouchOp, later: &RetouchOp, width: usize, height: usize) -> bool {
+    let changed: Vec<Rect> = match earlier {
+        RetouchOp::Inpaint(op) => Area::split(op, width, height)
             .iter()
-            .any(|s| overlaps(&seen, &grown(&s.bounds, s.margin * 2.0)))
-    })
+            .map(|s| grown(&s.bounds, s.margin * 2.0))
+            .collect(),
+        RetouchOp::Waist(op) => waist::bounds(op, width, height).into_iter().collect(),
+    };
+    // Khung có thể bị đẩy vào trong ảnh, nên với xa tới nguyên một khung về mọi phía.
+    let seen = |bounds: &Rect, extent: f32, context: f32| grown(bounds, (extent * context * 1.2).max(MIN_WINDOW));
+    let seen: Vec<Rect> = match later {
+        RetouchOp::Inpaint(op) => Area::split(op, width, height)
+            .iter()
+            .map(|a| seen(&a.bounds, a.extent(), MAX_CONTEXT))
+            .collect(),
+        RetouchOp::Waist(op) => waist::bounds(op, width, height)
+            .iter()
+            .map(|b| seen(b, (b[2] - b[0]).max(b[3] - b[1]), waist::CONTEXT))
+            .collect(),
+    };
+    seen.iter().any(|s| changed.iter().any(|c| overlaps(s, c)))
+}
+
+/// Vùng phải dựng lại, đọc theo điểm ảnh gốc.
+pub(crate) trait Hole: Sync {
+    /// Góc trên trái và kích thước (px) của miếng vá.
+    fn frame(&self) -> ([usize; 2], [usize; 2]);
+    /// Điểm `(x, y)` phải được model dựng lại; đúng cả với điểm ngoài khung miếng vá.
+    fn missing(&self, x: usize, y: usize) -> bool;
+    /// Độ che phủ 0..=1 của miếng vá.
+    fn cover(&self, x: usize, y: usize) -> f32;
+}
+
+impl Hole for Raster {
+    fn frame(&self) -> ([usize; 2], [usize; 2]) {
+        (self.origin, self.size)
+    }
+
+    fn missing(&self, x: usize, y: usize) -> bool {
+        self.distance(x, y) < 0.0
+    }
+
+    fn cover(&self, x: usize, y: usize) -> f32 {
+        self.cover(x, y)
+    }
 }
 
 /// Dựng miếng vá cho `op`: mỗi vùng tô rời nhau một miếng, theo thứ tự phải dán.
@@ -108,7 +144,7 @@ pub fn build_patches<E>(
             }
             rgb
         };
-        let window = Window::around(&area, attempt.context, width, height);
+        let window = Window::around(&area.bounds, area.extent() * attempt.context, width, height);
         let patch = window.rebuild(&raster, &look, attempt.mirror, read, &mut infer)?;
         patches.extend(patch);
     }
@@ -116,30 +152,35 @@ pub fn build_patches<E>(
 }
 
 /// Đổi qua lại giữa Rec.2020 tuyến tính của cảm biến và ảnh thường 0..=1 mà model hiểu.
-struct Look {
+pub(crate) struct Look {
     gain: f32,
     map: ToneMap,
 }
 
 impl Look {
-    fn new(ev: f32) -> Self {
+    /// - `ev`: nền phơi sáng của ảnh (EV).
+    pub(crate) fn new(ev: f32) -> Self {
         Self {
             gain: ev.exp2(),
             map: ToneMap::film(ev, 0.0),
         }
     }
 
-    fn encode(&self, rgb: [f32; 3]) -> [f32; 3] {
+    /// Tuyến tính → sRGB 0..=1.
+    #[inline]
+    pub(crate) fn encode(&self, rgb: [f32; 3]) -> [f32; 3] {
         rgb.map(|v| linear_to_srgb(self.map.eval(v * self.gain).min(1.0)))
     }
 
-    fn decode(&self, rgb: [f32; 3]) -> [f32; 3] {
+    /// Ngược của [`Look::encode`].
+    #[inline]
+    pub(crate) fn decode(&self, rgb: [f32; 3]) -> [f32; 3] {
         rgb.map(|v| self.map.inverse(srgb_to_linear(v.clamp(0.0, 1.0))) / self.gain)
     }
 }
 
 /// Khung vuông quanh vùng tô; có thể thò ra ngoài ảnh khi vùng tô gần bằng cả ảnh, phần thò ra lấy đối xứng.
-struct Window {
+pub(crate) struct Window {
     /// Góc trên trái (px, có thể âm).
     x: f32,
     y: f32,
@@ -150,8 +191,9 @@ struct Window {
 }
 
 impl Window {
-    fn around(area: &Area, context: f32, width: usize, height: usize) -> Self {
-        let side = (area.extent() * context).max(MIN_WINDOW).min(width.max(height) as f32);
+    /// Khung cạnh `side` px quanh hình chữ nhật `at`, đẩy vào trong ảnh `width × height`.
+    pub(crate) fn around(at: &Rect, side: f32, width: usize, height: usize) -> Self {
+        let side = side.max(MIN_WINDOW).min(width.max(height) as f32);
         let place = |low: f32, high: f32, n: usize| {
             let (n, start) = (n as f32, (low + high - side) / 2.0);
             // Ảnh hẹp hơn khung thì đặt ảnh vào giữa.
@@ -161,7 +203,7 @@ impl Window {
                 start.clamp(0.0, n - side)
             }
         };
-        let [x0, y0, x1, y1] = area.bounds;
+        let [x0, y0, x1, y1] = *at;
         Self {
             x: place(x0, x1, width),
             y: place(y0, y1, height),
@@ -169,6 +211,12 @@ impl Window {
             width,
             height,
         }
+    }
+
+    /// Mép trái và cỡ một ô lưới (px).
+    #[cfg(test)]
+    pub(crate) fn column(&self) -> (f32, f32) {
+        (self.x, self.cell)
     }
 
     /// Các điểm ảnh (một trục) mà ô lưới `i` lấy trung bình, đã phản chiếu vào trong ảnh `0..n`; kèm việc ô đó có
@@ -186,9 +234,9 @@ impl Window {
     }
 
     /// Chạy các bước 2–5; `None` khi không có gì để dựng.
-    fn rebuild<E>(
+    pub(crate) fn rebuild<E>(
         &self,
-        raster: &Raster,
+        raster: &impl Hole,
         look: &Look,
         mirror: bool,
         pixel: impl Fn(usize, usize) -> [f32; 3] + Sync,
@@ -208,7 +256,7 @@ impl Window {
                         for c in 0..3 {
                             sum[c] += rgb[c];
                         }
-                        hole |= raster.distance(x, y) < 0.0;
+                        hole |= raster.missing(x, y);
                     }
                 }
                 let n = (xs.len() * ys.len()) as f32;
@@ -241,7 +289,7 @@ impl Window {
 
         // Phóng lên cỡ gốc, cộng chi tiết thật: phần chênh giữa ảnh thật và chính nó sau khi qua lưới.
         let grid_at = |x: f32, y: f32| ((x - self.x) / self.cell - 0.5, (y - self.y) / self.cell - 0.5);
-        let ([x0, y0], [w, h]) = (raster.origin, raster.size);
+        let ([x0, y0], [w, h]) = raster.frame();
         let texels: Vec<[f16; 4]> = (0..w * h)
             .into_par_iter()
             .with_min_len(w)
@@ -425,8 +473,15 @@ mod tests {
     /// Chỉ những lần xoá ở gần mới ảnh hưởng tới nhau.
     #[test]
     fn distant_edits_are_independent() {
-        let at = |x: f32| dot(x, 0.5, 0.005);
+        let at = |x: f32| RetouchOp::Inpaint(dot(x, 0.5, 0.005));
         assert!(affects(&at(0.1), &at(0.15), 6000, 4000));
         assert!(!affects(&at(0.1), &at(0.8), 6000, 4000));
+        let waist = RetouchOp::Waist(pa_color::WaistOp {
+            from: [0.12, 0.5],
+            to: [0.17, 0.5],
+            ..pa_color::WaistOp::default()
+        });
+        assert!(affects(&at(0.1), &waist, 6000, 4000) && affects(&waist, &at(0.1), 6000, 4000));
+        assert!(!affects(&at(0.8), &waist, 6000, 4000) && !affects(&waist, &at(0.8), 6000, 4000));
     }
 }

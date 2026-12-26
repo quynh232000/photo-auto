@@ -199,12 +199,45 @@ pub struct InpaintOp {
     pub variant: u32,
 }
 
+/// Mức bóp eo lớn nhất (thanh trượt ở 100): eo hẹp đi chừng này phần bề ngang.
+pub const MAX_WAIST_SQUEEZE: f32 = 0.12;
+
+/// Một lần bóp eo cho một người (05-pipeline-spec §7). Người dùng kéo một đường ngang eo, từ mép này sang mép kia.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WaistOp {
+    /// Định danh trong recipe, để giao diện nhận ra vùng nào.
+    pub id: String,
+    /// Một mép eo, 0..=1 theo chiều rộng và chiều cao ảnh đã xoay đúng chiều, chưa cắt.
+    pub from: [f32; 2],
+    /// Mép eo bên kia.
+    pub to: [f32; 2],
+    /// Ảnh hưởng tắt hẳn ở khoảng cách này phía trên và phía dưới đường eo, theo tỉ lệ độ dài đường eo.
+    pub reach: f32,
+    /// Mức bóp (0..=100); 100 là [`MAX_WAIST_SQUEEZE`].
+    pub amount: f32,
+}
+
+impl Default for WaistOp {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            from: [0.0; 2],
+            to: [0.0; 2],
+            reach: 0.8,
+            amount: 0.0,
+        }
+    }
+}
+
 /// Một phép sửa điểm ảnh. Các phép áp lần lượt, phép sau thấy kết quả của phép trước.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum RetouchOp {
     /// Xoá vật thể.
     Inpaint(InpaintOp),
+    /// Bóp eo.
+    Waist(WaistOp),
 }
 
 /// Tham chiếu một file LUT 3D sáng tạo (`.cube`, bước 10).
@@ -282,7 +315,7 @@ pub struct EditRecipe {
     pub lut_ref: Option<LutRef>,
     /// Làm mịn da và đều màu da.
     pub skin: SkinRetouch,
-    /// Các vật đã xoá khỏi ảnh. Vị trí chỉ đúng với chính ảnh này nên không theo preset hay sao chép chỉnh sửa.
+    /// Các vật đã xoá và các lần bóp eo. Vị trí chỉ đúng với chính ảnh này nên không theo preset hay sao chép chỉnh sửa.
     pub retouch_ops: Vec<RetouchOp>,
     /// Vùng cắt/xoay nếu có.
     pub crop: Option<CropRect>,
@@ -473,6 +506,9 @@ mod tests {
         });
         let mut recipe: EditRecipe = serde_json::from_value(json.clone()).unwrap();
         assert_eq!(recipe.retouch_ops.len(), 1);
+        let waist = r#"{"kind":"waist","id":"b","from":[0.4,0.5],"to":[0.6,0.5],"amount":40}"#;
+        recipe.retouch_ops.push(serde_json::from_str(waist).unwrap());
+        assert!(matches!(&recipe.retouch_ops[1], RetouchOp::Waist(w) if w.amount == 40.0 && w.reach == 0.8));
         let back = serde_json::to_string(&recipe).unwrap();
         assert_eq!(serde_json::from_str::<EditRecipe>(&back).unwrap(), recipe);
         assert!(serde_json::from_str::<EditRecipe>("{}").unwrap().retouch_ops.is_empty());

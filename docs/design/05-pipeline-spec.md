@@ -311,6 +311,20 @@ Mỗi lần xoá:
 
 > **Kết quả thử 2026-12-25** ([body-reshape](../../spikes/body-reshape/results/body-reshape-2026-12-25-i5-10300H.md)): tách lớp giữ nền thẳng, kéo cả nền thì không. Chỉ 16/125 người trong ảnh cưới thử đủ điều kiện tự động, nên bản đầu là công cụ có người chỉ dẫn (đặt vùng eo, kéo thanh trượt), pose chỉ để gợi ý. Mask lấy từ `skin_segmenter` rồi làm sắc theo ảnh, chưa cần MODNet; áo trắng trên nền sáng là ca khó nhất.
 
+### 7.1 Bóp eo
+
+Đã cài đặt 2026-12-26: `pa-retouch/src/waist.rs`, `segment_person` trong `pa-ai`, `retouch.rs` ở `pa-desktop` (cache). Số đo: [báo cáo](../reports/phase-7-waist.md).
+
+Recipe lưu `{"kind": "waist", "id", "from", "to", "reach", "amount"}` trong `retouch_ops`: đường ngang eo (tỉ lệ ảnh đã xoay theo EXIF, chưa cắt), tầm ảnh hưởng theo độ dài đường, mức 0–100 (100 = hẹp đi 12%).
+
+1. **Lớp nền** (cần AI, một lần cho mỗi vị trí): `skin_segmenter` chạy cả ảnh rồi khung quanh eo → xác suất là người → làm sắc theo màu ảnh gốc bằng guided filter hai lượt → LaMa dựng nền ở đúng phần người che, nền thật còn thấy thì giữ nguyên.
+2. **Co** (không cần AI): mỗi điểm lấy từ điểm xa tâm eo hơn, dọc theo đường eo. Lượng co lớn nhất ở eo, tắt theo cos về hai đầu tầm ảnh hưởng, và tắt dần tới hai lần nửa đường eo sang hai bên. Trường này không gấp ảnh. Ở mép, màu lấy từ điểm chắc chắn thuộc thân gần nhất, để không mang viền nền cũ theo.
+3. Ghép lên nền đã dựng thành **miếng vá** ở cỡ gốc như §6.2, nên màn Chỉnh màu và bản xuất dùng chung.
+
+Cache: `<ảnh>.<băm>.base.patch` cho bước 1, `<ảnh>.<băm>-<mức>.patch` cho mức đang dùng. Không thấy người ở đường eo thì báo lỗi, không sửa ảnh. Dải mép nhoè rộng quá 5% nửa đường eo thì nhắc người dùng xem kỹ.
+
+### 7.2 Hướng ban đầu cho chạy hàng loạt (chưa làm)
+
 ```text
 preview 1024 ─► pose (RTMPose, 17 điểm) ─► chọn người mục tiêu (embedding mặt + kích thước + vị trí)
             ─► matting chủ thể (MODNet, alpha mềm)

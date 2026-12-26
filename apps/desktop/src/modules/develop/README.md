@@ -33,6 +33,13 @@ Công cụ Cắt & Xoay: kéo cạnh/góc để đổi khung (`Shift` giữ tỉ
 - Rust dựng miếng vá (`develop_retouch`) và chỉ gửi các vùng thay đổi; pipeline dán chúng lên ảnh có sẵn trên GPU. Mở công cụ là nạp sẵn ảnh cỡ gốc và model (`develop_retouch_prepare`).
 - Lưu trong `recipe.retouch_ops`, theo tỉ lệ ảnh chưa cắt. Là của riêng từng ảnh: preset và sao chép/dán không mang theo. "Đặt lại tất cả" thì bỏ, và hoàn tác được.
 
+## Bóp eo
+
+- `W`, rồi **kéo một đường** từ mép eo này sang mép eo kia; nhả chuột là thấy kết quả. Kéo hai đầu để chỉnh mép, kéo thân đường để dời. Ảnh nhiều người thì kẻ cho từng người.
+- **Mức bóp** 0–100 (100 = hẹp đi 12%), ảnh đổi theo ngay khi kéo. **Tầm ảnh hưởng**: phần thân phía trên và dưới thon theo tới đâu, áp khi thả tay vì phải dựng lại nền.
+- Hậu cảnh không cong: chỉ lớp người co lại, phần nền lộ ra được AI dựng. Mép áo khó phân biệt với nền thì có lời nhắc xem kỹ; không thấy người ở đường vừa kẻ thì báo và không sửa gì.
+- Cùng đường đi với Xoá vật thể: `develop_retouch`, `recipe.retouch_ops` (`kind: "waist"`), không theo preset hay sao chép/dán. Đang kéo mức bóp thì mỗi lúc chỉ có một lượt tính, xong mới gửi mức mới nhất.
+
 ## Kết quả cân theo cảnh
 
 Ảnh đã cân ở màn Cảnh có thêm lớp `recipe.normalize`, cộng vào phần chỉnh tay `basic`:
@@ -47,12 +54,13 @@ Module này import `engine` (dải nhắc chuyển nền màu), không import `n
 
 | Đường dẫn | Vai trò |
 | --- | --- |
-| `index.ts` | Public API: xuất `DevelopWorkspace`, `DEVELOP_SHORTCUTS`, `CROP_SHORTCUTS`, `RETOUCH_SHORTCUTS`, `developKeys` |
+| `index.ts` | Public API: xuất `DevelopWorkspace`, `DEVELOP_SHORTCUTS`, `CROP_SHORTCUTS`, `RETOUCH_SHORTCUTS`, `WAIST_SHORTCUTS`, `developKeys` |
 | `types/index.ts` | Kiểu DTO từ Rust (`FrameDescriptor`, `RetouchReply`, `StoredRecipe`, `HistoryEntry`, `LoadedCubeLut`, `PresetItem`) |
 | `api/develop.keys.ts` | Khoá React Query của module `develop` |
 | `api/develop.api.ts` | Hàm gọi lệnh Tauri (`develop_*`, gồm `prepareSkinMap`, `retouch`) qua `@/core/ipc` |
 | `store/develop.store.ts` | State UI cục bộ (Zustand): `recipe` đang chỉnh, `beforeMode`, LUT đang nạp (+ lỗi nạp LUT), ngăn xếp Undo/Redo, trạng thái bản đồ da của ảnh đang mở, trạng thái công cụ Cắt (`cropMode`, tỉ lệ khoá, lưới, vùng cắt lúc mở để Huỷ) và công cụ Xoá vật thể (`retouchMode`, cỡ cọ, vùng đang chọn) |
 | `lib/retouch-geometry.ts` | Hình học cọ xoá: cỡ cọ, làm gọn nét, nhận ra nét khoanh kín, đổi giữa ảnh và khung đang hiện |
+| `lib/waist-geometry.ts` | Hình học đường eo: đổi giữa recipe và ảnh, dời đường, vẽ vùng ảnh hưởng |
 | `lib/crop-geometry.ts` | Hình học vùng cắt thuần (không React): đổi `CropRect` ↔ khung theo pixel, ràng buộc khung trong ảnh xoay, resize/di chuyển/xoay, tỉ lệ khung, nhãn kích thước |
 | `lib/temperature.ts` | Thang của thanh Nhiệt độ: chạy theo log₂ Kelvin, 2000–25000 K, làm tròn 10 K |
 | `lib/shortcuts.ts` | Mô tả phím tắt cho bảng phím tắt; sửa cùng chỗ xử lý phím |
@@ -65,7 +73,8 @@ Module này import `engine` (dải nhắc chuyển nền màu), không import `n
 | `hooks/use-zoom.ts` | Phóng to và di chuyển, giữ chỗ đang xem khi chuyển ảnh |
 | `hooks/use-crop-keys.ts` | Phím của công cụ Cắt |
 | `hooks/use-retouch-brush.ts` | Cọ xoá vật thể: vẽ nét theo con trỏ, gom nét khi giữ `Shift`, thêm vùng xoá vào recipe |
-| `hooks/use-retouch-keys.ts` | Phím của công cụ Xoá vật thể |
+| `hooks/use-retouch-keys.ts` | Phím của công cụ Xoá vật thể và Bóp eo |
+| `hooks/use-waist-line.ts` | Kẻ, kéo đầu và dời đường eo; chỉ ghi vào recipe khi nhả chuột |
 | `hooks/use-creative-lut-sync.ts` | Giữ LUT trên GPU khớp `recipe.lut_ref.hash` (mở ảnh, áp preset, hoàn tác, dán): đọc LUT từ kho của dự án qua `develop_load_lut`, cache React Query theo hash |
 | `components/develop-workspace.tsx` | Component gốc của route `/develop/:photoId`: ghép bố cục, tải dữ liệu, tự lưu (sau 800 ms, và ngay khi chuyển ảnh hoặc rời màn hình; các lần lưu chạy lần lượt, giữ nguyên ngăn xếp Hoàn tác), phím tắt, chuyển ảnh, quay về màn đã mở nó (`core/lib/back-target`) |
 | `components/develop-toolbar.tsx` | Thanh trên: quay lại, tên ảnh + vị trí, Undo/Redo, ẩn/hiện panel, sidecar, trạng thái lưu, nút "Xuất…" (mở hộp thoại Xuất qua prop `onExport`) |
@@ -77,6 +86,8 @@ Module này import `engine` (dải nhắc chuyển nền màu), không import `n
 | `components/crop-panel.tsx` | Mục "Cắt & Xoay" ở panel phải: tỉ lệ khung, đảo hướng, thanh Căn thẳng ±45°, xoay 90°, lưới, Đặt lại/Huỷ/Xong |
 | `components/retouch-overlay.tsx` | Lớp phủ của công cụ Xoá vật thể: đầu cọ, nét đang tô, vùng đang dựng, ghim; các nút của vùng đang chọn |
 | `components/retouch-panel.tsx` | Mục "Xoá vật thể" ở panel phải: mở công cụ, cỡ cọ, số vùng đã xoá |
+| `components/waist-overlay.tsx` | Lớp phủ của công cụ Bóp eo: đường eo, ghim, báo đang tính; nút của đường đang chọn |
+| `components/waist-panel.tsx` | Mục "Bóp eo" ở panel phải: mở công cụ, mức bóp, tầm ảnh hưởng |
 | `components/develop-controls.tsx` | Panel phải: Histogram + thông số chụp, Cắt & Xoay, Xoá vật thể, Cân theo cảnh, Cơ bản, Da, Tone Curve (điểm/tham số), HSL 8 kênh, LUT `.cube`, Đặt lại tất cả |
 | `components/compare-split.tsx` | Thanh quét Trước/Sau chồng lên ảnh: kéo tay hoặc tự động quét qua lại, ảnh "Trước" chụp sẵn một lần mỗi ảnh |
 | `components/tone-curve-editor.tsx` | Trình sửa Tone Curve dạng điểm (SVG): thêm/kéo/xoá điểm, vẽ đường cong bằng `sampleToneCurve1024` |

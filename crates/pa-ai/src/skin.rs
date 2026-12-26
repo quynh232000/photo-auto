@@ -34,6 +34,9 @@ const FADE_START: f32 = 0.6;
 /// Từ đây ra mép, khung mặt không còn ảnh hưởng.
 const FADE_END: f32 = 0.95;
 
+/// Cạnh ảnh vuông mà bước tách người nhận và trả (điểm).
+pub const PERSON_EDGE: usize = EDGE;
+
 /// Vùng vuông của ảnh mà một lượt chạy nhìn thấy (px ảnh nguồn; có thể tràn ra ngoài ảnh).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Square {
@@ -137,6 +140,19 @@ impl Span {
 /// # Errors
 /// Mô tả lỗi khi đầu ra sai kích thước hoặc kiểu.
 pub(crate) fn decode_skin(tensor: &Tensor) -> Result<Vec<f32>, String> {
+    decode_classes(tensor, SKIN_CLASSES)
+}
+
+/// Xác suất là người (cả tóc, quần áo, đồ cầm tay) 0..1 trên lưới 256×256.
+///
+/// # Errors
+/// Như [`decode_skin`].
+pub(crate) fn decode_person(tensor: &Tensor) -> Result<Vec<f32>, String> {
+    decode_classes(tensor, 1..CLASSES)
+}
+
+/// Tổng xác suất của các lớp `wanted`.
+fn decode_classes(tensor: &Tensor, wanted: std::ops::Range<usize>) -> Result<Vec<f32>, String> {
     let TensorData::F32(logits) = &tensor.data else {
         return Err(format!("{SKIN_OUTPUT} không phải f32"));
     };
@@ -146,9 +162,19 @@ pub(crate) fn decode_skin(tensor: &Tensor) -> Result<Vec<f32>, String> {
     let probability = |l: &[f32; CLASSES]| {
         let max = l.iter().copied().fold(f32::MIN, f32::max);
         let e = l.map(|v| (v - max).exp());
-        e[SKIN_CLASSES].iter().sum::<f32>() / e.iter().sum::<f32>()
+        e[wanted.clone()].iter().sum::<f32>() / e.iter().sum::<f32>()
     };
     Ok(logits.as_chunks::<CLASSES>().0.iter().map(probability).collect())
+}
+
+/// Tensor đầu vào từ một ảnh vuông sRGB 0..=1 cạnh [`PERSON_EDGE`].
+///
+/// # Panics
+/// Khi `rgb` không đủ `PERSON_EDGE²` điểm.
+pub(crate) fn person_input(rgb: &[[f32; 3]]) -> Tensor {
+    assert_eq!(rgb.len(), EDGE * EDGE, "ảnh phải là {EDGE}×{EDGE}");
+    let data = rgb.as_flattened().iter().map(|v| v.clamp(0.0, 1.0)).collect();
+    Tensor::f32(vec![1, EDGE as i64, EDGE as i64, 3], data)
 }
 
 /// Xác suất da ghép từ mọi lượt chạy, đọc được ở vị trí bất kỳ của ảnh.
@@ -268,6 +294,8 @@ mod tests {
         assert!(p[0] > 0.99 && p[1] > 0.99 && p[2] < 0.01);
         assert!((p[3] - 2.0 / 6.0).abs() < 1e-5);
         assert!(decode_skin(&t(12)).is_err());
+        let person = decode_person(&t(logits.len())).unwrap();
+        assert!(person[0] > 0.99 && person[1] > 0.99 && person[2] < 0.01);
     }
 
     /// Lượt của mặt thay hẳn lượt cả ảnh ở giữa khung và tan hết trước mép khung.

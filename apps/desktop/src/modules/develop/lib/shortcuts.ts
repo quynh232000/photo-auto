@@ -1,6 +1,6 @@
 /**
  * @module modules/develop/lib/shortcuts
- * Mô tả phím tắt của màn Chỉnh màu, công cụ Cắt và công cụ Xoá vật thể cho bảng phím tắt. Xử lý phím nằm ở
+ * Mô tả phím tắt của màn Chỉnh màu và các công cụ Cắt, Xoá vật thể, Bóp eo cho bảng phím tắt. Xử lý phím nằm ở
  * `components/develop-workspace`, `components/develop-canvas`, `hooks/use-crop-keys`, `hooks/use-retouch-keys` và
  * `core/ui/slider-row`.
  */
@@ -27,6 +27,7 @@ export const DEVELOP_SHORTCUTS: ShortcutScreen = {
         { keys: [["Ctrl", "Shift", "R"]], label: "Đặt lại tất cả" },
         { keys: [["R"]], label: "Mở công cụ Cắt và xoay" },
         { keys: [["Q"]], label: "Mở công cụ Xoá vật thể" },
+        { keys: [["W"]], label: "Mở công cụ Bóp eo" },
         { keys: [["Ctrl", "Shift", "E"]], label: "Xuất ảnh" },
       ],
     },
@@ -119,6 +120,36 @@ export const CROP_SHORTCUTS: ShortcutScreen = {
         { keys: [["Enter"], ["R"]], label: "Xong" },
         { keys: [["Esc"]], label: "Huỷ, về khung cũ" },
       ],
+    },
+  ],
+};
+
+/** Phím tắt khi đang mở công cụ Bóp eo. */
+export const WAIST_SHORTCUTS: ShortcutScreen = {
+  id: "waist",
+  title: "Bóp eo",
+  groups: [
+    {
+      title: "Đường eo",
+      items: [
+        { keys: [["kéo"]], label: "Kẻ từ mép eo này sang mép eo kia" },
+        { keys: [["Del"]], label: "Bỏ đường đang chọn" },
+        { keys: [["H"]], label: "Ẩn hoặc hiện các đường" },
+        { keys: [["Ctrl", "Z"]], label: "Hoàn tác" },
+      ],
+    },
+    {
+      title: "Xem",
+      items: [
+        { keys: [["Space", "kéo"]], label: "Di chuyển ảnh khi phóng to" },
+        { keys: [["Ctrl", "lăn chuột"]], label: "Phóng to quanh con trỏ" },
+        { keys: [["\\"]], label: "Xem ảnh trước khi chỉnh" },
+        { keys: [["←"], ["→"]], label: "Ảnh trước, ảnh sau (công cụ vẫn mở)" },
+      ],
+    },
+    {
+      title: "Đóng công cụ",
+      items: [{ keys: [["Enter"], ["W"], ["Esc"]], label: "Xong" }],
     },
   ],
 };

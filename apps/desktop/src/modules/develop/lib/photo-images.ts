@@ -11,7 +11,7 @@
  *
  * Bản đồ làm mịn da chỉ tải khi có người cần ({@link PhotoImages.loadSkin}), và sống cùng bản đầy đủ của ảnh.
  *
- * Vật thể đã xoá ({@link PhotoImages.retouch}) dán thẳng lên bản đầy đủ. Mở một ảnh đã xoá vật từ trước thì miếng vá
+ * Vật thể đã xoá và eo đã bóp ({@link PhotoImages.retouch}) dán thẳng lên bản đầy đủ. Mở một ảnh đã xoá vật từ trước thì miếng vá
  * lấy từ cache và dán xong mới cho ảnh lên màn hình, nên không thấy vật vừa xoá nháy qua.
  *
  * Lượt tải dở của ảnh vẫn còn cần thì chạy tiếp chứ không bắt đầu lại. Ảnh lâu không xem bị bỏ khi vượt
@@ -42,6 +42,8 @@ export interface RetouchStatus {
   readonly busy: boolean;
   /** Lần xoá không dựng được và lý do, hiện được cho người dùng. */
   readonly error: { readonly opId: string | null; readonly message: string } | null;
+  /** Định danh những lần bóp eo có mép người không rõ, nên xem kỹ. */
+  readonly unclear: readonly string[];
 }
 
 /** Hình hiện có của một ảnh. Mỗi thay đổi là một đối tượng mới, nên so được bằng tham chiếu. */
@@ -62,7 +64,12 @@ export interface PhotoImage {
 export const SKIN_IDLE: SkinStatus = { state: "idle" };
 
 /** Chưa xoá vật nào. */
-export const RETOUCH_IDLE: RetouchStatus = { shown: [], busy: false, error: null };
+export const RETOUCH_IDLE: RetouchStatus = {
+  shown: [],
+  busy: false,
+  error: null,
+  unclear: [],
+};
 
 /** Chưa có gì. */
 export const NO_IMAGE: PhotoImage = {
@@ -98,6 +105,9 @@ interface Entry {
   /** Số thứ tự của lượt xoá vật thể gửi đi sau cùng, và của lượt đang hiện: kết quả về trễ thì bỏ. */
   retouchSent: number;
   retouchShown: number;
+  /** Các phép sửa của lượt gửi sau cùng, và việc mức bóp eo đã đổi tiếp từ lúc đó. */
+  opsSent: readonly RetouchOp[];
+  amountsMoved: boolean;
   /** Số thứ tự của lượt tìm vùng da sau cùng. */
   skinSent: number;
   /** Huỷ các lượt tải của ảnh này. */
@@ -108,9 +118,17 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** `ops` bắt đầu bằng đúng những lần xoá trong `head`. */
+/** Hai phép sửa giống nhau, không kể mức bóp eo. */
+const samePlace = (a: RetouchOp, b: RetouchOp | undefined) =>
+  deepEqual(a, a.kind === "waist" && b?.kind === "waist" ? { ...b, amount: a.amount } : b);
+
+/** `ops` bắt đầu bằng đúng những phép sửa trong `head`, không kể mức bóp eo. */
 const startsWith = (ops: readonly RetouchOp[], head: readonly RetouchOp[]) =>
-  head.length <= ops.length && head.every((op, i) => deepEqual(op, ops[i]));
+  head.length <= ops.length && head.every((op, i) => samePlace(op, ops[i]));
+
+/** Định danh của những phép sửa ở các vị trí `at`. */
+const idsAt = (ops: readonly RetouchOp[], at: readonly number[]) =>
+  at.flatMap((i) => ops[i]?.id ?? []);
 
 /** Bộ nhớ đồ hoạ của một ảnh trên GPU (byte). */
 const bytesOf = (image: GpuImage | null) =>
@@ -225,6 +243,11 @@ export class PhotoImages {
     entry.ops = ops;
     if (!entry.image.full) return;
     if (!again && same && (busy || error || shown.length === ops.length)) return;
+    // Đang kéo thanh mức bóp eo: chờ lượt đang chạy xong rồi gửi mức mới nhất, thay vì xếp hàng mọi mức đã đi qua.
+    if (busy && ops.length === entry.opsSent.length && startsWith(ops, entry.opsSent)) {
+      entry.amountsMoved = true;
+      return;
+    }
     void this.fillRetouch(entry, entry.image.full);
   }
 
@@ -233,8 +256,10 @@ export class PhotoImages {
     const { ops } = entry;
     const { signal } = entry.abort;
     const turn = ++entry.retouchSent;
+    entry.opsSent = ops;
+    entry.amountsMoved = false;
     if (ops.length === 0) {
-      this.showRetouch(entry, full, turn, ops, { tiles: null, failed: null });
+      this.showRetouch(entry, full, turn, ops, { tiles: null, failed: null, unclear: [] });
       return;
     }
     this.update(entry, { retouch: { ...entry.image.retouch, busy: true, error: null } });
@@ -243,6 +268,10 @@ export class PhotoImages {
       if (!signal.aborted) this.showRetouch(entry, full, turn, ops, pixels);
     } catch (e) {
       if (signal.aborted || turn !== entry.retouchSent) return;
+      if (entry.amountsMoved) {
+        void this.fillRetouch(entry, full);
+        return;
+      }
       const error = { opId: null, message: messageOf(e) };
       this.update(entry, { retouch: { ...entry.image.retouch, busy: false, error } });
     }
@@ -257,9 +286,10 @@ export class PhotoImages {
     full: GpuImage,
     turn: number,
     ops: readonly RetouchOp[],
-    { tiles, failed }: RetouchPixels,
+    { tiles, failed, unclear }: RetouchPixels,
   ): void {
-    const latest = turn === entry.retouchSent;
+    const moved = turn === entry.retouchSent && entry.amountsMoved;
+    const latest = turn === entry.retouchSent && !moved;
     const shown = failed ? ops.slice(0, failed.op) : ops;
     if (turn < entry.retouchShown || !startsWith(entry.ops, shown)) return;
     entry.retouchShown = turn;
@@ -271,8 +301,14 @@ export class PhotoImages {
         busy: !latest,
         error:
           latest && failed ? { opId: ops[failed.op]?.id ?? null, message: failed.message } : null,
+        unclear: idsAt(ops, unclear),
       },
     });
+    // Còn mức mới hơn đang chờ: dựng tiếp, vùng da để tới lượt cuối.
+    if (moved) {
+      void this.fillRetouch(entry, full);
+      return;
+    }
     // Da được làm mịn trên ảnh đã xoá vật, nên bản đồ da phải tính lại.
     if (entry.image.skin.state !== "idle" && !deepEqual(before, shown)) {
       void this.fillSkin(entry, full);
@@ -360,7 +396,12 @@ export class PhotoImages {
           this.pipeline.setImageRetouch(full, patched.tiles);
           shown = patched.failed ? ops.slice(0, patched.failed.op) : ops;
         }
-        this.update(entry, { full, error: null, retouch: { shown, busy: false, error: null } });
+        const unclear = idsAt(shown, patched?.unclear ?? []);
+        this.update(entry, {
+          full,
+          error: null,
+          retouch: { shown, busy: false, error: null, unclear },
+        });
         // Ảnh kề chưa cần: khi nó được mở mới dựng phần còn thiếu.
         if (entry.source.key === this.wanted[0] && !deepEqual(shown, entry.ops)) {
           void this.fillRetouch(entry, full);
@@ -400,6 +441,8 @@ export class PhotoImages {
       ops: source.retouchOps,
       retouchSent: 0,
       retouchShown: 0,
+      opsSent: [],
+      amountsMoved: false,
       skinSent: 0,
       abort: new AbortController(),
     };
@@ -417,8 +460,11 @@ export class PhotoImages {
     entry.fullJob = null;
     entry.draftTried = entry.image.draft !== null;
     if (entry.image.skin.state === "loading") entry.image = { ...entry.image, skin: SKIN_IDLE };
-    const { shown, busy } = entry.image.retouch;
-    if (busy) entry.image = { ...entry.image, retouch: { shown, busy: false, error: null } };
+    entry.amountsMoved = false;
+    const { retouch } = entry.image;
+    if (retouch.busy) {
+      entry.image = { ...entry.image, retouch: { ...retouch, busy: false, error: null } };
+    }
   }
 
   /**
