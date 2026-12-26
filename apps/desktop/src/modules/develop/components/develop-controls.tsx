@@ -43,6 +43,8 @@ export interface DevelopControlsProps {
   sourceSize: Size | null;
   /** Chuyển phơi sáng và cân bằng trắng của ảnh này thành chỉnh chung cho cả cảnh. */
   onApplyToScene: () => void;
+  /** Mở hộp thoại áp mức da của ảnh này cho nhiều ảnh. */
+  onApplySkin: () => void;
 }
 
 type HslChannelKey = keyof HslAdjust;
@@ -97,7 +99,13 @@ function formatShutter(s: number | null): string | null {
 const DEFAULTS = defaultRecipe();
 
 /** Panel phải chứa toàn bộ công cụ chỉnh màu của màn hình Develop. */
-export function DevelopControls({ photo, size, sourceSize, onApplyToScene }: DevelopControlsProps) {
+export function DevelopControls({
+  photo,
+  size,
+  sourceSize,
+  onApplyToScene,
+  onApplySkin,
+}: DevelopControlsProps) {
   const [hslField, setHslField] = useState<HslField>("h");
   const [curveMode, setCurveMode] = useState<CurveMode>("point");
   const [lutError, setLutError] = useState<string | null>(null);
@@ -274,7 +282,12 @@ export function DevelopControls({ photo, size, sourceSize, onApplyToScene }: Dev
         </CollapsibleSection>
 
         {/* ── Da ── */}
-        <SkinSection recipe={recipe} onCommitStart={startEdit} onEdit={applyEdit} />
+        <SkinSection
+          recipe={recipe}
+          onCommitStart={startEdit}
+          onEdit={applyEdit}
+          onApplyToMany={onApplySkin}
+        />
 
         {/* ── Tone Curve ── */}
         <CollapsibleSection

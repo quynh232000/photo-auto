@@ -1,6 +1,6 @@
 /**
  * @module modules/export/components/export-progress-dock
- * Khung tiến độ xuất nổi ở góc dưới phải, hiện trên mọi màn hình (gắn một lần ở layout gốc).
+ * Khung tiến độ xuất, nằm trong cột thẻ nổi ở góc dưới phải của mọi màn hình (layout gốc đặt cột đó).
  * Mỗi lô xuất là một thẻ: tạm dừng/tiếp tục, huỷ, thời gian còn lại ước tính. Khi xong: số thành
  * công/bỏ qua/lỗi, xem lỗi, thử lại ảnh lỗi, mở thư mục, đóng. Thu nhỏ được thành viên thuốc.
  *
@@ -82,7 +82,7 @@ export function ExportProgressDock() {
       <button
         type="button"
         onClick={() => setCollapsed(false)}
-        className="bg-bar hover:bg-raised fixed right-4 bottom-4 z-40 flex items-center gap-2 rounded-full border border-neutral-700/70 px-3 py-1.5 text-[12.5px] text-neutral-200 shadow-lg"
+        className="bg-bar hover:bg-raised pointer-events-auto flex shrink-0 items-center gap-2 rounded-full border border-neutral-700/70 px-3 py-1.5 text-[12.5px] text-neutral-200 shadow-lg"
       >
         <span
           className={`h-2 w-2 rounded-full ${
@@ -102,7 +102,7 @@ export function ExportProgressDock() {
   }
 
   return (
-    <div className="fixed right-4 bottom-4 z-40 flex max-h-[70vh] w-[320px] flex-col gap-2 overflow-y-auto">
+    <div className="pointer-events-auto flex min-h-0 w-[320px] flex-col gap-2 overflow-y-auto">
       {visible.map((b) => (
         <BatchCard
           key={b.batchId}

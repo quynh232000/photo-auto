@@ -26,6 +26,7 @@ mod proxy;
 mod retouch;
 mod sidecar;
 mod skin;
+mod skin_batch;
 mod state;
 
 use state::AppState;
@@ -113,6 +114,12 @@ pub fn run() {
             commands::normalize_regroup,
             commands::normalize_clear,
             commands::normalize_apply_from_photo,
+            commands::skin_batch_targets,
+            commands::skin_batch_apply,
+            commands::skin_batch_undo,
+            commands::skin_batch_cancel,
+            commands::skin_batch_retry,
+            commands::skin_batch_reports,
         ])
         .build(tauri::generate_context!())
         .expect("không khởi tạo được ứng dụng Tauri");

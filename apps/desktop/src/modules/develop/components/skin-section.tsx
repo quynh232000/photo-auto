@@ -20,6 +20,8 @@ export interface SkinSectionProps {
   onCommitStart: () => void;
   /** Sửa recipe. */
   onEdit: (updater: (prev: EditRecipe) => EditRecipe, label: string) => void;
+  /** Mở hộp thoại áp mức da của ảnh này cho nhiều ảnh. */
+  onApplyToMany: () => void;
 }
 
 /** Rê chuột lâu chừng này trong mục thì mới tìm vùng da (ms), để lướt ngang qua không bắt máy làm việc. */
@@ -39,7 +41,7 @@ const SLIDERS: ReadonlyArray<{ key: keyof SkinRetouch; label: string; hint: stri
 ];
 
 /** Mục chỉnh da. */
-export function SkinSection({ recipe, onCommitStart, onEdit }: SkinSectionProps) {
+export function SkinSection({ recipe, onCommitStart, onEdit, onApplyToMany }: SkinSectionProps) {
   const status = useDevelopStore((s) => s.skinStatus);
   const requestSkin = useDevelopStore((s) => s.requestSkin);
   const hover = useRef(0);
@@ -96,6 +98,9 @@ export function SkinSection({ recipe, onCommitStart, onEdit }: SkinSectionProps)
           <Button onClick={requestSkin}>Thử lại</Button>
         </div>
       ) : null}
+      <Button className="mt-2.5 w-full" onClick={onApplyToMany}>
+        Áp cho nhiều ảnh…
+      </Button>
     </CollapsibleSection>
   );
 }

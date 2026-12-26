@@ -22,12 +22,13 @@ use crate::project_settings::{self, ProjectSettings, ProjectSettingsPatch};
 use crate::retouch::{self, FramePatches, Region, Retouched};
 use crate::sidecar::{self, RestoreReport, SidecarCandidate};
 use crate::skin;
+use crate::skin_batch::{self, SkinBatchReport, SkinTargets};
 use crate::state::{AppState, OpenProjectInfo};
 use pa_catalog::{
     ColorLabel, Flag, FlagSource, HistoryEntry, JobCounts, JobGroupId, Page, Photo, PhotoFilter, PhotoId, Source,
     SourceId, StoredRecipe,
 };
-use pa_color::{EditRecipe, Engine, Lut3D, RetouchOp, SCHEMA_VERSION};
+use pa_color::{EditRecipe, Engine, Lut3D, RetouchOp, SCHEMA_VERSION, SkinRetouch};
 use pa_render::ExportProfile;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -967,4 +968,53 @@ pub async fn normalize_clear(state: State<'_, AppState>) -> Result<(), String> {
 pub async fn normalize_apply_from_photo(state: State<'_, AppState>, photo_id: PhotoId) -> Result<EditRecipe, String> {
     let catalog = state.catalog().await?;
     normalize::apply_from_photo(&catalog, photo_id).await
+}
+
+/// Những ảnh có thể áp mức da (cùng cảnh với `photo_id`, ảnh Giữ, cả dự án) và mức hiện có của chúng.
+#[tauri::command]
+pub async fn skin_batch_targets(state: State<'_, AppState>, photo_id: Option<PhotoId>) -> Result<SkinTargets, String> {
+    skin_batch::targets(&state.catalog().await?, photo_id).await
+}
+
+/// Đặt mức da cho nhiều ảnh rồi dựng sẵn bản đồ da ở nền. Trả `null` khi mọi ảnh đã đúng mức đó.
+#[tauri::command]
+pub async fn skin_batch_apply(
+    state: State<'_, AppState>,
+    photo_ids: Vec<PhotoId>,
+    skin: SkinRetouch,
+) -> Result<Option<SkinBatchReport>, String> {
+    let (catalog, runner) = state.catalog_and_runner().await?;
+    state.ai().allow_retry();
+    skin_batch::apply(&catalog, &runner, &photo_ids, skin).await
+}
+
+/// Trả các ảnh của một lượt áp về mức da trước đó. Trả số ảnh đã trả về.
+#[tauri::command]
+pub async fn skin_batch_undo(state: State<'_, AppState>, batch_id: i64) -> Result<usize, String> {
+    let (catalog, runner) = state.catalog_and_runner().await?;
+    skin_batch::undo(&catalog, &runner, JobGroupId(batch_id)).await
+}
+
+/// Dừng dựng sẵn bản đồ da của một lượt áp; mức da đã áp giữ nguyên.
+#[tauri::command]
+pub async fn skin_batch_cancel(state: State<'_, AppState>, batch_id: i64) -> Result<(), String> {
+    let (_catalog, runner) = state.catalog_and_runner().await?;
+    let cancelled = runner.cancel_group(JobGroupId(batch_id)).await;
+    cancelled.map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// Dựng lại bản đồ da của những ảnh bị lỗi trong một lượt áp. Trả số ảnh.
+#[tauri::command]
+pub async fn skin_batch_retry(state: State<'_, AppState>, batch_id: i64) -> Result<u64, String> {
+    let (_catalog, runner) = state.catalog_and_runner().await?;
+    // Người dùng có thể vừa bổ sung model rồi bấm Thử lại.
+    state.ai().allow_retry();
+    let retried = runner.retry_failed_in_group(JobGroupId(batch_id)).await;
+    retried.map_err(|e| e.to_string())
+}
+
+/// Các lượt áp mức da gần nhất, mới nhất trước.
+#[tauri::command]
+pub async fn skin_batch_reports(state: State<'_, AppState>) -> Result<Vec<SkinBatchReport>, String> {
+    skin_batch::reports(&state.catalog().await?).await
 }

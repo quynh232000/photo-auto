@@ -509,6 +509,16 @@ impl Recipes {
         self.by_id.get(&id).cloned().unwrap_or_default()
     }
 
+    /// Recipe của mọi ảnh đã có recipe, không theo thứ tự nào.
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (PhotoId, &EditRecipe)> + '_ {
+        self.by_id.iter().map(|(id, r)| (*id, r))
+    }
+
+    /// Các ảnh đã đổi, theo id tăng dần.
+    pub(crate) fn changed_ids(&self) -> Vec<PhotoId> {
+        self.changed.iter().copied().collect()
+    }
+
     /// Số ảnh đã đổi.
     pub(crate) fn changed(&self) -> usize {
         self.changed.len()
@@ -556,7 +566,7 @@ impl Recipes {
     }
 
     /// Sửa recipe của một ảnh.
-    fn edit(&mut self, id: PhotoId, f: impl FnOnce(&mut EditRecipe)) {
+    pub(crate) fn edit(&mut self, id: PhotoId, f: impl FnOnce(&mut EditRecipe)) {
         let old = self.get(id);
         let mut new = old.clone();
         f(&mut new);
@@ -567,7 +577,7 @@ impl Recipes {
     }
 
     /// Các recipe đã đổi, sẵn sàng để ghi.
-    fn rows(&self) -> Result<Vec<NewRecipe>, String> {
+    pub(crate) fn rows(&self) -> Result<Vec<NewRecipe>, String> {
         let row = |id: &PhotoId| {
             Ok(NewRecipe {
                 photo_id: *id,
@@ -623,8 +633,7 @@ pub(crate) async fn save(
         .replace_scenes(&removed, new, &recipes.rows()?, label, MERGE_WITHIN)
         .await
         .map_err(|e| e.to_string())?;
-    let changed: Vec<PhotoId> = recipes.changed.iter().copied().collect();
-    sidecar::auto_write(catalog, &changed).await;
+    sidecar::auto_write(catalog, &recipes.changed_ids()).await;
     Ok(())
 }
 

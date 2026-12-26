@@ -232,10 +232,7 @@ pub fn run_export_photo(
     ctx.check_cancelled()?;
 
     let source_path = Path::new(&photo.source_path);
-    let baseline_ev = match photo.decode_support {
-        DecodeSupport::Full => baseline_ev(catalog, ctx, &photo)?,
-        DecodeSupport::PreviewOnly => NOMINAL_BASELINE_EV,
-    };
+    let baseline_ev = photo_baseline(catalog, ctx, &photo)?;
     let ops = &recipe.retouch_ops;
     let retouched = retouch::ensure(&photo, catalog.paths(), recipe.engine(), baseline_ev, ops, Some(ai));
     if let Some(failure) = &retouched.failed {
@@ -276,8 +273,12 @@ pub fn run_export_photo(
     Ok(())
 }
 
-/// Bản đồ da của ảnh sắp xuất: có sẵn nếu ảnh từng mở trong màn Chỉnh màu, không thì dựng tại đây.
-fn skin_map(
+/// Bản đồ da của ảnh trong một job: có sẵn nếu ảnh từng mở trong màn Chỉnh màu hoặc đã được dựng sẵn
+/// ([`crate::skin_batch`]), không thì dựng tại đây.
+///
+/// # Errors
+/// [`JobError::fatal`] kèm đường dẫn ảnh, khi [`skin::ensure`] lỗi.
+pub(crate) fn skin_map(
     catalog: &Catalog,
     ai: &AiService,
     ctx: &JobContext,
@@ -292,7 +293,18 @@ fn skin_map(
     skin::ensure(photo, paths, engine, baseline_ev, analysis.faces, retouched, ai).map_err(fail)
 }
 
-/// Nền phơi sáng của ảnh RAW sắp xuất. Hầu hết ảnh đã được đo khi mở hoặc khi cân; ảnh xuất ngay sau khi nhập thì
+/// Nền phơi sáng (EV) của ảnh trong một job.
+///
+/// # Errors
+/// [`JobError::fatal`] khi lỗi catalog.
+pub(crate) fn photo_baseline(catalog: &Catalog, ctx: &JobContext, photo: &Photo) -> Result<f32, JobError> {
+    match photo.decode_support {
+        DecodeSupport::Full => baseline_ev(catalog, ctx, photo),
+        DecodeSupport::PreviewOnly => Ok(NOMINAL_BASELINE_EV),
+    }
+}
+
+/// Nền phơi sáng của ảnh RAW. Hầu hết ảnh đã được đo khi mở hoặc khi cân; ảnh xuất ngay sau khi nhập thì
 /// đo tại đây, tốn thêm một lần giải nén RAW (~0,1–0,3 s).
 fn baseline_ev(catalog: &Catalog, ctx: &JobContext, photo: &Photo) -> Result<f32, JobError> {
     let fail = |e: String| JobError::fatal(format!("{}: {e}", photo.source_path));
