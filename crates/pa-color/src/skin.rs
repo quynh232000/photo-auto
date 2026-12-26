@@ -180,6 +180,27 @@ pub struct SkinTone<'a> {
     aspect: [f32; 2],
 }
 
+impl SkinRetouch {
+    /// Mức riêng nào áp cho một khuôn mặt: mục trong `people` nằm gần tâm mặt nhất, trong nửa cỡ mặt. `None` khi người này
+    /// theo mức chung.
+    ///
+    /// - `aspect`: `[rộng, cao]` của ảnh chia cho cạnh dài.
+    pub fn person_of(&self, face: &SkinFace, aspect: [f32; 2]) -> Option<usize> {
+        let mut nearest = MATCH_WITHIN * face.size;
+        let mut found = None;
+        for (i, person) in self.people.iter().enumerate() {
+            let dx = (person.at[0] - face.at[0]) * aspect[0];
+            let dy = (person.at[1] - face.at[1]) * aspect[1];
+            let distance = (dx * dx + dy * dy).sqrt();
+            if distance < nearest {
+                nearest = distance;
+                found = Some(i);
+            }
+        }
+        found
+    }
+}
+
 impl<'a> SkinTone<'a> {
     /// `None` khi recipe không dùng, chưa có bản đồ, hoặc ảnh không có khuôn mặt: không phải làm gì.
     ///
@@ -194,17 +215,8 @@ impl<'a> SkinTone<'a> {
             .faces
             .iter()
             .map(|face| {
-                let mut nearest = MATCH_WITHIN * face.size;
-                let mut level = base;
-                for person in &skin.people {
-                    let dx = (person.at[0] - face.at[0]) * aspect[0];
-                    let dy = (person.at[1] - face.at[1]) * aspect[1];
-                    let distance = (dx * dx + dy * dy).sqrt();
-                    if distance < nearest {
-                        nearest = distance;
-                        level = [share(person.smooth), share(person.even)];
-                    }
-                }
+                let own = skin.person_of(face, aspect).map(|i| &skin.people[i]);
+                let level = own.map_or(base, |p| [share(p.smooth), share(p.even)]);
                 Owner {
                     at: [face.at[0] * aspect[0], face.at[1] * aspect[1]],
                     per_size: 1.0 / face.size.max(1e-6),

@@ -296,7 +296,19 @@ Mọi người cùng mức thì bỏ qua phép chia này. Rust (`SkinTone`) và 
 - Sau đó mỗi ảnh một job nền `skin_map` dựng sẵn bản đồ, từng ảnh một, ưu tiên thấp hơn phân tích và đo. Dừng các job này không đổi mức da.
 - Mức cũ của từng ảnh nằm trong `meta` của nhóm job, nên hoàn tác được cả lượt. Ảnh đã được chỉnh da lại sau lượt đó thì giữ nguyên.
 - Nhóm ảnh: cùng cảnh, đã Giữ, hoặc cả dự án, đều trừ ảnh đã loại; ở Thư viện thì là đúng các ảnh đang chọn.
+- Mức riêng của một người cũng áp được cho nhiều ảnh, xem dưới.
 - Độ sáng và tông da không nằm ở đây: đó là việc của Smart Normalize (§5), gồm nút áp cho cả cảnh và ảnh màu da chuẩn.
+
+**Một người ở mọi ảnh** (cài đặt 2026-12-26; `pa-ai/src/identity.rs`, `pa-ai/src/people.rs`, `people.rs` ở `pa-desktop`):
+1. **Nhận diện**, chỉ khi người dùng yêu cầu: mỗi ảnh một job `identify_faces`. Mặt rộng từ 50 px trên ảnh xem trước được cắt thẳng về 112×112 theo 5 điểm mốc YuNet, model cho vector 512 chiều, lưu f16 vào bảng `analysis` (`kind = identity`).
+2. **Gom mặt rõ** (rộng từ 80 px, mũi lệch khỏi giữa hai mắt ≤ 0,35 lần khoảng cách hai mắt): gộp dần hai nhóm có độ giống trung bình cao nhất, dừng ở 0,35. Hai nhóm có chung ảnh không bao giờ gộp.
+3. **Gán mặt khó** cho nhóm có mặt trung bình giống nhất, từ 0,35; nhóm phải có từ 3 mặt; mỗi người một mặt mỗi ảnh.
+4. **Người dùng xem lại:** các mặt của người đó đã chọn sẵn, kém chắc nhất đứng đầu; dưới là tối đa 28 mặt có độ giống từ 0,3, chưa chọn. Nhóm từng đứng chung ảnh với người đó chắc chắn là người khác nên không được gợi ý, dù mặt giống. Mặt được giữ và mặt bị bỏ ra được nhớ theo dự án, là ràng buộc cứng của lần gom sau.
+5. **Áp:** ghi mức riêng (`skin.people`) cho từng khuôn mặt, đi chung đường với áp hàng loạt nên hoàn tác được cả lượt. Mức chung và mức của người khác giữ nguyên.
+
+Ảnh thêm vào sau không tự nhận mức: mở lại hộp thoại rồi áp, app chỉ nhận diện phần ảnh mới. Ảnh có JPEG khác khung với RAW (máy tự cắt 16:9) không được tìm tới, vì không biết mặt nằm đâu trên RAW.
+
+**Riêng tư:** vector khuôn mặt là dữ liệu sinh trắc. App hỏi trước khi tính, chỉ lưu trong thư mục dự án, không ghi vào sidecar hay log, và có nút xoá: vector được ghi đè trong SQLite, ảnh nhỏ và danh sách người đã nhớ cũng mất. Mức da đã áp thì giữ.
 
 ### 6.2 Xoá vật thể
 
@@ -364,7 +376,7 @@ full-res    ─► vùng ảnh hưởng = dilate(alpha, d) quanh eo/đùi/chân
 | Phát hiện mặt | YuNet | 640 | MIT | core (trong bộ cài) | BlazeFace |
 | Landmark mặt + biểu cảm | MediaPipe Face Landmarker v2 (landmarker + blendshape, `tools/model-export/tflite_to_onnx.py`) | 256 / 146 điểm | Apache-2.0 (đã xác minh) | core | không chấm mắt |
 | Embedding ảnh | MobileNetV3-Large (12 MB) | 224 | Apache-2.0 | core | pHash + histogram màu |
-| Embedding mặt (chọn người) | AuraFace-v1 bản 16-bit (130 MB), chưa tích hợp; [kết quả thử](../../spikes/face-identity/results/face-identity-2026-12-26-i5-10300H.md) | 112, cắt thẳng theo 5 điểm mốc | Apache-2.0; tác giả không công bố tên bộ ảnh huấn luyện, cần hỏi lại trước khi bán. ⚠️ Không dùng các file InsightFace đi kèm | retouch | chọn thủ công |
+| Embedding mặt (chọn người) | AuraFace-v1 bản 16-bit (130 MB, `tools/model-export/to_fp16.py`); [kết quả thử](../../spikes/face-identity/results/face-identity-2026-12-26-i5-10300H.md) | 112, cắt thẳng theo 5 điểm mốc | Apache-2.0; tác giả không công bố tên bộ ảnh huấn luyện, cần hỏi lại trước khi bán. ⚠️ Không dùng các file InsightFace đi kèm | retouch | chọn thủ công |
 | Tìm da | MediaPipe selfie multiclass (16 MB, `tools/model-export/tflite_to_onnx.py`) | 256, cả ảnh + quanh từng mặt | Apache-2.0 (đã xác minh) | retouch | không làm mịn được, báo thiếu model |
 | Pose | RTMPose-m (body 17 điểm) + detector người | 256×192 | Apache-2.0 | reshape | — (tắt tính năng) |
 | Matting | MODNet | 512 | Apache-2.0 | retouch | — |

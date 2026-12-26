@@ -1,6 +1,6 @@
 /**
  * @module modules/skin-batch/types
- * Kiểu dữ liệu của việc áp mức da cho nhiều ảnh, khớp JSON camelCase từ `skin_batch.rs`.
+ * Kiểu dữ liệu của việc áp mức da cho nhiều ảnh, khớp JSON camelCase từ `skin_batch.rs` và `people.rs`.
  */
 import type { SkinLevel } from "@photo-auto/gl-pipeline";
 
@@ -34,6 +34,8 @@ export interface SkinBatchReport {
   createdAt: number;
   /** Mức đã áp. */
   skin: SkinLevel;
+  /** Áp cho một người thay vì cả ảnh. */
+  person: boolean;
   /** Số ảnh đã đổi mức. */
   changed: number;
   /** Số ảnh cần chuẩn bị vùng da. */
@@ -50,4 +52,46 @@ export interface SkinBatchReport {
   finished: boolean;
   /** Một lỗi (khi `failed > 0`). */
   error: string | null;
+}
+
+/** Một khuôn mặt, chỉ bằng ảnh và tâm. */
+export interface FaceAt {
+  /** Định danh ảnh. */
+  photoId: number;
+  /** Tâm khuôn mặt, 0–1 theo chiều rộng và chiều cao ảnh đã xoay đúng chiều. */
+  at: [number, number];
+}
+
+/** Tiến độ nhận diện khuôn mặt của dự án. */
+export interface PeopleStatus {
+  /** Số ảnh cần nhận diện. */
+  total: number;
+  /** Số ảnh đã xong. */
+  ready: number;
+  /** Số ảnh đang chờ hoặc đang làm. */
+  pending: number;
+  /** Số ảnh lỗi ở lượt gần nhất. */
+  failed: number;
+  /** Một lỗi của lượt gần nhất. */
+  error: string | null;
+}
+
+/** Một khuôn mặt trong kết quả tìm. */
+export interface FoundFace extends FaceAt {
+  /** Tên ảnh nhỏ của khuôn mặt, cho `paAssetUrl("faces", …)`. */
+  chip: string;
+  /** Tên file ảnh. */
+  fileName: string;
+  /** Độ giống người cần tìm. */
+  score: number;
+}
+
+/** Kết quả tìm một người. */
+export interface PersonFound {
+  /** Khuôn mặt đem hỏi. */
+  face: FoundFace;
+  /** Các mặt được coi là cùng người, kém chắc nhất trước. */
+  sure: FoundFace[];
+  /** Các mặt hơi giống, giống nhất trước. */
+  maybe: FoundFace[];
 }

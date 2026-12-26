@@ -150,6 +150,27 @@ impl Catalog {
         rows.into_iter().map(from_row).collect()
     }
 
+    /// Xoá mọi kết quả loại `kind`, của mọi model. Nội dung cũ được ghi đè chứ không chỉ đánh dấu bỏ, dùng cho dữ liệu
+    /// riêng tư (vector khuôn mặt). Trả số kết quả đã xoá.
+    ///
+    /// # Errors
+    /// Lỗi SQLite.
+    pub async fn erase_analyses(&self, kind: &str) -> Result<u64> {
+        let mut conn = self.pool.acquire().await?;
+        sqlx::query("PRAGMA secure_delete = ON").execute(&mut *conn).await?;
+        let erased = sqlx::query("DELETE FROM analysis WHERE kind = ?")
+            .bind(kind)
+            .execute(&mut *conn)
+            .await;
+        sqlx::query("PRAGMA secure_delete = OFF").execute(&mut *conn).await?;
+        let erased = erased?.rows_affected();
+        // Nhật ký WAL còn giữ các trang cũ. Có người đang đọc thì SQLite dọn nốt ở lần sau hoặc khi đóng dự án.
+        sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
+            .execute(&mut *conn)
+            .await?;
+        Ok(erased)
+    }
+
     /// Ảnh khớp `filter` còn thiếu ít nhất một kết quả hợp lệ trong `keys`: `(id, file_hash)`, theo
     /// id tăng dần. `keys` rỗng thì không ảnh nào thiếu.
     ///

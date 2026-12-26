@@ -17,6 +17,7 @@ use crate::measure::{self, MeasureProgress, MeasureStarted};
 use crate::normalize::{
     self, NormalizeOverview, NormalizeSettings, NormalizeSummary, ReferenceSummary, ScenePatch, ScenePhotos,
 };
+use crate::people::{self, FaceAt, PeopleStatus, PersonFound};
 use crate::presets::{self, PresetItem};
 use crate::project_settings::{self, ProjectSettings, ProjectSettingsPatch};
 use crate::retouch::{self, FramePatches, Region, Retouched};
@@ -1039,4 +1040,54 @@ pub async fn skin_batch_retry(state: State<'_, AppState>, batch_id: i64) -> Resu
 #[tauri::command]
 pub async fn skin_batch_reports(state: State<'_, AppState>) -> Result<Vec<SkinBatchReport>, String> {
     skin_batch::reports(&state.catalog().await?).await
+}
+
+/// Tiến độ nhận diện khuôn mặt của dự án (phục vụ tìm một người ở mọi ảnh).
+#[tauri::command]
+pub async fn people_status(state: State<'_, AppState>, photo_id: PhotoId) -> Result<PeopleStatus, String> {
+    people::status(&state.catalog().await?, photo_id).await
+}
+
+/// Nhận diện khuôn mặt các ảnh chưa làm, gồm cả ảnh `photo_id` đang mở. Trả số ảnh đã xếp hàng.
+#[tauri::command]
+pub async fn people_identify(state: State<'_, AppState>, photo_id: PhotoId) -> Result<usize, String> {
+    let (catalog, runner) = state.catalog_and_runner().await?;
+    // Người dùng có thể vừa bổ sung model rồi bấm Thử lại.
+    state.ai().allow_retry();
+    people::identify(&catalog, &runner, photo_id).await
+}
+
+/// Dừng nhận diện khuôn mặt; phần đã xong được giữ.
+#[tauri::command]
+pub async fn people_stop(state: State<'_, AppState>) -> Result<(), String> {
+    let (catalog, runner) = state.catalog_and_runner().await?;
+    people::stop(&catalog, &runner).await
+}
+
+/// Tìm mọi khuôn mặt của một người trong dự án.
+#[tauri::command]
+pub async fn people_find(state: State<'_, AppState>, of: FaceAt) -> Result<PersonFound, String> {
+    people::find(&state.catalog().await?, of).await
+}
+
+/// Đặt mức da riêng cho một người ở nhiều ảnh, và nhớ những khuôn mặt đã chọn hoặc bỏ ra. Trả `null` khi mọi khuôn mặt đã
+/// đúng mức đó. Hoàn tác bằng [`skin_batch_undo`].
+#[tauri::command]
+pub async fn people_apply(
+    state: State<'_, AppState>,
+    of: FaceAt,
+    faces: Vec<FaceAt>,
+    not: Vec<FaceAt>,
+    skin: SkinLevel,
+) -> Result<Option<SkinBatchReport>, String> {
+    let (catalog, runner) = state.catalog_and_runner().await?;
+    state.ai().allow_retry();
+    people::apply(&catalog, &runner, of, &faces, &not, skin).await
+}
+
+/// Xoá mọi dữ liệu nhận diện khuôn mặt của dự án; mức da đã áp giữ nguyên.
+#[tauri::command]
+pub async fn people_forget(state: State<'_, AppState>) -> Result<(), String> {
+    let (catalog, runner) = state.catalog_and_runner().await?;
+    people::forget(&catalog, &runner).await
 }

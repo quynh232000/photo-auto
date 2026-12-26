@@ -13,6 +13,8 @@ import {
   hasSkinRetouch,
   normalizedTemp,
   retouchOf,
+  type SkinFace,
+  type SkinLevel,
 } from "@photo-auto/gl-pipeline";
 import { type ReactNode, useRef, useState } from "react";
 import { deepEqual } from "@/core/lib/deep-equal";
@@ -45,6 +47,8 @@ export interface DevelopControlsProps {
   onApplyToScene: () => void;
   /** Mở hộp thoại áp mức da của ảnh này cho nhiều ảnh. */
   onApplySkin: () => void;
+  /** Mở hộp thoại áp mức da của một người cho mọi ảnh có người đó. */
+  onApplyPersonSkin: (face: SkinFace, skin: SkinLevel) => void;
 }
 
 type HslChannelKey = keyof HslAdjust;
@@ -105,6 +109,7 @@ export function DevelopControls({
   sourceSize,
   onApplyToScene,
   onApplySkin,
+  onApplyPersonSkin,
 }: DevelopControlsProps) {
   const [hslField, setHslField] = useState<HslField>("h");
   const [curveMode, setCurveMode] = useState<CurveMode>("point");
@@ -288,6 +293,7 @@ export function DevelopControls({
           onCommitStart={startEdit}
           onEdit={applyEdit}
           onApplyToMany={onApplySkin}
+          onApplyToPerson={onApplyPersonSkin}
         />
 
         {/* ── Tone Curve ── */}

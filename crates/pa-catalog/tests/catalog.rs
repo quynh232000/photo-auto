@@ -285,6 +285,20 @@ async fn analyses_upsert_missing_and_progress() {
         .await
         .unwrap();
     assert_eq!(cat.analysis_progress(&keys, &all).await.unwrap(), (2, 2));
+
+    // Xoá hẳn một loại: loại khác còn nguyên, và nội dung cũ không còn nằm trong file.
+    let secret = NewAnalysis {
+        data: Some(b"vector-khuon-mat".to_vec()),
+        ..item(ids[0], "identity", "face@1", "hash-a")
+    };
+    cat.save_analyses(&[secret]).await.unwrap();
+    assert_eq!(cat.erase_analyses("identity").await.unwrap(), 1);
+    assert_eq!(cat.erase_analyses("identity").await.unwrap(), 0);
+    assert_eq!(cat.analysis_progress(&keys, &all).await.unwrap(), (2, 2));
+    for file in ["catalog.db", "catalog.db-wal"] {
+        let bytes = std::fs::read(dir.join(file)).unwrap_or_default();
+        assert!(!bytes.windows(16).any(|w| w == b"vector-khuon-mat"), "{file}");
+    }
     let b = cat.analyses(ids[1]).await.unwrap();
     assert_eq!(b.len(), 3);
     assert_eq!(b[0].payload, json!({ "n": 2 }));

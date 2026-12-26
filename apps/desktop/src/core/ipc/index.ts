@@ -68,14 +68,14 @@ export async function subscribe<T>(
 }
 
 /** Nhóm ảnh cache nhỏ phục vụ qua giao thức `pa://`. */
-export type PaAssetBucket = "thumbs" | "previews";
+export type PaAssetBucket = "thumbs" | "previews" | "faces";
 
 /**
  * Dựng URL tải ảnh cache nhỏ qua giao thức `pa://` (ADR-09).
  * WebView2 trên Windows ánh xạ custom scheme `pa://` thành `http://pa.localhost/…`;
  * macOS/Linux dùng `pa://localhost/…`.
- * @param bucket nhóm cache (`thumbs` 320 px hoặc `previews` 2048 px)
- * @param fileHash mã băm hex của ảnh (từ `Photo.fileHash`)
+ * @param bucket nhóm cache (`thumbs` 320 px, `previews` 2048 px, `faces` ảnh nhỏ một khuôn mặt)
+ * @param fileHash mã băm hex của ảnh (từ `Photo.fileHash`); với `faces` là tên ảnh nhỏ do Rust trả về
  * @returns URL dùng trực tiếp cho `<img src>`
  */
 export function paAssetUrl(bucket: PaAssetBucket, fileHash: string): string {

@@ -25,7 +25,7 @@ const RECIPE_DATA = [
 ] as const;
 
 /** Recipe của nhiều ảnh vừa đổi: bỏ bản đang giữ của ảnh không mở, đọc lại phần đang hiện. */
-function recipesChanged(qc: QueryClient) {
+export function recipesChanged(qc: QueryClient) {
   for (const queryKey of RECIPE_DATA) {
     qc.removeQueries({ queryKey, type: "inactive" });
     void qc.invalidateQueries({ queryKey });

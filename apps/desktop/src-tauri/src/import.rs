@@ -54,16 +54,18 @@ pub struct ImportSourcePayload {
 /// Khởi động [`JobRunner`] cho một catalog, đăng ký sẵn handler nhập ảnh, xuất từng ảnh
 /// (tối đa [`crate::export::EXPORT_CONCURRENCY`] ảnh cùng lúc), phân tích AI (tối đa
 /// [`crate::ai::ANALYZE_CONCURRENCY`] ảnh cùng lúc, dùng chung `ai` của cả app), đo ảnh cho Smart
-/// Normalize (tối đa [`crate::measure::MEASURE_CONCURRENCY`]) và dựng sẵn bản đồ da
-/// ([`crate::skin_batch::SKIN_MAP_CONCURRENCY`]).
+/// Normalize (tối đa [`crate::measure::MEASURE_CONCURRENCY`]), dựng sẵn bản đồ da
+/// ([`crate::skin_batch::SKIN_MAP_CONCURRENCY`]) và nhận diện khuôn mặt ([`crate::people::IDENTIFY_CONCURRENCY`]).
 pub async fn start_runner(catalog: Catalog, ai: std::sync::Arc<crate::ai::AiService>) -> pa_jobs::Result<JobRunner> {
     let cat_for_import = catalog.clone();
     let cat_for_export = catalog.clone();
     let cat_for_analyze = catalog.clone();
     let cat_for_measure = catalog.clone();
     let cat_for_skin = catalog.clone();
+    let cat_for_people = catalog.clone();
     let ai_for_export = ai.clone();
     let ai_for_skin = ai.clone();
+    let ai_for_people = ai.clone();
     let luts = std::sync::Arc::new(std::sync::Mutex::new(crate::luts::LutCache::default()));
     JobRunner::builder(catalog)
         .config(
@@ -71,7 +73,8 @@ pub async fn start_runner(catalog: Catalog, ai: std::sync::Arc<crate::ai::AiServ
                 .with_kind_limit(crate::export::JOB_EXPORT_PHOTO, crate::export::EXPORT_CONCURRENCY)
                 .with_kind_limit(crate::ai::JOB_ANALYZE_PHOTO, crate::ai::ANALYZE_CONCURRENCY)
                 .with_kind_limit(crate::measure::JOB_MEASURE_PHOTO, crate::measure::MEASURE_CONCURRENCY)
-                .with_kind_limit(crate::skin_batch::JOB_SKIN_MAP, crate::skin_batch::SKIN_MAP_CONCURRENCY),
+                .with_kind_limit(crate::skin_batch::JOB_SKIN_MAP, crate::skin_batch::SKIN_MAP_CONCURRENCY)
+                .with_kind_limit(crate::people::JOB_IDENTIFY, crate::people::IDENTIFY_CONCURRENCY),
         )
         .handler(handler_fn(JOB_IMPORT_SOURCE, move |ctx| {
             run_import_source(&cat_for_import, ctx)
@@ -87,6 +90,9 @@ pub async fn start_runner(catalog: Catalog, ai: std::sync::Arc<crate::ai::AiServ
         }))
         .handler(handler_fn(crate::skin_batch::JOB_SKIN_MAP, move |ctx| {
             crate::skin_batch::run_skin_map(&cat_for_skin, &ai_for_skin, ctx)
+        }))
+        .handler(handler_fn(crate::people::JOB_IDENTIFY, move |ctx| {
+            crate::people::run_identify(&cat_for_people, &ai_for_people, ctx)
         }))
         .start()
         .await
