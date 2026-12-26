@@ -297,7 +297,11 @@ mod tests {
             );
             for (name, smooth, even) in [("0", 0.0, 0.0), ("1", 50.0, 50.0), ("2", 100.0, 100.0)] {
                 let recipe = EditRecipe {
-                    skin: pa_color::SkinRetouch { smooth, even },
+                    skin: pa_color::SkinRetouch {
+                        smooth,
+                        even,
+                        ..Default::default()
+                    },
                     ..EditRecipe::default()
                 };
                 let clock = std::time::Instant::now();

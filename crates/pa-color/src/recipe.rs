@@ -158,20 +158,66 @@ impl HslAdjust {
     }
 }
 
-/// Chỉnh da (05-pipeline-spec §6.1). Chỉ tác động lên vùng da của những người có khuôn mặt trong ảnh.
+/// Một mức chỉnh da.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
-pub struct SkinRetouch {
+pub struct SkinLevel {
     /// Làm mịn (0..=100): giảm nếp loang sáng tối và vết nhỏ, giữ đường nét của mặt.
     pub smooth: f32,
     /// Đều màu (0..=100): giảm mảng đỏ, vàng không đều trên da.
     pub even: f32,
 }
 
-impl SkinRetouch {
-    /// `true` khi có chỉnh da, tức cần bản đồ da của ảnh.
+impl SkinLevel {
+    /// `true` khi mức này làm đổi ảnh.
     pub fn is_active(&self) -> bool {
         self.smooth > 0.0 || self.even > 0.0
+    }
+}
+
+/// Mức chỉnh da riêng của một người, **thay cho** mức chung của ảnh.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SkinPerson {
+    /// Tâm khuôn mặt `[x, y]`, 0..=1 theo chiều rộng và chiều cao ảnh đã xoay đúng chiều, chưa cắt. Áp cho khuôn mặt
+    /// nằm ở đó; ảnh không có mặt nào ở đó thì mục này không làm gì.
+    pub at: [f32; 2],
+    /// Như [`SkinLevel::smooth`].
+    pub smooth: f32,
+    /// Như [`SkinLevel::even`].
+    pub even: f32,
+}
+
+/// Chỉnh da (05-pipeline-spec §6.1). Chỉ tác động lên vùng da của những người có khuôn mặt trong ảnh.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SkinRetouch {
+    /// Mức chung, như [`SkinLevel::smooth`].
+    pub smooth: f32,
+    /// Mức chung, như [`SkinLevel::even`].
+    pub even: f32,
+    /// Những người có mức riêng; rỗng thì mọi người theo mức chung.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub people: Vec<SkinPerson>,
+}
+
+impl SkinRetouch {
+    /// `true` khi có chỉnh da cho ít nhất một người, tức cần bản đồ da của ảnh.
+    pub fn is_active(&self) -> bool {
+        self.level().is_active() || self.people.iter().any(|p| p.smooth > 0.0 || p.even > 0.0)
+    }
+
+    /// Mức chung của ảnh.
+    pub fn level(&self) -> SkinLevel {
+        SkinLevel {
+            smooth: self.smooth,
+            even: self.even,
+        }
+    }
+
+    /// Đổi mức chung; mức riêng của từng người giữ nguyên.
+    pub fn set_level(&mut self, SkinLevel { smooth, even }: SkinLevel) {
+        (self.smooth, self.even) = (smooth, even);
     }
 }
 
@@ -493,6 +539,29 @@ mod tests {
         recipe.apply_preset(&EditRecipe::default(), true);
         assert_eq!(recipe.skin.smooth, 40.0);
         assert!(recipe.skin.is_active());
+    }
+
+    /// Mức riêng từng người: không có thì JSON y như trước, có thì lưu và đọc lại đúng, và mức chung 0 vẫn cần bản đồ.
+    #[test]
+    fn skin_people_are_optional_and_roundtrip() {
+        let mut skin = SkinRetouch::default();
+        assert!(serde_json::to_value(&skin).unwrap().get("people").is_none());
+        let person = SkinPerson {
+            at: [0.41234, 0.3],
+            ..SkinPerson::default()
+        };
+        skin.people = vec![person];
+        assert!(!skin.is_active(), "mọi mức đều 0");
+        skin.people.push(SkinPerson { smooth: 60.0, ..person });
+        assert!(skin.is_active());
+        let json = serde_json::to_string(&skin).unwrap();
+        assert!(json.contains("0.41234"), "{json}");
+        assert_eq!(serde_json::from_str::<SkinRetouch>(&json).unwrap(), skin);
+        skin.set_level(SkinLevel {
+            smooth: 10.0,
+            even: 5.0,
+        });
+        assert_eq!((skin.level().even, skin.people.len()), (5.0, 2));
     }
 
     /// Các vật đã xoá lưu đúng dạng JSON của 05 §3, recipe cũ không có vẫn đọc được, preset không đụng tới.

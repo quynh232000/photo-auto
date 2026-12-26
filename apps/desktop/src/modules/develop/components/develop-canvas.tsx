@@ -13,6 +13,7 @@
  * - **Bóp eo** (`W`): phủ {@link WaistOverlay} lên khung đang xem, như Xoá vật thể.
  * - **Xoá vật thể** (`Q`): phủ {@link RetouchOverlay} lên khung đang xem; phóng to và di chuyển như thường. Các vùng đã
  *   xoá được dựng ở đây mỗi khi recipe đổi, kể cả lúc công cụ đóng (hoàn tác, mở ảnh khác).
+ * - **Chỉnh da từng người:** phủ {@link SkinOverlay} để bấm chọn khuôn mặt.
  * - **So sánh Trước/Sau:** toàn ảnh (`\`), hoặc thanh quét (`Y`, {@link CompareSplit}). "Trước" là ảnh chưa chỉnh gì
  *   trên cùng engine màu.
  *
@@ -53,6 +54,7 @@ import { useDevelopStore } from "../store/develop.store";
 import { CompareSplit } from "./compare-split";
 import { CropOverlay } from "./crop-overlay";
 import { RetouchActions, RetouchOverlay } from "./retouch-overlay";
+import { SkinOverlay } from "./skin-overlay";
 import { ViewBar } from "./view-bar";
 import { WaistActions, WaistOverlay } from "./waist-overlay";
 
@@ -256,6 +258,7 @@ export function DevelopCanvas({ sources, sourceSize, problem }: DevelopCanvasPro
   // Tìm khi recipe cần, hoặc sớm hơn khi người dùng vừa rê tới mục Da.
   const skinRequests = useDevelopStore((s) => s.skinRequests);
   const setSkinStatus = useDevelopStore((s) => s.setSkinStatus);
+  const skinByPerson = useDevelopStore((s) => s.skinByPerson);
   const skinWanted = live && image.full !== null && (skinRequests > 0 || hasSkinRetouch(recipe));
   // biome-ignore lint/correctness/useExhaustiveDependencies: mỗi lần `skinRequests` tăng là một lần thử lại
   useEffect(() => {
@@ -263,6 +266,16 @@ export function DevelopCanvas({ sources, sourceSize, problem }: DevelopCanvasPro
   }, [gpu, key, skinWanted, skinRequests]);
   const skinStatus = live ? image.skin : SKIN_IDLE;
   useEffect(() => setSkinStatus(skinStatus), [skinStatus, setSkinStatus]);
+  /** Các khuôn mặt để bấm chọn, khi đang chỉnh da từng người và không có gì khác chiếm vùng xem. */
+  const picking =
+    skinByPerson &&
+    !cropMode &&
+    tool === null &&
+    !beforeMode &&
+    !split &&
+    skinStatus.state === "ready"
+      ? skinStatus.place
+      : null;
 
   // ── Phím ──
   const toggleSplit = () => {
@@ -290,7 +303,7 @@ export function DevelopCanvas({ sources, sourceSize, problem }: DevelopCanvasPro
   }, []);
   useCropKeys(cropMode, view?.size ?? NOTHING, zoom.scale);
 
-  const onDoubleClick = (e: MouseEvent<HTMLCanvasElement>) => {
+  const onDoubleClick = (e: MouseEvent<HTMLElement>) => {
     const box = e.currentTarget.getBoundingClientRect();
     zoom.toggle({
       fx: (e.clientX - box.left) / box.width,
@@ -323,7 +336,7 @@ export function DevelopCanvas({ sources, sourceSize, problem }: DevelopCanvasPro
             <div
               ref={stageRef}
               // Ảnh mới thường lên sau vài chục ms: chỉ khi lâu hơn mới giấu ảnh cũ đi.
-              className={`shrink-0 transition-opacity ${
+              className={`group/stage shrink-0 transition-opacity ${
                 live ? "opacity-100 duration-0" : "opacity-0 delay-150 duration-150"
               } ${
                 cropMode
@@ -363,6 +376,16 @@ export function DevelopCanvas({ sources, sourceSize, problem }: DevelopCanvasPro
                     updateRecipe((p) => ({ ...p, crop: value }), label, commit)
                   }
                   onCommit={finishCrop}
+                />
+              ) : null}
+              {picking && view ? (
+                <SkinOverlay
+                  place={picking}
+                  size={view.size}
+                  crop={view.crop}
+                  content={view.content}
+                  scale={zoom.scale}
+                  onDoubleClick={onDoubleClick}
                 />
               ) : null}
               {brushing && view ? (

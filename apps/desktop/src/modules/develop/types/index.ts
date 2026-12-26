@@ -2,7 +2,7 @@
  * @module modules/develop/types
  * Kiểu dữ liệu IPC của module Develop, khớp JSON camelCase từ `pa-desktop` và `pa-catalog`.
  */
-import type { EditRecipe, TileRegion } from "@photo-auto/gl-pipeline";
+import type { EditRecipe, SkinFace, TileRegion } from "@photo-auto/gl-pipeline";
 
 /** Phần thông tin của `Photo` mà màn này cần. */
 export interface DevelopPhoto {
@@ -48,6 +48,14 @@ export interface ArrayLink {
   height: number;
   /** URL HTTP loopback có token phiên. */
   url: string;
+}
+
+/** Bản đồ làm mịn da của một ảnh. */
+export interface SkinMapReply {
+  /** Nơi tải bản đồ (`RGBA8`). */
+  map: ArrayLink;
+  /** Các khuôn mặt, mặt lớn trước. */
+  faces: SkinFace[];
 }
 
 /** Mô tả khung ảnh làm việc `RGBA16F` sẵn sàng tải từ `FrameServer` (kích thước tính bằng px). */

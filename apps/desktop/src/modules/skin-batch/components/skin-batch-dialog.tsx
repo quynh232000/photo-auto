@@ -7,7 +7,7 @@
  *
  * Nút chính luôn nói rõ bao nhiêu ảnh sẽ đổi. Áp xong thì hộp thoại đóng, việc còn lại hiện ở `SkinBatchDock`.
  */
-import type { SkinRetouch } from "@photo-auto/gl-pipeline";
+import type { SkinLevel } from "@photo-auto/gl-pipeline";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { Button, IconButton, SliderRow } from "@/core/ui";
 import { useApplySkin, useSkinTargets } from "../hooks/use-skin-batch";
@@ -17,7 +17,7 @@ import type { SkinTargets } from "../types";
 /** Thuộc tính của {@link SkinBatchDialog}. */
 export interface SkinBatchDialogProps {
   /** Lấy mức từ ảnh đang mở, hoặc áp cho các ảnh đã chọn sẵn. */
-  from: { photoId: number; skin: SkinRetouch } | { photoIds: number[] };
+  from: { photoId: number; skin: SkinLevel } | { photoIds: number[] };
   /** Đóng hộp thoại. */
   onClose: () => void;
 }
@@ -31,10 +31,10 @@ const SCOPES: ReadonlyArray<{ scope: Scope; label: string; empty: string }> = [
   { scope: "all", label: "Mọi ảnh, trừ ảnh đã loại", empty: "Dự án chưa có ảnh" },
 ];
 
-const NONE: SkinTargets = { scene: [], picked: [], all: [], edited: [] };
+const NONE: SkinTargets = { scene: [], picked: [], all: [], edited: [], personal: [] };
 
 /** Mức áp gần nhất trong phiên, để lần sau ở Thư viện mở ra đã có sẵn. */
-let lastUsed: SkinRetouch = SUGGESTED;
+let lastUsed: SkinLevel = SUGGESTED;
 
 const count = (n: number) => n.toLocaleString("vi-VN");
 
@@ -45,7 +45,7 @@ export function SkinBatchDialog({ from, onClose }: SkinBatchDialogProps) {
   const targets = useSkinTargets(open?.photoId ?? null);
   const apply = useApplySkin();
   const [chosen, setChosen] = useState<Scope | null>(null);
-  const [touched, setTouched] = useState<SkinRetouch | null>(null);
+  const [touched, setTouched] = useState<SkinLevel | null>(null);
 
   useEffect(() => {
     const dialog = ref.current;
@@ -67,6 +67,8 @@ export function SkinBatchDialog({ from, onClose }: SkinBatchDialogProps) {
   const { changing, replaced } = planSkin(photoIds, found.edited, skin);
   /** Số ảnh đã đúng mức, để hiểu vì sao nút ghi ít ảnh hơn nhóm đang chọn. */
   const settled = photoIds.length - changing.length;
+  /** Số ảnh sẽ đổi mà có người mang mức riêng. */
+  const personal = changing.filter((id) => found.personal.includes(id)).length;
   const on = isOn(skin);
   const n = count(changing.length);
 
@@ -90,6 +92,7 @@ export function SkinBatchDialog({ from, onClose }: SkinBatchDialogProps) {
       : [
           on && replaced > 0 ? `${count(replaced)} ảnh đang có mức da khác sẽ đổi theo.` : "",
           on && settled > 0 ? `${count(settled)} ảnh đã đúng mức này.` : "",
+          personal > 0 ? `${count(personal)} ảnh có người chỉnh riêng, mức riêng giữ nguyên.` : "",
         ].join(" ");
   const error = targets.error ?? apply.error;
 

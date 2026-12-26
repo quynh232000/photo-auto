@@ -259,18 +259,53 @@ float endpoints(float x) {
 }
 `;
 
+/** Số khuôn mặt tối đa shader nhận. Khớp `SkinMap::MAX_FACES` ở `crates/pa-color/src/skin.rs`. */
+export const MAX_SKIN_FACES = 64;
+
 /** Làm mịn da: nhân bản đồ da tính sẵn (khớp `crates/pa-color/src/skin.rs`, cùng hằng số). */
 const SKIN_GLSL = `
 const float SKIN_RANGE = 0.75;
 
 uniform sampler2D uSkinMap;
-// (Làm mịn, Đều màu), 0..1.
+// (Làm mịn, Đều màu) 0..1 khi mọi người như nhau.
 uniform vec2 uSkin;
+// Số khuôn mặt có mức riêng từng người; 0 = mọi người dùng uSkin.
+uniform int uSkinFaces;
+// (x, y, 1 / cỡ mặt), đơn vị cạnh dài của ảnh, và mức của người đó.
+uniform vec3 uSkinFace[${MAX_SKIN_FACES}];
+uniform vec2 uSkinLevel[${MAX_SKIN_FACES}];
+// Đổi UV sang đơn vị cạnh dài.
+uniform vec2 uSkinAspect;
+
+// Khoảng cách từ một người tới điểm p, tính bằng lần cỡ mặt; thân người nằm dưới mặt.
+float skinDistance(vec3 face, vec2 p) {
+  vec2 d = (p - face.xy) * face.z;
+  float near = length(d);
+  return d.y > 0.0 ? min(near, 0.6 + abs(d.x) + 0.3 * d.y) : near;
+}
+
+// Mức của người gần nhất, trộn mềm ở ranh giới giữa hai người.
+vec2 skinLevel(vec2 uv) {
+  if (uSkinFaces == 0) return uSkin;
+  vec2 p = uv * uSkinAspect;
+  float nearest = 1e9;
+  for (int i = 0; i < uSkinFaces; i++) nearest = min(nearest, skinDistance(uSkinFace[i], p));
+  vec3 sum = vec3(0.0);
+  for (int i = 0; i < uSkinFaces; i++) {
+    float w = max(1.0 - (skinDistance(uSkinFace[i], p) - nearest) / 0.3, 0.0);
+    sum += w * w * vec3(uSkinLevel[i], 1.0);
+  }
+  return sum.xy / sum.z;
+}
 
 vec3 skinGain(vec2 uv) {
-  vec3 d = (textureLod(uSkinMap, uv, 0.0).rgb * 255.0 - 128.0) / 127.0 * SKIN_RANGE;
-  float light = uSkin.x * d.x;
-  return exp2(vec3(light + uSkin.y * d.y, light, light + uSkin.y * d.z));
+  vec3 d = textureLod(uSkinMap, uv, 0.0).rgb * 255.0 - 128.0;
+  // Phần lớn ảnh không phải da.
+  if (all(lessThan(abs(d), vec3(1e-3)))) return vec3(1.0);
+  d *= SKIN_RANGE / 127.0;
+  vec2 level = skinLevel(uv);
+  float light = level.x * d.x;
+  return exp2(vec3(light + level.y * d.y, light, light + level.y * d.z));
 }
 `;
 
@@ -348,7 +383,7 @@ void main() {
     return;
   }
   // Làm mịn da, trước mọi bước chỉnh màu.
-  if (any(greaterThan(uSkin, vec2(0.0)))) c *= skinGain(uv);
+  if (uSkinFaces > 0 || any(greaterThan(uSkin, vec2(0.0)))) c *= skinGain(uv);
   // Hệ số cục bộ của bước 4 tính trên điểm ảnh trước WB, như bản CPU.
   float gain = any(notEqual(uLocalEv, vec2(0.0))) ? localGain(c, uv) : 1.0;
 

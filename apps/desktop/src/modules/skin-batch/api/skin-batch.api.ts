@@ -2,7 +2,7 @@
  * @module modules/skin-batch/api/skin-batch.api
  * Lệnh Rust cho việc áp mức da cho nhiều ảnh.
  */
-import type { SkinRetouch } from "@photo-auto/gl-pipeline";
+import type { SkinLevel } from "@photo-auto/gl-pipeline";
 import { command } from "@/core/ipc";
 import type { SkinBatchReport, SkinTargets } from "../types";
 
@@ -19,7 +19,7 @@ export const getSkinTargets = (photoId: number | null) =>
  * @param skin mức làm mịn và đều màu (0–100)
  * @returns `null` khi không ảnh nào phải đổi
  */
-export const applySkin = (photoIds: number[], skin: SkinRetouch) =>
+export const applySkin = (photoIds: number[], skin: SkinLevel) =>
   command<SkinBatchReport | null>("skin_batch_apply", { photoIds, skin });
 
 /**

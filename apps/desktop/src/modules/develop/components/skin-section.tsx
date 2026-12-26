@@ -5,17 +5,30 @@
  *
  * Vùng da do AI tìm một lần cho mỗi ảnh (khoảng một giây ở lần đầu). Rê chuột vào mục này đã bắt đầu tìm, nên khi
  * kéo thanh trượt thường không phải chờ.
+ *
+ * Bật "Từng người" thì hai thanh trượt chỉnh một người: chọn bằng ảnh đại diện ở đây, hoặc bấm vào khuôn mặt trên ảnh
+ * (`skin-overlay`). Ai chưa có mức riêng thì theo mức chung của ảnh.
  */
-import { type EditRecipe, type SkinRetouch, skinOf } from "@photo-auto/gl-pipeline";
-import { useEffect, useRef } from "react";
+import {
+  type EditRecipe,
+  hasSkinRetouch,
+  type SkinLevel,
+  type SkinRetouch,
+  skinOf,
+} from "@photo-auto/gl-pipeline";
+import { useEffect, useMemo, useRef } from "react";
 import { Button, SliderRow } from "@/core/ui";
+import { clearPerson, leftToRight, levelOf, setPerson } from "../lib/skin-people";
 import { useDevelopStore } from "../store/develop.store";
 import { CollapsibleSection } from "./collapsible-section";
+import { SkinPeople } from "./skin-people-picker";
 
 /** Thuộc tính của {@link SkinSection}. */
 export interface SkinSectionProps {
   /** Recipe đang chỉnh. */
   recipe: EditRecipe;
+  /** Mã băm của ảnh đang mở, để lấy ảnh đại diện từng người; `null` khi chưa biết. */
+  fileHash: string | null;
   /** Bắt đầu một thao tác kéo (ghi mốc Hoàn tác). */
   onCommitStart: () => void;
   /** Sửa recipe. */
@@ -27,7 +40,7 @@ export interface SkinSectionProps {
 /** Rê chuột lâu chừng này trong mục thì mới tìm vùng da (ms), để lướt ngang qua không bắt máy làm việc. */
 const HOVER_MS = 200;
 
-const SLIDERS: ReadonlyArray<{ key: keyof SkinRetouch; label: string; hint: string }> = [
+const SLIDERS: ReadonlyArray<{ key: keyof SkinLevel; label: string; hint: string }> = [
   {
     key: "smooth",
     label: "Làm mịn",
@@ -41,28 +54,81 @@ const SLIDERS: ReadonlyArray<{ key: keyof SkinRetouch; label: string; hint: stri
 ];
 
 /** Mục chỉnh da. */
-export function SkinSection({ recipe, onCommitStart, onEdit, onApplyToMany }: SkinSectionProps) {
+export function SkinSection({
+  recipe,
+  fileHash,
+  onCommitStart,
+  onEdit,
+  onApplyToMany,
+}: SkinSectionProps) {
   const status = useDevelopStore((s) => s.skinStatus);
   const requestSkin = useDevelopStore((s) => s.requestSkin);
+  const byPerson = useDevelopStore((s) => s.skinByPerson);
+  const setSkinByPerson = useDevelopStore((s) => s.setSkinByPerson);
+  const selected = useDevelopStore((s) => s.skinFace);
   const hover = useRef(0);
   useEffect(() => () => window.clearTimeout(hover.current), []);
 
+  const place = status.state === "ready" ? status.place : null;
+  const faces = useMemo(() => (place ? leftToRight(place) : []), [place]);
+  const person = byPerson ? (faces.find((f) => f.index === selected) ?? null) : null;
+  /** Đã biết ảnh không có từ hai người trở lên. */
+  const alone = status.state === "no-face" || (place !== null && faces.length < 2);
+  /** Đã bật Từng người nhưng chưa tìm xong khuôn mặt: chưa biết thanh trượt sẽ chỉnh ai. */
+  const waiting = byPerson && person === null;
+
   const skin = skinOf(recipe);
-  const set = (change: Partial<SkinRetouch>, label: string) =>
-    onEdit((p) => ({ ...p, skin: { ...skinOf(p), ...change } }), label);
+  const shown = person && place ? levelOf(skin, person.face, place) : { ...skin, own: false };
+  const personal = skin.people?.length ?? 0;
+
+  const editSkin = (change: (skin: SkinRetouch) => SkinRetouch, label: string) =>
+    onEdit((p) => ({ ...p, skin: change(skinOf(p)) }), label);
+  const set = (change: Partial<SkinLevel>, label: string) =>
+    person && place
+      ? editSkin(
+          (s) => setPerson(s, person.face, place, change),
+          `${label} (người ${person.number})`,
+        )
+      : editSkin((s) => ({ ...s, ...change }), label);
 
   return (
     <CollapsibleSection
       title="Da"
-      modified={skin.smooth > 0 || skin.even > 0}
-      trailing={status.state === "loading" && <Searching />}
+      modified={hasSkinRetouch(recipe) || personal > 0}
+      trailing={
+        <>
+          {status.state === "loading" && <Searching />}
+          <button
+            type="button"
+            aria-pressed={byPerson}
+            disabled={alone && !byPerson}
+            title={
+              alone
+                ? "Ảnh này không có từ hai khuôn mặt đủ rõ trở lên"
+                : byPerson
+                  ? "Trở lại chỉnh chung cả ảnh (Esc)"
+                  : "Chỉnh riêng từng người trong ảnh"
+            }
+            onClick={() => setSkinByPerson(!byPerson)}
+            className={`rounded px-2 py-0.5 text-[12px] whitespace-nowrap transition-colors disabled:opacity-40 ${
+              byPerson
+                ? "bg-lamp-500/15 text-lamp-300"
+                : "text-neutral-400 enabled:hover:bg-neutral-800 enabled:hover:text-neutral-100"
+            }`}
+          >
+            Từng người
+          </button>
+        </>
+      }
       onReset={() => {
         onCommitStart();
-        set({ smooth: 0, even: 0 }, "Đặt lại Da");
+        editSkin(() => ({ smooth: 0, even: 0 }), "Đặt lại Da");
       }}
     >
+      {byPerson ? <SkinPeople place={place} faces={faces} skin={skin} fileHash={fileHash} /> : null}
       <div
-        className="flex flex-col gap-1.5"
+        className={`flex flex-col gap-1.5 transition-opacity duration-150 ${waiting ? "opacity-40" : ""}`}
+        inert={waiting}
         onPointerEnter={() => {
           // Lần trước lỗi thì để người dùng tự bấm Thử lại.
           if (status.state === "idle") hover.current = window.setTimeout(requestSkin, HOVER_MS);
@@ -71,21 +137,44 @@ export function SkinSection({ recipe, onCommitStart, onEdit, onApplyToMany }: Sk
       >
         {SLIDERS.map(({ key, label, hint }) => (
           <SliderRow
-            key={key}
+            key={`${key}-${person?.index ?? "all"}`}
             label={label}
             hint={hint}
-            value={skin[key]}
+            value={shown[key]}
             min={0}
             max={100}
             onCommitStart={onCommitStart}
             onChange={(v) => set({ [key]: v }, `${label} da ${v}`)}
             onReset={() => {
               onCommitStart();
-              set({ [key]: 0 }, `Đặt lại ${label.toLowerCase()} da`);
+              // Của một người thì "mặc định" là mức chung của ảnh.
+              set({ [key]: person ? skin[key] : 0 }, `Đặt lại ${label.toLowerCase()} da`);
             }}
           />
         ))}
       </div>
+      {person && place ? (
+        <LevelNote
+          text={shown.own ? "Mức riêng của người này" : "Đang theo mức chung của ảnh"}
+          action={shown.own ? "Về mức chung" : null}
+          onAction={() => {
+            onCommitStart();
+            editSkin(
+              (s) => clearPerson(s, person.face, place),
+              `Da về mức chung (người ${person.number})`,
+            );
+          }}
+        />
+      ) : !byPerson && personal > 0 ? (
+        <LevelNote
+          text={`${personal} người có mức riêng`}
+          action="Bỏ mức riêng"
+          onAction={() => {
+            onCommitStart();
+            editSkin(({ smooth, even }) => ({ smooth, even }), "Bỏ mức da riêng");
+          }}
+        />
+      ) : null}
       {status.state === "no-face" ? (
         <p role="status" className="mt-2 text-[12px] leading-4 text-neutral-400">
           Ảnh này không có khuôn mặt đủ rõ nên không có da để chỉnh.
@@ -98,10 +187,38 @@ export function SkinSection({ recipe, onCommitStart, onEdit, onApplyToMany }: Sk
           <Button onClick={requestSkin}>Thử lại</Button>
         </div>
       ) : null}
-      <Button className="mt-2.5 w-full" onClick={onApplyToMany}>
-        Áp cho nhiều ảnh…
-      </Button>
+      {byPerson ? null : (
+        <Button className="mt-2.5 w-full" onClick={onApplyToMany}>
+          Áp cho nhiều ảnh…
+        </Button>
+      )}
     </CollapsibleSection>
+  );
+}
+
+/** Dòng dưới hai thanh trượt: mức đang hiện là của ai, và nút bỏ mức riêng. */
+function LevelNote({
+  text,
+  action,
+  onAction,
+}: {
+  text: string;
+  action: string | null;
+  onAction: () => void;
+}) {
+  return (
+    <div className="mt-1.5 flex min-h-5 items-center justify-between gap-2 text-[12px] leading-5 text-neutral-400">
+      <span className="truncate">{text}</span>
+      {action ? (
+        <button
+          type="button"
+          onClick={onAction}
+          className="text-lamp-300 hover:text-lamp-200 shrink-0 transition-colors hover:underline"
+        >
+          {action}
+        </button>
+      ) : null}
+    </div>
   );
 }
 

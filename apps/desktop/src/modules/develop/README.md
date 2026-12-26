@@ -24,7 +24,8 @@ Công cụ Cắt & Xoay: kéo cạnh/góc để đổi khung (`Shift` giữ tỉ
 - Mục **Da** có hai thanh: **Làm mịn** (vết thâm, loang sáng tối, bớt lỗ chân lông) và **Đều màu** (mảng đỏ, vàng). Chỉ đổi da của người có khuôn mặt trong ảnh; mắt, lông mày, môi, tóc, áo giữ nguyên.
 - Vùng da tính một lần cho mỗi ảnh ở Rust (`develop_skin_map`), kết quả nằm trong cache của dự án và bản xuất dùng lại đúng file đó. Rê chuột vào mục là bắt đầu tính, nên khi kéo thường đã xong. Kéo thanh trượt chỉ vẽ lại trên GPU.
 - Nút **Áp cho nhiều ảnh…** mở hộp thoại của [`skin-batch`](../skin-batch/README.md): đưa mức của ảnh này sang ảnh cùng cảnh, ảnh đã Giữ hoặc cả dự án.
-- Lưu trong `recipe.skin`. Áp preset không đụng tới; sao chép/dán chỉnh sửa có mang theo, và mỗi ảnh tự tìm da của mình.
+- **Từng người:** nút trên thanh tiêu đề của mục. Chọn người bằng ảnh đại diện hoặc bấm vào khuôn mặt trên ảnh, rồi hai thanh trượt chỉnh riêng người đó; ai chưa có mức riêng thì theo mức chung. `Esc` để thôi. Tự tắt khi sang ảnh khác.
+- Lưu trong `recipe.skin`, mức riêng ở `recipe.skin.people` theo vị trí khuôn mặt. Áp preset không đụng tới; sao chép/dán chỉnh sửa chỉ mang mức chung, ảnh nhận giữ mức riêng của nó.
 
 ## Xoá vật thể
 
@@ -93,7 +94,9 @@ Module này import `engine` (dải nhắc chuyển nền màu) và `skin-batch` 
 | `components/compare-split.tsx` | Thanh quét Trước/Sau chồng lên ảnh: kéo tay hoặc tự động quét qua lại, ảnh "Trước" chụp sẵn một lần mỗi ảnh |
 | `components/tone-curve-editor.tsx` | Trình sửa Tone Curve dạng điểm (SVG): thêm/kéo/xoá điểm, vẽ đường cong bằng `sampleToneCurve1024` |
 | `components/scene-section.tsx` | Mục "Cân theo cảnh": mức đang bù, độ mạnh riêng, áp cho cả cảnh; ẩn khi ảnh không thuộc cảnh nào |
-| `components/skin-section.tsx` | Mục "Da": hai thanh Làm mịn và Đều màu; tìm vùng da khi rê chuột vào mục hoặc khi recipe cần, báo đang tìm / không có mặt / lỗi kèm nút thử lại; nút áp cho nhiều ảnh |
+| `components/skin-people-picker.tsx` | Hàng ảnh đại diện để chọn người cần chỉnh da |
+| `components/skin-overlay.tsx` | Vòng quanh từng khuôn mặt trên ảnh, bấm để chọn người |
+| `components/skin-section.tsx` | Mục "Da": hai thanh Làm mịn và Đều màu; tìm vùng da khi rê chuột vào mục hoặc khi recipe cần, báo đang tìm / không có mặt / lỗi kèm nút thử lại; chỉnh chung hoặc từng người; nút áp cho nhiều ảnh |
 | `components/collapsible-section.tsx` | Mục thu gọn dùng chung cho hai panel, có nút đặt lại mục |
 | `components/histogram-chart.tsx` | Biểu đồ Histogram RGB + Luma (SVG) cập nhật trực tiếp từ WebGL2 |
 | `components/develop-filmstrip.tsx` | Filmstrip dưới, ảo hoá nên giữ được cả dự án, lăn chuột để cuộn: ← →, vị trí, thumbnail (cờ, sao, nhãn màu), lọc Tất cả / Giữ / Có sao |

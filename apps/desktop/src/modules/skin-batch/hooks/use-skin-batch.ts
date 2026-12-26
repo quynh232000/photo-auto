@@ -2,7 +2,7 @@
  * @module modules/skin-batch/hooks/use-skin-batch
  * Hook React Query: đọc các ảnh có thể áp, áp, hoàn tác, và theo dõi các lượt áp theo sự kiện `jobs:event`.
  */
-import type { SkinRetouch } from "@photo-auto/gl-pipeline";
+import type { SkinLevel } from "@photo-auto/gl-pipeline";
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { subscribe } from "@/core/ipc";
@@ -49,7 +49,7 @@ export function useSkinTargets(photoId: number | null) {
 export function useApplySkin() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ photoIds, skin }: { photoIds: number[]; skin: SkinRetouch }) =>
+    mutationFn: ({ photoIds, skin }: { photoIds: number[]; skin: SkinLevel }) =>
       applySkin(photoIds, skin),
     onSuccess: () => recipesChanged(qc),
   });

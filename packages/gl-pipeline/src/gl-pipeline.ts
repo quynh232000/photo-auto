@@ -27,6 +27,7 @@ import {
   sampleToneCurve1024,
 } from "./math";
 import { BAKE_LUT_FRAG, DISPLAY_FRAG, FULLSCREEN_VERT, SCENE_FROM_DISPLAY_FRAG } from "./shaders";
+import { computeSkinUniforms, SKIN_OFF, type SkinPlace } from "./skin";
 import {
   type CropRect,
   type EditRecipe,
@@ -97,6 +98,8 @@ export interface GpuImage {
   readonly mask: WebGLTexture | null;
   /** Texture bản đồ da (dành cho pipeline); `null` = chưa có, phần chỉnh da của recipe chưa có tác dụng. */
   readonly skin: WebGLTexture | null;
+  /** Kích thước và các khuôn mặt của bản đồ da (dành cho pipeline); `null` = chưa có. */
+  readonly skinPlace: SkinPlace | null;
   /** Mask của ảnh khi chưa xoá vật nào, để trả lại (dành cho pipeline). */
   readonly toneMask: ToneMaskData | null;
   /** Các vùng đã xoá vật thể (dành cho pipeline); `null` = không có. */
@@ -122,6 +125,7 @@ function newSlot(
     texture,
     mask: null,
     skin: null,
+    skinPlace: null,
     toneMask: null,
     retouch: null,
     retouchShown: false,
@@ -145,6 +149,7 @@ const NEUTRAL_SKIN: SkinMapData = {
   width: 1,
   height: 1,
   data: new Uint8Array([128, 128, 128, 255]),
+  faces: [],
 };
 
 /** Pipeline render màu WebGL2 gắn với một phần tử `<canvas>`. */
@@ -484,9 +489,11 @@ export class GlColorPipeline {
     if (skin) {
       slot.skin ??= this.createTexture(this.gl.LINEAR);
       this.uploadSkin(slot.skin, skin);
+      slot.skinPlace = { width: skin.width, height: skin.height, faces: skin.faces };
     } else if (slot.skin) {
       this.gl.deleteTexture(slot.skin);
       slot.skin = null;
+      slot.skinPlace = null;
     }
   }
 
@@ -713,8 +720,14 @@ export class GlColorPipeline {
       false,
       computeWbExposureMat3ColMajor(recipe, image.baselineEv),
     );
-    const skin = image.skin ? skinOf(recipe) : { smooth: 0, even: 0 };
-    gl.uniform2f(gl.getUniformLocation(prog, "uSkin"), skin.smooth / 100, skin.even / 100);
+    const skin = image.skinPlace ? computeSkinUniforms(skinOf(recipe), image.skinPlace) : SKIN_OFF;
+    gl.uniform2f(gl.getUniformLocation(prog, "uSkin"), ...skin.level);
+    gl.uniform1i(gl.getUniformLocation(prog, "uSkinFaces"), skin.count);
+    if (skin.count > 0) {
+      gl.uniform3fv(gl.getUniformLocation(prog, "uSkinFace"), skin.faces);
+      gl.uniform2fv(gl.getUniformLocation(prog, "uSkinLevel"), skin.levels);
+      gl.uniform2f(gl.getUniformLocation(prog, "uSkinAspect"), ...skin.aspect);
+    }
     gl.uniform2f(gl.getUniformLocation(prog, "uLocalEv"), zones.highlights, zones.shadows);
     gl.uniform1f(gl.getUniformLocation(prog, "uEv"), zones.ev);
     gl.uniform3f(gl.getUniformLocation(prog, "uEndpoints"), zones.whites, zones.lift, zones.crush);

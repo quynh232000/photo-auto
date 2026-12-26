@@ -34,8 +34,8 @@
 //! - `report.json`: kết quả so sánh (do lệnh `compare` ghi)
 
 use pa_color::{
-    ColorPipeline, EditRecipe, HslBand, Lut3D, LutRef, NOMINAL_BASELINE_EV, SRGB_TO_REC2020, SkinMap, SkinTone,
-    ToneMask, delta_e_srgb, luminance_row, mul_vec, srgb_to_linear,
+    ColorPipeline, EditRecipe, HslBand, Lut3D, LutRef, NOMINAL_BASELINE_EV, SRGB_TO_REC2020, SkinFace, SkinMap,
+    SkinPerson, SkinTone, ToneMask, delta_e_srgb, luminance_row, mul_vec, srgb_to_linear,
 };
 use serde_json::{Value, json};
 use std::fs;
@@ -162,6 +162,7 @@ fn export(dir: &Path) -> Result<(), String> {
         "width": WIDTH, "height": HEIGHT,
         "maskWidth": mask.width, "maskHeight": mask.height,
         "skinWidth": skin.width(), "skinHeight": skin.height(),
+        "skinFaces": skin.faces().iter().map(|f| json!({ "at": f.at, "size": f.size })).collect::<Vec<_>>(),
         "cases": manifest_cases,
     });
     let text = serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?;
@@ -234,7 +235,10 @@ fn skin_map() -> SkinMap {
         let wave = |fx: f32, fy: f32| (std::f32::consts::TAU * (fx * x + fy * y)).sin();
         SkinMap::encode([0.7 * wave(3.0, 1.0), 0.4 * wave(1.0, 4.0), 0.5 * wave(2.0, -3.0)])
     });
-    SkinMap::new(w, h, texels.collect()).expect("đúng số điểm")
+    let face = |x, y, size| SkinFace { at: [x, y], size };
+    SkinMap::new(w, h, texels.collect())
+        .expect("đúng số điểm")
+        .with_faces(vec![face(0.25, 0.3, 0.12), face(0.5, 0.35, 0.1), face(0.7, 0.6, 0.08)])
 }
 
 /// Danh sách ca kiểm tra: từng nhóm thông số và tổ hợp mạnh, ở cả hai thế hệ engine.
@@ -369,6 +373,22 @@ fn cases() -> Vec<Case> {
     r.basic.highlights = -40.0;
     r.basic.shadows = 35.0;
     list.push(Case::new("skin-with-zones", r));
+
+    // Ba khuôn mặt: người đầu tắt, người thứ hai mức riêng, người thứ ba theo mức chung; mục cuối không trúng ai.
+    let mut r = base();
+    r.skin.smooth = 60.0;
+    r.skin.even = 40.0;
+    let person = |x, y, smooth, even| SkinPerson {
+        at: [x, y],
+        smooth,
+        even,
+    };
+    r.skin.people = vec![
+        person(0.26, 0.31, 0.0, 0.0),
+        person(0.5, 0.35, 100.0, 90.0),
+        person(0.05, 0.95, 100.0, 100.0),
+    ];
+    list.push(Case::new("skin-people", r));
 
     // Recipe đã lưu ở engine 1 phải vẽ như cũ ở cả hai bên.
     let old: Vec<Case> = list

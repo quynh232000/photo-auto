@@ -282,7 +282,7 @@ fn render_patched<F: Fn(usize, usize) -> [f32; 3] + Sync>(
         to_rec2020: IDENTITY,
         column_order: input.column_order,
         baseline_ev: input.baseline_ev,
-        skin: input.skin,
+        skin: input.skin.clone(),
         fetch: &fetch,
     };
     render_color(&patched, recipe, creative_lut, format, t)
@@ -307,7 +307,7 @@ fn render_color<F: Fn(usize, usize) -> [f32; 3] + Sync>(
     t.color_build = t0.elapsed();
     // Gộp ma trận đầu vào với WB + Exposure: một phép nhân ma trận mỗi điểm ảnh. Chỉnh da phải làm trên Rec.2020
     // nên ma trận đầu vào được nhân riêng trước đó.
-    let skin = input.skin;
+    let skin = input.skin.as_ref();
     let working = if skin.is_some() { IDENTITY } else { input.to_rec2020 };
     let fused = pipeline.fused_input_matrix(&working);
 

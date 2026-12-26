@@ -117,6 +117,7 @@ try {
         width: skin.width,
         height: skin.height,
         data: new Uint8Array(decode(skin.b64)),
+        faces: skin.faces,
       };
       const packed = toRgb9e5(half);
       window.__golden = {
@@ -139,7 +140,12 @@ try {
     {
       b64: inputB64,
       mask: { b64: maskB64, width: manifest.maskWidth, height: manifest.maskHeight },
-      skin: { b64: skinB64, width: manifest.skinWidth, height: manifest.skinHeight },
+      skin: {
+        b64: skinB64,
+        width: manifest.skinWidth,
+        height: manifest.skinHeight,
+        faces: manifest.skinFaces,
+      },
       width: manifest.width,
       height: manifest.height,
     },

@@ -28,7 +28,7 @@ use pa_catalog::{
     ColorLabel, Flag, FlagSource, HistoryEntry, JobCounts, JobGroupId, Page, Photo, PhotoFilter, PhotoId, Source,
     SourceId, StoredRecipe,
 };
-use pa_color::{EditRecipe, Engine, Lut3D, RetouchOp, SCHEMA_VERSION, SkinRetouch};
+use pa_color::{EditRecipe, Engine, Lut3D, RetouchOp, SCHEMA_VERSION, SkinLevel};
 use pa_render::ExportProfile;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -344,7 +344,25 @@ pub async fn develop_prepare_frame(
     Ok(FrameDescriptor::new(photo, ev, server.put(&name, frame, &mask)))
 }
 
-/// Chuẩn bị bản đồ làm mịn da của một ảnh và trả nơi tải (`RGBA8`); `None` khi ảnh không có khuôn mặt nào để
+/// Một khuôn mặt chỉnh da riêng được; khớp kiểu `SkinFace` của `@photo-auto/gl-pipeline`.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct SkinFaceReply {
+    /// Tâm mặt, 0..1 theo chiều rộng và chiều cao ảnh.
+    pub at: [f32; 2],
+    /// Cỡ mặt, theo tỉ lệ cạnh dài.
+    pub size: f32,
+}
+
+/// Bản đồ làm mịn da của một ảnh; khớp kiểu `SkinMapReply` ở `modules/develop/types`.
+#[derive(Debug, Serialize)]
+pub struct SkinMapReply {
+    /// Nơi tải bản đồ (`RGBA8`).
+    pub map: ArrayLink,
+    /// Các khuôn mặt, mặt lớn trước.
+    pub faces: Vec<SkinFaceReply>,
+}
+
+/// Chuẩn bị bản đồ làm mịn da của một ảnh, trả nơi tải và các khuôn mặt; `None` khi ảnh không có khuôn mặt nào để
 /// chỉnh. Lần đầu mất khoảng một giây, cộng vài giây nếu AI chưa chạy; sau đó đọc từ cache.
 ///
 /// - `engine_version`: của recipe sắp vẽ, như [`develop_prepare_frame`].
@@ -358,7 +376,7 @@ pub async fn develop_skin_map(
     photo_id: PhotoId,
     engine_version: String,
     ops: Vec<RetouchOp>,
-) -> Result<Option<ArrayLink>, String> {
+) -> Result<Option<SkinMapReply>, String> {
     let catalog = state.catalog().await?;
     let photo = catalog.photo(photo_id).await.map_err(|e| e.to_string())?;
     let known = baseline::fill(&catalog, std::slice::from_ref(&photo), baseline::Depth::Full).await?;
@@ -380,7 +398,11 @@ pub async fn develop_skin_map(
         return Ok(None);
     }
     let server = state.frame_server().await?;
-    Ok(Some(server.skin_link(&catalog.paths().skin, &name, &map)))
+    let face = |f: &pa_color::SkinFace| SkinFaceReply { at: f.at, size: f.size };
+    Ok(Some(SkinMapReply {
+        map: server.skin_link(&catalog.paths().skin, &name, &map),
+        faces: map.faces().iter().map(face).collect(),
+    }))
 }
 
 /// Ảnh đang mở sau khi xoá các vật và bóp eo; khớp kiểu `RetouchReply` ở `modules/develop/types`.
@@ -981,7 +1003,7 @@ pub async fn skin_batch_targets(state: State<'_, AppState>, photo_id: Option<Pho
 pub async fn skin_batch_apply(
     state: State<'_, AppState>,
     photo_ids: Vec<PhotoId>,
-    skin: SkinRetouch,
+    skin: SkinLevel,
 ) -> Result<Option<SkinBatchReport>, String> {
     let (catalog, runner) = state.catalog_and_runner().await?;
     state.ai().allow_retry();

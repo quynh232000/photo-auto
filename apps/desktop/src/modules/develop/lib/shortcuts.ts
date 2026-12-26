@@ -52,7 +52,7 @@ export const DEVELOP_SHORTCUTS: ShortcutScreen = {
         { keys: [["F6"]], label: "Dải ảnh dưới" },
         { keys: [["F7"]], label: "Bảng trái" },
         { keys: [["F8"]], label: "Bảng phải" },
-        { keys: [["Esc"]], label: "Về màn trước" },
+        { keys: [["Esc"]], label: "Thôi chỉnh da từng người, hoặc về màn trước" },
       ],
     },
   ],

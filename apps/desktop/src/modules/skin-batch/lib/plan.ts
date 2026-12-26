@@ -2,14 +2,14 @@
  * @module modules/skin-batch/lib/plan
  * Tính trước một lượt áp sẽ đổi những ảnh nào, để nút bấm và lời nhắc nói đúng con số.
  */
-import type { SkinRetouch } from "@photo-auto/gl-pipeline";
+import type { SkinLevel } from "@photo-auto/gl-pipeline";
 import type { PhotoSkin } from "../types";
 
 /** Mức gợi ý khi chưa có gì để dựa vào: thấy được mà da vẫn tự nhiên. */
-export const SUGGESTED: SkinRetouch = { smooth: 40, even: 30 };
+export const SUGGESTED: SkinLevel = { smooth: 40, even: 30 };
 
 /** Mức của ảnh chưa chỉnh da. */
-const OFF: SkinRetouch = { smooth: 0, even: 0 };
+const OFF: SkinLevel = { smooth: 0, even: 0 };
 
 /** Kết quả của {@link planSkin}. */
 export interface SkinPlan {
@@ -20,11 +20,10 @@ export interface SkinPlan {
 }
 
 /** Hai mức da có như nhau không. */
-export const sameSkin = (a: SkinRetouch, b: SkinRetouch) =>
-  a.smooth === b.smooth && a.even === b.even;
+export const sameSkin = (a: SkinLevel, b: SkinLevel) => a.smooth === b.smooth && a.even === b.even;
 
 /** Mức da có làm gì không. */
-export const isOn = (skin: SkinRetouch) => skin.smooth > 0 || skin.even > 0;
+export const isOn = (skin: SkinLevel) => skin.smooth > 0 || skin.even > 0;
 
 /**
  * Áp `skin` cho `photoIds` thì những ảnh nào đổi.
@@ -33,7 +32,7 @@ export const isOn = (skin: SkinRetouch) => skin.smooth > 0 || skin.even > 0;
 export function planSkin(
   photoIds: readonly number[],
   edited: readonly PhotoSkin[],
-  skin: SkinRetouch,
+  skin: SkinLevel,
 ): SkinPlan {
   const levels = new Map(edited.map((e) => [e.photoId, e.skin]));
   const changing = photoIds.filter((id) => !sameSkin(levels.get(id) ?? OFF, skin));
@@ -47,7 +46,7 @@ export function planSkin(
 export function commonSkin(
   photoIds: readonly number[],
   edited: readonly PhotoSkin[],
-): SkinRetouch | null {
+): SkinLevel | null {
   const levels = new Map(edited.map((e) => [e.photoId, e.skin]));
   const first = levels.get(photoIds[0] ?? -1);
   if (!first) return null;

@@ -45,6 +45,6 @@ Golden test 36 ca, có hai ca làm mịn da ở mỗi engine: ΔE2000 trung bìn
 ## Giới hạn
 
 - Người quay lưng, hoặc mặt quá nhỏ (dưới 12 điểm trên lưới 2048), không được làm mịn.
-- Cả ảnh chung một mức: chưa chỉnh riêng từng người.
+- Mức riêng từng người chỉ có trong một ảnh, chưa mang theo người đó sang ảnh khác. Da thuộc về ai được suy từ vị trí so với các khuôn mặt, nên tay người này đặt lên người kia thì nhận mức của người kia.
 - Nốt mụn to và đậm chỉ mờ đi chứ không biến mất, vì thuật toán không phân biệt được với nốt ruồi. Xoá hẳn là việc của công cụ xoá vật thể.
 - Mới xem trên một job, một máy ảnh, và chưa có photographer đánh giá. Tiêu chí Phase 6 (≥ 4/5 về độ giữ kết cấu da) chưa kiểm.

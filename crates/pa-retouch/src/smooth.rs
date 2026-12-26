@@ -14,12 +14,12 @@ use crate::blur::{Blur, Window};
 use crate::grid::LinearGrid;
 use crate::mask::skin_mask;
 use pa_ai::Face;
-use pa_color::{SkinMap, luminance_row};
+use pa_color::{SkinFace, SkinMap, luminance_row};
 use rayon::prelude::*;
 use std::ops::Range;
 
 /// Phiên bản thuật toán, có trong tên file cache: đổi cách tính thì tăng số để bản đồ cũ được dựng lại.
-pub const MAP_VERSION: u32 = 1;
+pub const MAP_VERSION: u32 = 2;
 
 /// Sàn của giá trị tuyến tính trước khi lấy `log2` (2⁻¹³): dưới mức này chỉ còn nhiễu.
 const FLOOR: f32 = 1.0 / 8192.0;
@@ -56,6 +56,8 @@ const MIN_FACE: f32 = 12.0;
 /// - `faces`: mọi mặt trong ảnh (toạ độ chuẩn hoá).
 /// - `probability(u, v)`: xác suất da tại toạ độ chuẩn hoá, xem `pa_ai::SkinCoverage::at`.
 ///
+/// Bản đồ mang theo các mặt đủ lớn để làm mịn, để chỉnh được riêng từng người.
+///
 /// Trả [`SkinMap::neutral`] khi ảnh không có mặt nào đủ lớn hoặc không thấy da.
 pub fn build_skin_map(grid: &LinearGrid, faces: &[Face], probability: impl Fn(f32, f32) -> f32 + Sync) -> SkinMap {
     let groups = group_faces(faces, grid);
@@ -90,7 +92,27 @@ pub fn build_skin_map(grid: &LinearGrid, faces: &[Face], probability: impl Fn(f3
                 *texel = SkinMap::encode(total[at].map(|v| v * layers.mask[at]));
             }
         });
-    SkinMap::new(grid.width, grid.height, texels).expect("số điểm bằng đúng lưới")
+    SkinMap::new(grid.width, grid.height, texels)
+        .expect("số điểm bằng đúng lưới")
+        .with_faces(owners(faces, grid))
+}
+
+/// Các mặt đủ lớn để làm mịn, mặt lớn trước.
+fn owners(faces: &[Face], grid: &LinearGrid) -> Vec<SkinFace> {
+    let (w, h) = (grid.width as f32, grid.height as f32);
+    let mut found: Vec<SkinFace> = faces
+        .iter()
+        .filter(|f| f.bbox[2] * w >= MIN_FACE)
+        .map(|f| {
+            let [x, y, fw, fh] = f.bbox;
+            SkinFace {
+                at: [x + fw / 2.0, y + fh / 2.0],
+                size: (fw * w * fh * h).sqrt() / w.max(h),
+            }
+        })
+        .collect();
+    found.sort_by(|a, b| b.size.total_cmp(&a.size));
+    found
 }
 
 /// Khung chữ nhật nhỏ nhất chứa hết da: phần còn lại của ảnh không phải tính.

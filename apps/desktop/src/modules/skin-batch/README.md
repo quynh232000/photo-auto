@@ -5,7 +5,7 @@ Module Da hàng loạt: áp mức Làm mịn và Đều màu cho nhiều ảnh m
 - **Từ Chỉnh màu:** mục Da có nút "Áp cho nhiều ảnh…". Mức lấy của ảnh đang mở; chọn áp cho ảnh cùng cảnh, ảnh đã Giữ, hoặc mọi ảnh trừ ảnh đã loại.
 - **Từ Thư viện:** chọn ảnh rồi bấm "Chỉnh da" ở thanh thao tác, kéo hai thanh trong hộp thoại.
 
-Mức mới có hiệu lực ngay và chỉ đổi phần da, mọi chỉnh sửa khác giữ nguyên. Thẻ ở góc dưới phải cho hoàn tác và báo phần chuẩn bị vùng da đang chạy ở nền. Phơi sáng và cân bằng trắng của cả cảnh là việc của mục "Cân theo cảnh".
+Mức mới có hiệu lực ngay và chỉ đổi phần da, mọi chỉnh sửa khác, kể cả mức riêng của từng người, giữ nguyên. Thẻ ở góc dưới phải cho hoàn tác và báo phần chuẩn bị vùng da đang chạy ở nền. Phơi sáng và cân bằng trắng của cả cảnh là việc của mục "Cân theo cảnh".
 
 ## Tệp
 
