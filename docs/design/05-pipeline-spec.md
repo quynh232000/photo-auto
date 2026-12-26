@@ -364,7 +364,7 @@ full-res    ─► vùng ảnh hưởng = dilate(alpha, d) quanh eo/đùi/chân
 | Phát hiện mặt | YuNet | 640 | MIT | core (trong bộ cài) | BlazeFace |
 | Landmark mặt + biểu cảm | MediaPipe Face Landmarker v2 (landmarker + blendshape, `tools/model-export/tflite_to_onnx.py`) | 256 / 146 điểm | Apache-2.0 (đã xác minh) | core | không chấm mắt |
 | Embedding ảnh | MobileNetV3-Large (12 MB) | 224 | Apache-2.0 | core | pHash + histogram màu |
-| Embedding mặt (chọn người) | TBD (cần model license thương mại) | 112 | ⚠️ tránh ArcFace/InsightFace trọng số phi thương mại | retouch | chọn thủ công |
+| Embedding mặt (chọn người) | AuraFace-v1 bản 16-bit (130 MB), chưa tích hợp; [kết quả thử](../../spikes/face-identity/results/face-identity-2026-12-26-i5-10300H.md) | 112, cắt thẳng theo 5 điểm mốc | Apache-2.0; tác giả không công bố tên bộ ảnh huấn luyện, cần hỏi lại trước khi bán. ⚠️ Không dùng các file InsightFace đi kèm | retouch | chọn thủ công |
 | Tìm da | MediaPipe selfie multiclass (16 MB, `tools/model-export/tflite_to_onnx.py`) | 256, cả ảnh + quanh từng mặt | Apache-2.0 (đã xác minh) | retouch | không làm mịn được, báo thiếu model |
 | Pose | RTMPose-m (body 17 điểm) + detector người | 256×192 | Apache-2.0 | reshape | — (tắt tính năng) |
 | Matting | MODNet | 512 | Apache-2.0 | retouch | — |
