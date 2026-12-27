@@ -84,7 +84,7 @@ Xác minh ngày 2026-12-13, từ file license đi kèm gói (vcpkg `share/*/copy
 | JasPer (`jasper.dll`) | JasPer License 2.0 (kiểu MIT) | ✅ | kèm thông báo. Chỉ để đọc DNG/RAW có JPEG2000, có thể bỏ khi build LibRaw |
 | zlib (`libz.dll`) | zlib | ✅ | — |
 | ONNX Runtime 1.31 (link tĩnh trong exe) | MIT | ✅ | kèm thông báo |
-| `DirectML.dll` 18 MB | Microsoft Software License (gói redistributable) | ✅ (dự kiến) | **cần đọc lại điều khoản phân phối của bản tải kèm `ort`** trước khi đóng gói |
+| `DirectML.dll` 18 MB | Microsoft Software License (gói redistributable) | ✅ | đã đọc điều khoản bản 1.15.4 (2026-12-26): mục 1a cho phép phân phối kèm ứng dụng Windows; kèm văn bản giấy phép |
 | VC++ runtime (`VCOMP140.DLL`, OpenMP) | Microsoft redistributable | ✅ | dùng bộ cài VC++ redist chính thức |
 
 **Crate Rust (khoảng 430 gói, gộp từ 4 spike)**

@@ -31,11 +31,13 @@ Rust shell của app desktop (crate `pa-desktop`, thuộc Cargo workspace gốc)
 | `src/preset_upload.rs`      | gửi bản sao `.xmp` vừa nhập lên server `apps/fileapp` ở nền, mặc định bật, tắt bằng `PA_PRESET_UPLOAD=0` (đổi server: `PA_PRESET_UPLOAD_URL`) |
 | `src/sidecar.rs`            | sidecar `.pa.json` (ADR-04): ghi tay, tự ghi khi bật thiết lập dự án, tìm ảnh chưa chỉnh có sidecar và khôi phục (catalog thắng) |
 | `src/project_settings.rs`   | `ProjectSettings` gửi UI (tự ghi sidecar…), đọc/ghi bảng `project_setting` của catalog       |
+| `src/logging.rs`            | ghi log ra file xoay vòng theo ngày trong thư mục log của app (`PA_LOG` đổi mức), ghi cả panic |
 | `src/luts.rs`               | kho LUT `.cube` theo nội dung (`<project>/luts/<sha256>.cube`), tra theo `lut_ref.hash` cho preview và xuất |
 | `src/protocol.rs`           | handler giao thức `pa://` phục vụ ảnh cache nhỏ (`thumbs/`, `previews/`, `faces/`) theo ADR-09        |
 | `src/commands.rs`           | lệnh cho UI: `app_info`, `pick_folder`, `project_*` (gồm `project_settings_*`), `library_*` (gồm `library_sidecar_candidates`, `library_restore_sidecars`), `develop_*`, `presets_*`, `export_*`, `ai_status`, `ai_restart`, `analysis_*`, `culling_*`, `normalize_*`, `engine_status`, `engine_upgrade`, `skin_batch_*`, `people_*` |
 | `tauri.conf.json`           | cấu hình Tauri: cửa sổ, CSP, dev URL, icon. **Không** có `productName` (ADR-11)             |
 | `tauri.brand.conf.json`     | sinh tự động từ `config/brand.json` (`pnpm brand-config`), gitignore                        |
+| `tauri.installer.conf.json` | sinh tự động bởi `pnpm tauri:installer` (resource + NSIS), gitignore                       |
 | `capabilities/default.json` | quyền của cửa sổ chính                                                                      |
 | `icons/`                    | icon tạm (sinh bằng `pnpm tauri icon`), thay khi có logo                                    |
 
