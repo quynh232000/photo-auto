@@ -158,6 +158,12 @@ function nativeAndModels(vcpkgShare) {
       source: "https://github.com/advimman/lama",
       texts: apache,
     },
+    {
+      name: "AuraFace-v1 (model, converted to 16-bit)",
+      license: "Apache-2.0",
+      source: "https://huggingface.co/fal/AuraFace-v1",
+      texts: apache,
+    },
   ];
 }
 
