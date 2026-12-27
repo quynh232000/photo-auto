@@ -123,6 +123,7 @@ pub fn render_raw_to_file_timed(
     dest_path: &Path,
     profile: &ExportProfile,
 ) -> Result<(RenderedOutput, RenderTimings)> {
+    check_rendered_format(profile.format)?;
     let mut t = RenderTimings::default();
     let t0 = Instant::now();
     let mut raw = RawFile::open(source_path)?;
@@ -178,6 +179,16 @@ pub fn render_raw_to_file_timed(
     Ok((out, t))
 }
 
+/// Từ chối [`ExportFormat::Original`] ở các hàm render: file gốc phải đi qua [`crate::copy_original`].
+fn check_rendered_format(format: ExportFormat) -> Result<()> {
+    match format {
+        ExportFormat::Jpeg { .. } | ExportFormat::Tiff16 => Ok(()),
+        ExportFormat::Original => Err(crate::error::RenderError::InvalidConfig(
+            "định dạng file gốc chỉ chép, không render".to_string(),
+        )),
+    }
+}
+
 /// Xuất một ảnh JPEG (chế độ `PreviewOnly`) qua cùng `ColorPipeline` sang `dest_path`. Recipe mặc định trả
 /// lại đúng ảnh gốc ([`JpegDecode`]). `layers`: như [`render_raw_to_file`].
 ///
@@ -193,6 +204,7 @@ pub fn render_jpeg_to_file(
     dest_path: &Path,
     profile: &ExportProfile,
 ) -> Result<RenderedOutput> {
+    check_rendered_format(profile.format)?;
     let mut decoder = ImageReader::open(source_path)?.with_guessed_format()?.into_decoder()?;
     let source_exif = decoder.exif_metadata().ok().flatten().and_then(normalize_source_exif);
     let img = DynamicImage::from_decoder(decoder)?.to_rgb8();
@@ -430,6 +442,7 @@ fn render_quantized<P: Fn(&mut [[f32; 3]], &[[usize; 2]])>(
     match format {
         ExportFormat::Jpeg { .. } => Quantized::U8(bands.fill(|v| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8)),
         ExportFormat::Tiff16 => Quantized::U16(bands.fill(|v| (v.clamp(0.0, 1.0) * 65535.0 + 0.5) as u16)),
+        ExportFormat::Original => unreachable!("check_rendered_format đã từ chối"),
     }
 }
 
@@ -523,7 +536,7 @@ fn encode_quantized(
         std::fs::create_dir_all(parent)?;
     }
 
-    let tmp_path = dest_path.with_extension(format!("{}.tmp", profile.format.extension()));
+    let tmp_path = dest_path.with_extension(format!("{}.tmp", profile.format.extension().unwrap_or_default()));
     let (out_w, out_h) = match (quantized, profile.format) {
         (Quantized::U8(buf), ExportFormat::Jpeg { quality }) => {
             let img: ImageBuffer<Rgb<u8>, Vec<u8>> =

@@ -15,6 +15,8 @@ File xuất luôn nhúng profile ICC sRGB. Mục **Thông tin ảnh** chọn có
 
 Mục **Làm nét đầu ra** chọn nơi xem (Tắt / Màn hình / Giấy bóng / Giấy mờ) và mức (Nhẹ / Chuẩn / Cao), gửi xuống Rust thành `sharpenOutput` (05 §2). Đây là trường của preset: "Xem online" và "Mạng xã hội" bật Màn hình · Chuẩn, hai preset còn lại tắt. Preset người dùng lưu trước khi có mục này được coi là tắt.
 
+Định dạng **File gốc (RAW)** (preset dựng sẵn "File RAW gốc") chép nguyên file gốc của nhóm ảnh đang chọn, ví dụ "Ảnh giữ" sau khi AI lọc. Không áp chỉnh sửa nào nên form ẩn Kích thước, Làm nét và Thông tin ảnh; mẫu tên và cách xử lý trùng tên vẫn dùng. JPEG chụp kèm RAW không được chép theo. Rust từ chối thư mục đang chứa ảnh gốc của dự án.
+
 ## Tệp
 
 | Đường dẫn | Vai trò |
@@ -24,7 +26,7 @@ Mục **Làm nét đầu ra** chọn nơi xem (Tắt / Màn hình / Giấy bóng
 | `api/export.api.ts` | Lệnh Tauri: `export_*`, `library_list_photos` (Pick / có sao / tất cả), `pick_folder`, `reveal_folder` |
 | `api/export.keys.ts` | Khoá React Query của module |
 | `api/use-export-batches.ts` | Hook theo dõi các lô xuất (đọc từ `catalog.db`), làm mới theo sự kiện `jobs:event` (gộp 250 ms) |
-| `store/export.store.ts` | Zustand: hộp thoại mở/đóng + ngữ cảnh, cấu hình đang soạn (gồm metadata, làm nét), preset dựng sẵn/người dùng, `SHARPEN_MEDIUM_LABELS`, `toExportProfile`, `resolveDestDir` |
+| `store/export.store.ts` | Zustand: hộp thoại mở/đóng + ngữ cảnh, cấu hình đang soạn (gồm metadata, làm nét), preset dựng sẵn/người dùng, `SHARPEN_MEDIUM_LABELS`, `toExportProfile`, `describeOutput`, `resolveDestDir` |
 | `components/export-form.tsx` | Form chính (preset + các mục cấu hình + tên file ví dụ + chân tóm tắt), dùng chung cho hộp thoại và trang |
 | `components/export-dialog.tsx` | Modal bọc form; `Esc`/bấm nền để đóng, chặn phím tắt của màn bên dưới khi đang mở |
 | `components/export-progress-dock.tsx` | Khung tiến độ nổi, một thẻ cho mỗi lô: tạm dừng/tiếp tục, huỷ, thời gian còn lại, xem lỗi, thử lại ảnh lỗi, mở thư mục, thu nhỏ |

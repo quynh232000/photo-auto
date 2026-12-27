@@ -83,6 +83,7 @@ fn main() {
         match args.profile.format {
             ExportFormat::Jpeg { quality } => format!("JPEG q{quality}"),
             ExportFormat::Tiff16 => "TIFF 16-bit".to_owned(),
+            ExportFormat::Original => "file gốc".to_owned(),
         },
         args.profile
             .max_long_edge
@@ -108,7 +109,10 @@ fn main() {
                     loop {
                         let i = next.fetch_add(1, Ordering::Relaxed);
                         let Some(path) = files.get(i) else { break };
-                        let dest = args.out.join(format!("par_{i:04}.{}", args.profile.format.extension()));
+                        let dest = args.out.join(format!(
+                            "par_{i:04}.{}",
+                            args.profile.format.extension().unwrap_or_default()
+                        ));
                         match render_raw_to_file_timed(
                             path,
                             &recipe,
@@ -153,7 +157,10 @@ fn sequential_pass(args: &Args, files: &[PathBuf], recipe: &EditRecipe) {
     let mut sum = RenderTimings::default();
     let mut sum_mp = 0.0f64;
     for (i, path) in files.iter().enumerate() {
-        let dest = args.out.join(format!("seq_{i:04}.{}", args.profile.format.extension()));
+        let dest = args.out.join(format!(
+            "seq_{i:04}.{}",
+            args.profile.format.extension().unwrap_or_default()
+        ));
         match render_raw_to_file_timed(
             path,
             recipe,
