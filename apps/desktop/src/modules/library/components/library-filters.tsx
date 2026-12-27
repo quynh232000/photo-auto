@@ -1,13 +1,16 @@
 /**
  * @module modules/library/components/library-filters
  * Hàng lọc của Thư viện: cờ (kèm số ảnh), sao tối thiểu, nhãn màu, điểm AI, thu gọn nhóm, thư mục
- * nguồn, và thanh chỉnh cỡ ô lưới.
+ * nguồn, bộ sưu tập, danh sách khách gửi, và thanh chỉnh cỡ ô lưới.
  */
-import { Button, Icon, Segmented, TileSizeSlider } from "@/core/ui";
+import { useState } from "react";
+import { Button, Icon, IconButton, Segmented, TileSizeSlider } from "@/core/ui";
+import { useCollections, useDeleteCollection } from "../hooks/use-collections";
 import { useFlagCounts } from "../hooks/use-library";
 import { COLOR_LABELS } from "../lib/format";
 import { hasActiveFilter, useLibraryStore } from "../store/library.store";
 import type { Flag, Source } from "../types";
+import { ClientListDialog } from "./client-list-dialog";
 
 /** Thuộc tính của {@link LibraryFilters}. */
 export interface LibraryFiltersProps {
@@ -39,7 +42,20 @@ export function LibraryFilters({ sources, hasScores }: LibraryFiltersProps) {
   const setCollapse = useLibraryStore((s) => s.setCollapseBursts);
   const clearFilters = useLibraryStore((s) => s.clearFilters);
   const setTileSize = useLibraryStore((s) => s.setTileSize);
+  const setCollection = useLibraryStore((s) => s.setCollectionFilter);
   const counts = useFlagCounts(filter).data;
+  const collections = useCollections().data ?? [];
+  const current = collections.find((c) => c.id === filter.collectionId);
+  const deleteMut = useDeleteCollection();
+  const [listOpen, setListOpen] = useState(false);
+
+  /** Hỏi lại rồi xoá bộ sưu tập đang xem. */
+  const removeCurrent = () => {
+    if (!current) return;
+    const question = `Xoá bộ sưu tập "${current.name}"? Ảnh vẫn còn trong dự án.`;
+    if (!window.confirm(question)) return;
+    deleteMut.mutate(current.id, { onSuccess: () => setCollection(undefined) });
+  };
 
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2">
@@ -146,6 +162,44 @@ export function LibraryFilters({ sources, hasScores }: LibraryFiltersProps) {
           ))}
         </select>
       ) : null}
+
+      <div className="flex items-center gap-1">
+        {collections.length > 0 ? (
+          <select
+            aria-label="Bộ sưu tập"
+            value={filter.collectionId ?? ""}
+            onChange={(e) => {
+              setCollection(e.target.value ? Number(e.target.value) : undefined);
+              e.currentTarget.blur();
+            }}
+            className={`${SELECT} max-w-52`}
+          >
+            <option value="">Mọi bộ sưu tập</option>
+            {collections.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name} ({c.photoCount.toLocaleString("vi-VN")})
+              </option>
+            ))}
+          </select>
+        ) : null}
+        {current ? (
+          <IconButton
+            icon="close"
+            label={`Xoá bộ sưu tập "${current.name}"`}
+            disabled={deleteMut.isPending}
+            onClick={removeCurrent}
+          />
+        ) : null}
+        <Button
+          variant="ghost"
+          icon="list"
+          title="Dán mã ảnh khách chọn để lọc ra đúng những ảnh đó"
+          onClick={() => setListOpen(true)}
+        >
+          Danh sách khách gửi
+        </Button>
+      </div>
+      {listOpen ? <ClientListDialog onClose={() => setListOpen(false)} /> : null}
 
       {hasActiveFilter(filter) ? (
         <Button variant="ghost" onClick={clearFilters}>

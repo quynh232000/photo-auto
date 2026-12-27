@@ -43,7 +43,12 @@ pub(crate) fn push_filter(q: &mut QueryBuilder<Sqlite>, f: &PhotoFilter) {
             .push_bind(s)
             .push(")");
     }
-    if f.collapse_bursts && f.flag.is_none() {
+    if let Some(c) = f.collection_id {
+        q.push(" AND id IN (SELECT photo_id FROM collection_photo WHERE collection_id = ")
+            .push_bind(c)
+            .push(")");
+    }
+    if f.collapse_bursts && f.flag.is_none() && f.collection_id.is_none() {
         q.push(
             " AND (flag = 'pick' OR id NOT IN (SELECT q.photo_id FROM quality_score q
                JOIN burst_group b ON b.id = q.burst_id WHERE b.best_photo_id <> q.photo_id))",
@@ -52,7 +57,7 @@ pub(crate) fn push_filter(q: &mut QueryBuilder<Sqlite>, f: &PhotoFilter) {
 }
 
 /// Đổi danh sách id thành mảng JSON để dùng với `json_each(?)` (một tham số cho mọi id).
-fn ids_json(ids: &[PhotoId]) -> String {
+pub(crate) fn ids_json(ids: &[PhotoId]) -> String {
     serde_json::to_string(&ids.iter().map(|i| i.0).collect::<Vec<_>>()).unwrap_or_else(|_| "[]".into())
 }
 

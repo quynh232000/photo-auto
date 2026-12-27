@@ -12,23 +12,25 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { Segmented } from "@/core/ui";
 import {
+  fetchCollectionPhotoIds,
   fetchPhotoIds,
   getOpenProject,
+  listExportCollections,
   pickExportFolder,
   startExportBatch,
 } from "../api/export.api";
 import { exportKeys } from "../api/export.keys";
 import {
   BUILTIN_EXPORT_PRESETS,
+  describeOutput,
   type ExportDialogContext,
   type ExportPreset,
   type ExportScope,
   resolveDestDir,
-  SHARPEN_MEDIUM_LABELS,
   toExportProfile,
   useExportStore,
 } from "../store/export.store";
-import type { ConflictPolicy, SharpenAmount, SharpenMedium } from "../types";
+import type { ConflictPolicy, ExportFormat, SharpenAmount, SharpenMedium } from "../types";
 
 /** Thuộc tính của {@link ExportForm}. */
 export interface ExportFormProps {
@@ -57,6 +59,11 @@ const INVALID_NAME_CHARS = /[<>:"/\\|?*]/;
 function stem(fileName: string): string {
   const dot = fileName.lastIndexOf(".");
   return dot > 0 ? fileName.slice(0, dot) : fileName;
+}
+
+/** Phần mở rộng của `fileName` (rỗng nếu không có). */
+function extension(fileName: string): string {
+  return fileName.slice(stem(fileName).length + 1);
 }
 
 /** Form cấu hình và khởi chạy một lượt xuất. */
@@ -97,6 +104,22 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
     enabled: hasProject,
   });
 
+  const collections =
+    useQuery({
+      queryKey: exportKeys.collections(),
+      queryFn: listExportCollections,
+      enabled: hasProject,
+    }).data ?? [];
+  const [chosenCollection, setChosenCollection] = useState(context.collectionId);
+  // Bộ đã chọn có thể vừa bị xoá ở Thư viện: quay về bộ mới nhất.
+  const collectionId =
+    (collections.find((c) => c.id === chosenCollection) ?? collections.at(-1))?.id ?? null;
+  const collectionQuery = useQuery({
+    queryKey: exportKeys.collectionIds(collectionId),
+    queryFn: () => (collectionId === null ? [] : fetchCollectionPhotoIds(collectionId)),
+    enabled: collectionId !== null,
+  });
+
   if (projectQuery.isPending) {
     return <div className="p-8 text-center text-[13px] text-neutral-500">Đang kiểm tra dự án…</div>;
   }
@@ -112,6 +135,7 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
     current: context.currentPhotoId ? [context.currentPhotoId] : [],
     pick: pickQuery.data ?? [],
     rated: ratedQuery.data ?? [],
+    collection: collectionQuery.data ?? [],
     all: allQuery.data ?? [],
   };
   const targetIds = scopeIds[scope];
@@ -120,8 +144,10 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
     subfolder: useSubfolder ? settings.subfolder : "",
   });
 
-  const sampleStem = stem(context.currentFileName ?? "IMG_0001.ARW");
-  const ext = settings.format === "jpeg" ? "jpg" : "tif";
+  const sampleFile = context.currentFileName ?? "IMG_0001.ARW";
+  const sampleStem = stem(sampleFile);
+  const isOriginal = settings.format === "original";
+  const ext = isOriginal ? extension(sampleFile) : settings.format === "jpeg" ? "jpg" : "tif";
   const template = settings.nameTemplate.trim() || "{name}";
   const sampleName = `${template.replaceAll("{name}", sampleStem).replaceAll("{seq}", "0001")}.${ext}`;
   const nameInvalid = INVALID_NAME_CHARS.test(
@@ -134,7 +160,9 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
         ? "Chưa có ảnh nào được chọn giữ."
         : scope === "rated"
           ? "Chưa có ảnh nào được gắn sao."
-          : "Không có ảnh nào để xuất."
+          : scope === "collection"
+            ? "Bộ sưu tập này chưa có ảnh."
+            : "Không có ảnh nào để xuất."
       : !destDir
         ? "Chưa chọn thư mục lưu ảnh."
         : nameInvalid
@@ -155,11 +183,6 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
       setSubmitting(false);
     }
   };
-
-  const formatLabel = settings.format === "jpeg" ? `JPEG ${settings.quality}%` : "TIFF 16-bit";
-  const sizeLabel = settings.resize ? `cạnh dài ${settings.longEdge} px` : "kích thước gốc";
-  const sharpenLabel =
-    settings.sharpen === "off" ? "" : ` · làm nét ${SHARPEN_MEDIUM_LABELS[settings.sharpen]}`;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -254,9 +277,32 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
                   : []),
                 { value: "pick", label: "Ảnh giữ", count: scopeIds.pick.length },
                 { value: "rated", label: "Có sao", count: scopeIds.rated.length },
+                ...(collections.length > 0
+                  ? [
+                      {
+                        value: "collection" as const,
+                        label: "Bộ sưu tập",
+                        count: scopeIds.collection.length,
+                      },
+                    ]
+                  : []),
                 { value: "all", label: "Tất cả", count: scopeIds.all.length },
               ]}
             />
+            {scope === "collection" && collectionId !== null ? (
+              <select
+                aria-label="Bộ sưu tập cần xuất"
+                value={collectionId}
+                onChange={(e) => setChosenCollection(Number(e.target.value))}
+                className="bg-well mt-2 block w-60 rounded-md border border-neutral-700/70 px-2 py-1.5 text-[13px] text-neutral-200 outline-none"
+              >
+                {collections.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            ) : null}
           </Section>
 
           <Section title="Vị trí lưu">
@@ -357,14 +403,21 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
           </Section>
 
           <Section title="Định dạng">
-            <Segmented<"jpeg" | "tiff16">
+            <Segmented<ExportFormat["kind"]>
               value={settings.format}
               onChange={(format) => patch({ format })}
               options={[
                 { value: "jpeg", label: "JPEG" },
                 { value: "tiff16", label: "TIFF 16-bit" },
+                { value: "original", label: "File gốc (RAW)" },
               ]}
             />
+            {isOriginal && (
+              <p className="mt-2 text-[12px] text-neutral-500">
+                Chép nguyên file RAW của các ảnh trên, không áp màu, cắt hay làm mịn da. JPEG máy
+                chụp kèm RAW không được chép theo.
+              </p>
+            )}
             {settings.format === "jpeg" ? (
               <div className="mt-3 flex items-center gap-3">
                 <span className="w-[72px] text-[13px] text-neutral-400">Chất lượng</span>
@@ -389,124 +442,130 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
                         : "Thấp"}
                 </span>
               </div>
-            ) : (
+            ) : settings.format === "tiff16" ? (
               <p className="mt-2 text-[12px] text-neutral-500">
                 Giữ trọn độ sâu màu cho in ấn hoặc chỉnh tiếp ở phần mềm khác. File lớn (~6 byte mỗi
                 điểm ảnh).
               </p>
+            ) : null}
+            {!isOriginal && (
+              <p className="mt-2 text-[12px] text-neutral-500">
+                Không gian màu: sRGB (nhúng profile ICC)
+              </p>
             )}
-            <p className="mt-2 text-[12px] text-neutral-500">
-              Không gian màu: sRGB (nhúng profile ICC)
-            </p>
           </Section>
 
-          <Section title="Kích thước">
-            <label className="flex items-center gap-2 text-[13px] text-neutral-300">
-              <input
-                type="checkbox"
-                checked={settings.resize}
-                onChange={(e) => patch({ resize: e.target.checked })}
-              />
-              Giới hạn cạnh dài
-              <input
-                type="number"
-                min={256}
-                max={20000}
-                step={1}
-                disabled={!settings.resize}
-                value={settings.longEdge}
-                onChange={(e) => {
-                  const v = Math.round(Number(e.target.value));
-                  if (Number.isFinite(v) && v > 0) patch({ longEdge: v });
-                }}
-                className="bg-well w-20 rounded border border-neutral-700/70 px-2 py-1 text-right text-[13px] text-neutral-200 tabular-nums outline-none focus:border-neutral-500 disabled:opacity-40"
-              />
-              <span className="text-neutral-500">px</span>
-            </label>
-            <div className="mt-2 flex gap-1.5 pl-6">
-              {LONG_EDGE_CHIPS.map((px) => (
-                <button
-                  key={px}
-                  type="button"
-                  onClick={() => patch({ resize: true, longEdge: px })}
-                  className={`rounded px-2 py-0.5 text-[12px] tabular-nums transition-colors ${
-                    settings.resize && settings.longEdge === px
-                      ? "bg-lamp-600/25 text-lamp-300"
-                      : "bg-neutral-800 text-neutral-400 hover:bg-neutral-700 hover:text-neutral-200"
-                  }`}
-                >
-                  {px}
-                </button>
-              ))}
-            </div>
-            <p className="mt-2 text-[12px] text-neutral-500">
-              Không bao giờ phóng to: ảnh nhỏ hơn giới hạn giữ nguyên kích thước.
-            </p>
-          </Section>
+          {!isOriginal && (
+            <>
+              <Section title="Kích thước">
+                <label className="flex items-center gap-2 text-[13px] text-neutral-300">
+                  <input
+                    type="checkbox"
+                    checked={settings.resize}
+                    onChange={(e) => patch({ resize: e.target.checked })}
+                  />
+                  Giới hạn cạnh dài
+                  <input
+                    type="number"
+                    min={256}
+                    max={20000}
+                    step={1}
+                    disabled={!settings.resize}
+                    value={settings.longEdge}
+                    onChange={(e) => {
+                      const v = Math.round(Number(e.target.value));
+                      if (Number.isFinite(v) && v > 0) patch({ longEdge: v });
+                    }}
+                    className="bg-well w-20 rounded border border-neutral-700/70 px-2 py-1 text-right text-[13px] text-neutral-200 tabular-nums outline-none focus:border-neutral-500 disabled:opacity-40"
+                  />
+                  <span className="text-neutral-500">px</span>
+                </label>
+                <div className="mt-2 flex gap-1.5 pl-6">
+                  {LONG_EDGE_CHIPS.map((px) => (
+                    <button
+                      key={px}
+                      type="button"
+                      onClick={() => patch({ resize: true, longEdge: px })}
+                      className={`rounded px-2 py-0.5 text-[12px] tabular-nums transition-colors ${
+                        settings.resize && settings.longEdge === px
+                          ? "bg-lamp-600/25 text-lamp-300"
+                          : "bg-neutral-800 text-neutral-400 hover:bg-neutral-700 hover:text-neutral-200"
+                      }`}
+                    >
+                      {px}
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-2 text-[12px] text-neutral-500">
+                  Không bao giờ phóng to: ảnh nhỏ hơn giới hạn giữ nguyên kích thước.
+                </p>
+              </Section>
 
-          <Section title="Làm nét đầu ra">
-            <Segmented<"off" | SharpenMedium>
-              value={settings.sharpen}
-              onChange={(sharpen) => patch({ sharpen })}
-              options={[
-                { value: "off", label: "Tắt" },
-                { value: "screen", label: "Màn hình" },
-                { value: "glossy", label: "Giấy bóng" },
-                { value: "matte", label: "Giấy mờ" },
-              ]}
-            />
-            {settings.sharpen !== "off" && (
-              <div className="mt-2.5 flex items-center gap-3">
-                <span className="w-[72px] text-[13px] text-neutral-400">Mức</span>
-                <Segmented<SharpenAmount>
-                  value={settings.sharpenAmount}
-                  onChange={(sharpenAmount) => patch({ sharpenAmount })}
+              <Section title="Làm nét đầu ra">
+                <Segmented<"off" | SharpenMedium>
+                  value={settings.sharpen}
+                  onChange={(sharpen) => patch({ sharpen })}
                   options={[
-                    { value: "low", label: "Nhẹ" },
-                    { value: "standard", label: "Chuẩn" },
-                    { value: "high", label: "Mạnh" },
+                    { value: "off", label: "Tắt" },
+                    { value: "screen", label: "Màn hình" },
+                    { value: "glossy", label: "Giấy bóng" },
+                    { value: "matte", label: "Giấy mờ" },
                   ]}
                 />
-              </div>
-            )}
-            <p className="mt-2 text-[12px] text-neutral-500">
-              Bù độ mềm sau khi thu nhỏ và khi in. Áp lúc xuất theo kích thước file đích, không hiện
-              trong khung xem ở Develop.
-            </p>
-          </Section>
+                {settings.sharpen !== "off" && (
+                  <div className="mt-2.5 flex items-center gap-3">
+                    <span className="w-[72px] text-[13px] text-neutral-400">Mức</span>
+                    <Segmented<SharpenAmount>
+                      value={settings.sharpenAmount}
+                      onChange={(sharpenAmount) => patch({ sharpenAmount })}
+                      options={[
+                        { value: "low", label: "Nhẹ" },
+                        { value: "standard", label: "Chuẩn" },
+                        { value: "high", label: "Mạnh" },
+                      ]}
+                    />
+                  </div>
+                )}
+                <p className="mt-2 text-[12px] text-neutral-500">
+                  Bù độ mềm sau khi thu nhỏ và khi in. Áp lúc xuất theo kích thước file đích, không
+                  hiện trong khung xem ở Develop.
+                </p>
+              </Section>
 
-          <Section title="Thông tin ảnh">
-            <label className="flex items-center gap-2 text-[13px] text-neutral-300">
-              <input
-                type="checkbox"
-                checked={settings.writeCameraInfo}
-                onChange={(e) => patch({ writeCameraInfo: e.target.checked })}
-              />
-              Ghi máy ảnh, ống kính, thông số và giờ chụp
-            </label>
-            <div className="mt-2.5 grid grid-cols-[72px_1fr] items-center gap-x-3 gap-y-2">
-              <span className="text-[13px] text-neutral-400">Tác giả</span>
-              <input
-                type="text"
-                value={settings.artist}
-                onChange={(e) => patch({ artist: e.target.value })}
-                placeholder="vd: Nguyễn Văn A"
-                className="bg-well min-w-0 rounded border border-neutral-700/70 px-2 py-1 text-[13px] text-neutral-200 outline-none focus:border-neutral-500"
-              />
-              <span className="text-[13px] text-neutral-400">Bản quyền</span>
-              <input
-                type="text"
-                value={settings.copyright}
-                onChange={(e) => patch({ copyright: e.target.value })}
-                placeholder="vd: © 2026 Tên studio"
-                className="bg-well min-w-0 rounded border border-neutral-700/70 px-2 py-1 text-[13px] text-neutral-200 outline-none focus:border-neutral-500"
-              />
-            </div>
-            <p className="mt-2 text-[12px] text-neutral-500">
-              Tác giả và bản quyền dùng chung cho mọi preset. Ghi vào EXIF và XMP (giữ đúng dấu
-              tiếng Việt).
-            </p>
-          </Section>
+              <Section title="Thông tin ảnh">
+                <label className="flex items-center gap-2 text-[13px] text-neutral-300">
+                  <input
+                    type="checkbox"
+                    checked={settings.writeCameraInfo}
+                    onChange={(e) => patch({ writeCameraInfo: e.target.checked })}
+                  />
+                  Ghi máy ảnh, ống kính, thông số và giờ chụp
+                </label>
+                <div className="mt-2.5 grid grid-cols-[72px_1fr] items-center gap-x-3 gap-y-2">
+                  <span className="text-[13px] text-neutral-400">Tác giả</span>
+                  <input
+                    type="text"
+                    value={settings.artist}
+                    onChange={(e) => patch({ artist: e.target.value })}
+                    placeholder="vd: Nguyễn Văn A"
+                    className="bg-well min-w-0 rounded border border-neutral-700/70 px-2 py-1 text-[13px] text-neutral-200 outline-none focus:border-neutral-500"
+                  />
+                  <span className="text-[13px] text-neutral-400">Bản quyền</span>
+                  <input
+                    type="text"
+                    value={settings.copyright}
+                    onChange={(e) => patch({ copyright: e.target.value })}
+                    placeholder="vd: © 2026 Tên studio"
+                    className="bg-well min-w-0 rounded border border-neutral-700/70 px-2 py-1 text-[13px] text-neutral-200 outline-none focus:border-neutral-500"
+                  />
+                </div>
+                <p className="mt-2 text-[12px] text-neutral-500">
+                  Tác giả và bản quyền dùng chung cho mọi preset. Ghi vào EXIF và XMP (giữ đúng dấu
+                  tiếng Việt).
+                </p>
+              </Section>
+            </>
+          )}
         </div>
       </div>
 
@@ -517,9 +576,8 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
             <span className={error ? "text-red-400" : "text-amber-400/90"}>{error ?? blocker}</span>
           ) : (
             <span className="text-neutral-400">
-              <span className="text-neutral-100">{targetIds.length} ảnh</span> · {formatLabel} ·{" "}
-              {sizeLabel}
-              {sharpenLabel} → <span className="text-neutral-300">{destDir}</span>
+              <span className="text-neutral-100">{targetIds.length} ảnh</span> ·{" "}
+              {describeOutput(settings)} → <span className="text-neutral-300">{destDir}</span>
             </span>
           )}
         </div>

@@ -12,6 +12,8 @@ export const libraryKeys = {
   project: () => [...libraryKeys.all, "project"] as const,
   /** Danh sách thư mục nguồn của dự án hiện tại. */
   sources: () => [...libraryKeys.all, "sources"] as const,
+  /** Danh sách bộ sưu tập. */
+  collections: () => [...libraryKeys.all, "collections"] as const,
   /** Tất cả các truy vấn danh sách ảnh. */
   photosRoot: () => [...libraryKeys.all, "photos"] as const,
   /** Danh sách ảnh theo bộ lọc cụ thể. */

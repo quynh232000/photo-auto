@@ -43,6 +43,10 @@ export interface LibraryState extends Selection {
   setSourceFilter: (sourceId: number | undefined) => void;
   /** Đặt điểm AI tối thiểu 0..1 (`undefined` để bỏ lọc). */
   setMinScoreFilter: (minScore: number | undefined) => void;
+  /** Đặt bộ lọc bộ sưu tập (`undefined` để bỏ lọc). */
+  setCollectionFilter: (collectionId: number | undefined) => void;
+  /** Mở một bộ sưu tập: bỏ mọi bộ lọc khác để thấy đủ ảnh trong đó. */
+  openCollection: (collectionId: number) => void;
   /** Bật/tắt thu gọn nhóm chụp liên tiếp. */
   setCollapseBursts: (collapse: boolean) => void;
   /** Xoá toàn bộ bộ lọc. */
@@ -97,6 +101,9 @@ export const useLibraryStore = create<LibraryState>((set) => ({
     set((s) => ({ filter: { ...s.filter, sourceId }, ...NO_SELECTION })),
   setMinScoreFilter: (minScore) =>
     set((s) => ({ filter: { ...s.filter, minScore }, ...NO_SELECTION })),
+  setCollectionFilter: (collectionId) =>
+    set((s) => ({ filter: { ...s.filter, collectionId }, ...NO_SELECTION })),
+  openCollection: (collectionId) => set({ filter: { collectionId }, ...NO_SELECTION }),
   setCollapseBursts: (collapse) =>
     set((s) => ({
       filter: { ...s.filter, collapseBursts: collapse || undefined },

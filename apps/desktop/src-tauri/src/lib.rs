@@ -20,6 +20,9 @@ mod measure;
 mod normalize;
 #[cfg(test)]
 mod normalize_report;
+mod people;
+mod photo_codes;
+mod preset_upload;
 mod presets;
 mod project_settings;
 mod protocol;
@@ -79,6 +82,12 @@ pub fn run() {
             commands::library_set_flag,
             commands::library_set_rating,
             commands::library_set_color_label,
+            commands::library_match_codes,
+            commands::library_collections,
+            commands::library_create_collection,
+            commands::library_add_to_collection,
+            commands::library_remove_from_collection,
+            commands::library_delete_collection,
             commands::library_sidecar_candidates,
             commands::library_restore_sidecars,
             commands::jobs_counts,
@@ -136,6 +145,12 @@ pub fn run() {
             commands::skin_batch_cancel,
             commands::skin_batch_retry,
             commands::skin_batch_reports,
+            commands::people_status,
+            commands::people_identify,
+            commands::people_stop,
+            commands::people_find,
+            commands::people_apply,
+            commands::people_forget,
         ])
         .build(tauri::generate_context!())
         .expect("không khởi tạo được ứng dụng Tauri");

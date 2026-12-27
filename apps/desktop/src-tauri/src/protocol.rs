@@ -4,8 +4,9 @@
 //! Đường dẫn hợp lệ:
 //! - `pa://localhost/thumbs/<hash>.jpg` (Windows WebView2 ánh xạ sang `http://pa.localhost/thumbs/<hash>.jpg`)
 //! - `pa://localhost/previews/<hash>.jpg`
+//! - `pa://localhost/faces/<hash + số thứ tự mặt>.jpg`: ảnh nhỏ một khuôn mặt, webview không giữ lại bản sao
 //!
-//! Chỉ phục vụ tên file `<hex>.jpg` nằm trong `cache/thumbs` hoặc `cache/previews` để chặn
+//! Chỉ phục vụ tên file `<hex>.jpg` nằm trong ba thư mục cache đó để chặn
 //! hoàn toàn truy cập ngoài thư mục cache. Ảnh lớn (f16 working image) **không** đi qua đây.
 //!
 //! Phản hồi cho phép mọi origin đọc điểm ảnh (CORS): màn Chỉnh màu đưa preview lên WebGL để hiện ảnh trong
@@ -58,16 +59,22 @@ pub fn handle_pa_protocol<R: tauri::Runtime>(
     let dir = match bucket {
         "thumbs" => &paths.thumbs,
         "previews" => &paths.previews,
+        "faces" => &paths.faces,
         _ => return error_response(StatusCode::NOT_FOUND, "Nhóm cache không tồn tại"),
     };
 
+    // Khuôn mặt là dữ liệu riêng tư: người dùng xoá là phải hết, kể cả trong cache của webview.
+    let caching = match bucket {
+        "faces" => "no-store",
+        _ => "public, max-age=31536000, immutable",
+    };
     let file_path = dir.join(filename);
     match std::fs::read(&file_path) {
         Ok(bytes) => Response::builder()
             .status(StatusCode::OK)
             .header(header::CONTENT_TYPE, "image/jpeg")
             .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
-            .header(header::CACHE_CONTROL, "public, max-age=31536000, immutable")
+            .header(header::CACHE_CONTROL, caching)
             .body(bytes)
             .unwrap_or_else(|_| Response::new(Vec::new())),
         Err(_) => error_response(StatusCode::NOT_FOUND, "Không tìm thấy ảnh cache"),

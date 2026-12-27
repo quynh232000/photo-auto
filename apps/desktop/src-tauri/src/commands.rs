@@ -17,6 +17,9 @@ use crate::measure::{self, MeasureProgress, MeasureStarted};
 use crate::normalize::{
     self, NormalizeOverview, NormalizeSettings, NormalizeSummary, ReferenceSummary, ScenePatch, ScenePhotos,
 };
+use crate::people::{self, FaceAt, PeopleStatus, PersonFound};
+use crate::photo_codes::{self, CodeReport};
+use crate::preset_upload;
 use crate::presets::{self, PresetItem};
 use crate::project_settings::{self, ProjectSettings, ProjectSettingsPatch};
 use crate::retouch::{self, FramePatches, Region, Retouched};
@@ -25,8 +28,8 @@ use crate::skin;
 use crate::skin_batch::{self, SkinBatchReport, SkinTargets};
 use crate::state::{AppState, OpenProjectInfo};
 use pa_catalog::{
-    ColorLabel, Flag, FlagSource, HistoryEntry, JobCounts, JobGroupId, Page, Photo, PhotoFilter, PhotoId, Source,
-    SourceId, StoredRecipe,
+    CatalogError, Collection, CollectionId, ColorLabel, Flag, FlagSource, HistoryEntry, JobCounts, JobGroupId, Page,
+    Photo, PhotoFilter, PhotoId, Source, SourceId, StoredRecipe,
 };
 use pa_color::{EditRecipe, Engine, Lut3D, RetouchOp, SCHEMA_VERSION, SkinLevel};
 use pa_render::ExportProfile;
@@ -251,6 +254,74 @@ pub async fn library_set_color_label(
 ) -> Result<u64, String> {
     let catalog = state.catalog().await?;
     catalog.set_color_label(&ids, label).await.map_err(|e| e.to_string())
+}
+
+/// Tìm ảnh theo danh sách mã khách gửi (`text`), so theo tên file của mọi ảnh trong dự án.
+#[tauri::command]
+pub async fn library_match_codes(state: State<'_, AppState>, text: String) -> Result<CodeReport, String> {
+    let catalog = state.catalog().await?;
+    let photos = catalog
+        .photos(&PhotoFilter::default())
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(photo_codes::match_codes(&text, &photos))
+}
+
+/// Các bộ sưu tập của dự án kèm số ảnh, cũ nhất trước.
+#[tauri::command]
+pub async fn library_collections(state: State<'_, AppState>) -> Result<Vec<Collection>, String> {
+    let catalog = state.catalog().await?;
+    catalog.collections().await.map_err(|e| e.to_string())
+}
+
+/// Tạo bộ sưu tập `name` gồm các ảnh `ids`; trả id. Lỗi khi tên rỗng hoặc đã dùng.
+#[tauri::command]
+pub async fn library_create_collection(
+    state: State<'_, AppState>,
+    name: String,
+    ids: Vec<PhotoId>,
+) -> Result<CollectionId, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("Chưa đặt tên bộ sưu tập".to_string());
+    }
+    let catalog = state.catalog().await?;
+    catalog.create_collection(name, &ids).await.map_err(|e| match e {
+        CatalogError::DuplicateName(name) => format!("Đã có bộ sưu tập \"{name}\""),
+        e => e.to_string(),
+    })
+}
+
+/// Thêm ảnh vào bộ sưu tập; trả số ảnh mới thêm.
+#[tauri::command]
+pub async fn library_add_to_collection(
+    state: State<'_, AppState>,
+    id: CollectionId,
+    ids: Vec<PhotoId>,
+) -> Result<u64, String> {
+    let catalog = state.catalog().await?;
+    catalog.add_to_collection(id, &ids).await.map_err(|e| e.to_string())
+}
+
+/// Bỏ ảnh khỏi bộ sưu tập (ảnh vẫn ở trong dự án); trả số ảnh đã bỏ.
+#[tauri::command]
+pub async fn library_remove_from_collection(
+    state: State<'_, AppState>,
+    id: CollectionId,
+    ids: Vec<PhotoId>,
+) -> Result<u64, String> {
+    let catalog = state.catalog().await?;
+    catalog
+        .remove_from_collection(id, &ids)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Xoá bộ sưu tập, ảnh giữ nguyên; trả `false` nếu không có.
+#[tauri::command]
+pub async fn library_delete_collection(state: State<'_, AppState>, id: CollectionId) -> Result<bool, String> {
+    let catalog = state.catalog().await?;
+    catalog.delete_collection(id).await.map_err(|e| e.to_string())
 }
 
 /// Thống kê số job theo trạng thái trong dự án đang mở.
@@ -698,7 +769,8 @@ pub async fn develop_write_sidecar(state: State<'_, AppState>, photo_id: PhotoId
 }
 
 /// Mở hộp thoại chọn 1 hoặc nhiều file preset Lightroom (`.xmp`) hoặc cả thư mục `.xmp`
-/// và nhập vào dự án hiện tại. Trả về số lượng preset đã nhập.
+/// và nhập vào dự án hiện tại. Trả về số lượng preset đã nhập. Trừ khi tắt bằng `PA_PRESET_UPLOAD=0`, các file
+/// đã nhập được gửi lên server ở nền (`crate::preset_upload`).
 #[tauri::command]
 pub async fn presets_import_xmp(
     app: AppHandle,
@@ -707,6 +779,7 @@ pub async fn presets_import_xmp(
 ) -> Result<usize, String> {
     let catalog = state.catalog().await?;
     let root = catalog.paths().root.clone();
+    let upload_app = app.clone();
 
     let paths: Vec<PathBuf> = tokio::task::spawn_blocking(move || {
         if folder_mode {
@@ -736,7 +809,9 @@ pub async fn presets_import_xmp(
     let imported = tokio::task::spawn_blocking(move || presets::import_xmp_paths(&root, &paths))
         .await
         .map_err(|e| e.to_string())??;
-    Ok(imported.len())
+    let count = imported.len();
+    preset_upload::spawn_if_enabled(upload_app, imported);
+    Ok(count)
 }
 
 /// Xếp một lô xuất ảnh hàng loạt (mỗi ảnh một job `pa-render` trên `pa-jobs`). Trả id lô.
@@ -1039,4 +1114,54 @@ pub async fn skin_batch_retry(state: State<'_, AppState>, batch_id: i64) -> Resu
 #[tauri::command]
 pub async fn skin_batch_reports(state: State<'_, AppState>) -> Result<Vec<SkinBatchReport>, String> {
     skin_batch::reports(&state.catalog().await?).await
+}
+
+/// Tiến độ nhận diện khuôn mặt của dự án (phục vụ tìm một người ở mọi ảnh).
+#[tauri::command]
+pub async fn people_status(state: State<'_, AppState>, photo_id: PhotoId) -> Result<PeopleStatus, String> {
+    people::status(&state.catalog().await?, photo_id).await
+}
+
+/// Nhận diện khuôn mặt các ảnh chưa làm, gồm cả ảnh `photo_id` đang mở. Trả số ảnh đã xếp hàng.
+#[tauri::command]
+pub async fn people_identify(state: State<'_, AppState>, photo_id: PhotoId) -> Result<usize, String> {
+    let (catalog, runner) = state.catalog_and_runner().await?;
+    // Người dùng có thể vừa bổ sung model rồi bấm Thử lại.
+    state.ai().allow_retry();
+    people::identify(&catalog, &runner, photo_id).await
+}
+
+/// Dừng nhận diện khuôn mặt; phần đã xong được giữ.
+#[tauri::command]
+pub async fn people_stop(state: State<'_, AppState>) -> Result<(), String> {
+    let (catalog, runner) = state.catalog_and_runner().await?;
+    people::stop(&catalog, &runner).await
+}
+
+/// Tìm mọi khuôn mặt của một người trong dự án.
+#[tauri::command]
+pub async fn people_find(state: State<'_, AppState>, of: FaceAt) -> Result<PersonFound, String> {
+    people::find(&state.catalog().await?, of).await
+}
+
+/// Đặt mức da riêng cho một người ở nhiều ảnh, và nhớ những khuôn mặt đã chọn hoặc bỏ ra. Trả `null` khi mọi khuôn mặt đã
+/// đúng mức đó. Hoàn tác bằng [`skin_batch_undo`].
+#[tauri::command]
+pub async fn people_apply(
+    state: State<'_, AppState>,
+    of: FaceAt,
+    faces: Vec<FaceAt>,
+    not: Vec<FaceAt>,
+    skin: SkinLevel,
+) -> Result<Option<SkinBatchReport>, String> {
+    let (catalog, runner) = state.catalog_and_runner().await?;
+    state.ai().allow_retry();
+    people::apply(&catalog, &runner, of, &faces, &not, skin).await
+}
+
+/// Xoá mọi dữ liệu nhận diện khuôn mặt của dự án; mức da đã áp giữ nguyên.
+#[tauri::command]
+pub async fn people_forget(state: State<'_, AppState>) -> Result<(), String> {
+    let (catalog, runner) = state.catalog_and_runner().await?;
+    people::forget(&catalog, &runner).await
 }

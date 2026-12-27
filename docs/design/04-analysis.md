@@ -87,6 +87,7 @@ Một ảnh làm việc 2560×1707 RGBA f16 ≈ 35 MB. Gửi qua `invoke` (JSON)
 | **CLIP** (OpenAI) | MIT | ✅ | đã thay bằng MobileNetV3 (2026-12-24) |
 | **MobileNetV3** | Apache-2.0 | ✅ | đang dùng cho embedding ảnh |
 | Phát hiện mặt | (gốc dùng MediaPipe) | | **YuNet** (OpenCV Zoo, MIT) hoặc BlazeFace (Apache-2.0). **Tránh** SCRFD/RetinaFace trọng số InsightFace (phi thương mại) |
+| Nhận diện người (embedding mặt) | InsightFace, SFace, dlib: trọng số hoặc bộ ảnh huấn luyện phi thương mại | ❌ | **AuraFace-v1** (Apache-2.0, làm ra để dùng thương mại; tên bộ ảnh chưa công bố, cần hỏi lại tác giả) |
 | **LibRaw** | LGPL-2.1 hoặc CDDL-1.0 | ✅ nếu link động / tuân CDDL | giữ, link động, kèm thông báo |
 | **libvips** | LGPL-2.1+ | ✅ nếu link động | giữ, link động |
 | **ONNX Runtime** | MIT | ✅ | giữ |

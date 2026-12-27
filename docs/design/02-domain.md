@@ -16,6 +16,7 @@
 | **Cụm burst** (`BurstGroup`) | Nhóm ảnh chụp liên tiếp gần như giống nhau, tối đa một tấm được tự động Pick. |
 | **Cụm cảnh** (`SceneCluster`) | Nhóm ảnh cùng điều kiện ánh sáng/địa điểm, đơn vị của Smart Normalize. Một cụm cảnh chứa nhiều cụm burst. |
 | **Điểm chất lượng** (`QualityScore`) | Các chỉ số AI của một ảnh: nét, mắt nhắm, mặt, phơi sáng, điểm tổng. |
+| **Bộ sưu tập** (`Collection`) | Nhóm ảnh có tên do người dùng lập, vd. "Khách chọn". Độc lập với cờ, sao, nhãn; một ảnh thuộc nhiều bộ được. |
 | **Cờ** (`Flag`) | `Pick` / `Reject` / `Unflagged`. Do người dùng đặt hoặc AI đề xuất (`source = ai \| user`). |
 | **Sao** (`Rating`) | 0–5, chỉ người dùng đặt. |
 | **Công thức chỉnh** (`EditRecipe`) | Danh sách tham số chỉnh có version, gắn với một Ảnh. Không phá huỷ ảnh gốc. |
@@ -28,7 +29,7 @@
 | **Làm mịn da** (`SkinRetouch`) | Hai mức 0–100 trong EditRecipe: làm mịn và đều màu. Áp qua **bản đồ da** (`SkinMap`) của ảnh, là cache dựng lại được ([05 §6.1](./05-pipeline-spec.md#61-làm-mịn-da)). |
 | **Mask** | Ảnh 8-bit xác định vùng tác động, do AI sinh hoặc người dùng vẽ. Tham chiếu theo hash. |
 | **Phân tích** (`Analysis`) | Kết quả AI chưa phải chỉnh sửa (embedding, bbox mặt, landmark, pose, mask matting). Lưu để dùng lại. |
-| **Profile xuất** (`ExportProfile`) | Định dạng, kích thước, chất lượng, không gian màu, mẫu tên file, thư mục đích. |
+| **Profile xuất** (`ExportProfile`) | Định dạng (JPEG, TIFF 16-bit, hoặc **file gốc**: chép nguyên RAW, không áp EditRecipe), kích thước, chất lượng, không gian màu, mẫu tên file, thư mục đích. |
 | **Lô xuất** (`ExportBatch`) | Một lần xuất N ảnh theo một Profile. Gồm nhiều job. |
 | **Job** | Đơn vị công việc nền (nhập, phân tích, render, xuất) có trạng thái và tiến độ. |
 | **Model pack** | Bộ model ONNX có version, tải theo tính năng. |
@@ -98,6 +99,7 @@ Jobs: dùng chung cho mọi context      Licensing: cấp Entitlement cho UI/Job
 |---|---|---|---|
 | **Project** (aggregate root) | id, name, created_at, sources[], default_export_profile_id | Library | một catalog = một Project |
 | **Photo** (aggregate root) | id, project_id, source_path, sidecar_jpeg_path?, file_hash (xxh3 của phần đầu file + size + mtime), camera, lens, capture_time, iso, shutter, aperture, width, height, orientation, flag, flag_source, rating, color_label, decode_support | Library | `source_path` bất biến sau khi nhập. Chuyển file thì phải relink |
+| **Collection** | id, name (duy nhất trong dự án), created_at, photo_ids | Library | xoá bộ sưu tập không xoá ảnh |
 | **Analysis** | photo_id, kind (`embedding`, `faces`, `pose`, `matting`, `skin_mask`…), model_ref, input_hash, payload / mask_ref, created_at | Analysis | khoá duy nhất (photo_id, kind, model_ref) |
 | **QualityScore** | photo_id, sharpness, subject_sharpness, eyes_closed_ratio, face_count, exposure_clip, blur_motion, overall, version | Culling | có thể tính lại khi đổi model |
 | **BurstGroup** | id, project_id, photo_ids (theo thứ tự thời gian), best_photo_id, similarity_threshold | Culling | một Photo thuộc tối đa 1 BurstGroup |
@@ -157,9 +159,14 @@ Jobs: dùng chung cho mọi context      Licensing: cấp Entitlement cho UI/Job
 ### W6. Xuất hàng loạt
 1. Chọn ảnh + ExportProfile.
 2. Tạo ExportBatch → một job render cho mỗi ảnh (lớp tài nguyên CPU/GPU).
-3. Render tất định → ghi file tạm → rename. Xử lý trùng tên theo `conflict_policy`.
+3. Render tất định → ghi file tạm → rename. Xử lý trùng tên theo `conflict_policy`. Với định dạng file gốc thì chép nguyên file thay vì render, và không cho chép vào thư mục đang chứa ảnh gốc của dự án (rule 1).
 4. Báo cáo: số thành công, số lỗi, mở thư mục.
 - **Kết quả:** file ở thư mục đích, ảnh gốc không đổi.
+
+### W6b. Khách chốt ảnh
+1. Dán tin nhắn của khách (`0123, DSC_0789, 120-125`). App so theo tên file.
+2. Mã khớp chắc chắn được chọn sẵn. Mã trùng nhiều ảnh hoặc chỉ gần giống tên thì người dùng chọn. Mã không có ảnh được liệt kê để hỏi lại khách.
+3. Lưu thành Collection mới hoặc thêm vào bộ đã có → chỉnh hoặc xuất riêng bộ đó.
 
 ### W7. Kích hoạt license & cập nhật
 1. Nhập key → gửi `(key, device_hash, os, app_version)` → nhận token đã ký.
@@ -183,7 +190,7 @@ Jobs: dùng chung cho mọi context      Licensing: cấp Entitlement cho UI/Job
 
 ## Open domain questions (TBD)
 
-- Có cần "Bộ sưu tập ảo" (collection) ngoài cờ/sao không, vd. "Album in", "Gửi khách"?
+- ~~Có cần "Bộ sưu tập ảo" (collection) ngoài cờ/sao không?~~ → **có** (2026-12-27), bắt đầu từ lọc theo danh sách khách gửi.
 - Culling có cần chấm điểm "khoảnh khắc/biểu cảm" (cười, ánh nhìn) hay chỉ kỹ thuật (nét, mắt)? Điểm thẩm mỹ cần dữ liệu huấn luyện riêng.
 - Nhận diện và gom theo **người** (face clustering: cô dâu, chú rể, gia đình) có thuộc MVP không? Rất hữu ích cho cả culling lẫn retouch.
 - "Phong cách cá nhân" (học từ các chỉnh sửa trước đây của chính người dùng, như Imagen) có nằm trong tầm nhìn không?

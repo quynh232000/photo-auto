@@ -84,9 +84,8 @@ function BatchCard({ batch: b, onDismiss }: { batch: SkinBatchReport; onDismiss:
     );
   }
 
-  const title = isOn(b.skin)
-    ? `Đã áp mức da cho ${count(b.changed)} ảnh`
-    : `Đã tắt chỉnh da ${count(b.changed)} ảnh`;
+  const where = b.person ? `một người ở ${count(b.changed)} ảnh` : `${count(b.changed)} ảnh`;
+  const title = isOn(b.skin) ? `Đã áp mức da cho ${where}` : `Đã tắt chỉnh da ${where}`;
   const status = !b.finished
     ? `Đang chuẩn bị vùng da ${count(b.completed)}/${count(b.total)}`
     : b.failed > 0

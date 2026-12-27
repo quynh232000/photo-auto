@@ -98,8 +98,48 @@ export interface PhotoFilter {
   sourceId?: number;
   /** Lọc ảnh có điểm AI ≥ giá trị này (0..1). */
   minScore?: number;
-  /** Thu gọn nhóm chụp liên tiếp: chỉ hiện ảnh tốt nhất và ảnh đã Pick (bỏ qua khi lọc theo cờ). */
+  /** Lọc theo bộ sưu tập. */
+  collectionId?: number;
+  /**
+   * Thu gọn nhóm chụp liên tiếp: chỉ hiện ảnh tốt nhất và ảnh đã Pick (bỏ qua khi lọc theo cờ hoặc bộ
+   * sưu tập).
+   */
   collapseBursts?: boolean;
+}
+
+/** Bộ sưu tập: nhóm ảnh có tên do người dùng lập (khớp `Collection` ở `pa-catalog`). */
+export interface Collection {
+  /** Định danh. */
+  id: number;
+  /** Tên, duy nhất trong dự án. */
+  name: string;
+  /** Thời điểm tạo (Unix ms). */
+  createdAt: number;
+  /** Số ảnh. */
+  photoCount: number;
+}
+
+/** Mức chắc chắn của một mã: chắc chắn, cần người dùng chọn, không có ảnh. */
+export type MatchStatus = "found" | "review" | "missing";
+
+/** Kết quả tìm của một mã trong danh sách khách gửi (khớp `CodeMatch` ở Rust). */
+export interface CodeMatch {
+  /** Mã như khách viết. */
+  code: string;
+  /** Mức chắc chắn. */
+  status: MatchStatus;
+  /** Các ảnh khớp. */
+  photos: Photo[];
+  /** Số ảnh khách muốn: 1, hoặc độ dài của khoảng số. */
+  expected: number;
+}
+
+/** Kết quả tìm của cả danh sách (khớp `CodeReport` ở Rust). */
+export interface CodeReport {
+  /** Từng mã theo thứ tự khách viết, không lặp. */
+  matches: CodeMatch[];
+  /** Các chữ không phải mã ảnh, bị bỏ qua. */
+  ignored: string[];
 }
 
 /** Một trang ảnh kèm tổng số ảnh khớp bộ lọc. */

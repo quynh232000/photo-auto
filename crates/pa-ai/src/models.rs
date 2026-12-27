@@ -120,6 +120,22 @@ pub const INPAINTER: ModelSpec = ModelSpec {
     source: "advimman/lama (big-lama), ONNX: Carve/LaMa-ONNX, tools/model-export/fix_lama.py",
 };
 
+/// AuraFace-v1 (ResNet-100), bản 16-bit: vector 512 chiều của một khuôn mặt đã cắt thẳng 112×112, để nhận ra cùng một người
+/// giữa các ảnh. Không thuộc [`CULLING_MODELS`]: chỉ nạp khi người dùng yêu cầu tìm người.
+///
+/// Tác giả làm ra để dùng thương mại nhưng không công bố tên bộ ảnh huấn luyện: hỏi lại trước khi bán. Chỉ lấy file này
+/// trong gói; các file khác của gói là của InsightFace (phi thương mại).
+pub const FACE_IDENTITY: ModelSpec = ModelSpec {
+    name: "auraface",
+    version: "1-fp16",
+    file: "auraface_fp16.onnx",
+    sha256: "2f1bb55fd852fedb992ab44178205053e84a40d5cd322bfe851c5136c399e3ca",
+    size: 130_399_718,
+    input_edge: 112,
+    license: "Apache-2.0",
+    source: "fal/AuraFace-v1 (glintr100.onnx), tools/model-export/to_fp16.py",
+};
+
 /// Các model của gói culling (05 §8, gói `core`).
 pub const CULLING_MODELS: [ModelSpec; 4] = [YUNET, FACE_LANDMARKER, FACE_BLENDSHAPES, IMAGE_EMBEDDING];
 

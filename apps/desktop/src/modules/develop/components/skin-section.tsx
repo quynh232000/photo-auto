@@ -7,11 +7,13 @@
  * kéo thanh trượt thường không phải chờ.
  *
  * Bật "Từng người" thì hai thanh trượt chỉnh một người: chọn bằng ảnh đại diện ở đây, hoặc bấm vào khuôn mặt trên ảnh
- * (`skin-overlay`). Ai chưa có mức riêng thì theo mức chung của ảnh.
+ * (`skin-overlay`). Ai chưa có mức riêng thì theo mức chung của ảnh. Mức của một người áp được cho mọi ảnh có người đó
+ * (`PersonSkinDialog`).
  */
 import {
   type EditRecipe,
   hasSkinRetouch,
+  type SkinFace,
   type SkinLevel,
   type SkinRetouch,
   skinOf,
@@ -35,6 +37,8 @@ export interface SkinSectionProps {
   onEdit: (updater: (prev: EditRecipe) => EditRecipe, label: string) => void;
   /** Mở hộp thoại áp mức da của ảnh này cho nhiều ảnh. */
   onApplyToMany: () => void;
+  /** Mở hộp thoại áp mức da của một người cho mọi ảnh có người đó. */
+  onApplyToPerson: (face: SkinFace, skin: SkinLevel) => void;
 }
 
 /** Rê chuột lâu chừng này trong mục thì mới tìm vùng da (ms), để lướt ngang qua không bắt máy làm việc. */
@@ -60,6 +64,7 @@ export function SkinSection({
   onCommitStart,
   onEdit,
   onApplyToMany,
+  onApplyToPerson,
 }: SkinSectionProps) {
   const status = useDevelopStore((s) => s.skinStatus);
   const requestSkin = useDevelopStore((s) => s.requestSkin);
@@ -80,6 +85,8 @@ export function SkinSection({
   const skin = skinOf(recipe);
   const shown = person && place ? levelOf(skin, person.face, place) : { ...skin, own: false };
   const personal = skin.people?.length ?? 0;
+  /** Người đang chọn chưa có mức nào để áp. Mức riêng bằng 0 vẫn áp được: đó là tắt chỉnh da cho người này. */
+  const unset = !shown.own && shown.smooth === 0 && shown.even === 0;
 
   const editSkin = (change: (skin: SkinRetouch) => SkinRetouch, label: string) =>
     onEdit((p) => ({ ...p, skin: change(skinOf(p)) }), label);
@@ -187,7 +194,22 @@ export function SkinSection({
           <Button onClick={requestSkin}>Thử lại</Button>
         </div>
       ) : null}
-      {byPerson ? null : (
+      {byPerson ? (
+        <Button
+          className="mt-2.5 w-full"
+          disabled={person === null || unset}
+          title={
+            unset
+              ? "Kéo Làm mịn hoặc Đều màu cho người này trước"
+              : "Tìm người đang chọn ở các ảnh khác và áp cùng mức da"
+          }
+          onClick={() => {
+            if (person) onApplyToPerson(person.face, { smooth: shown.smooth, even: shown.even });
+          }}
+        >
+          Áp cho người này ở mọi ảnh…
+        </Button>
+      ) : (
         <Button className="mt-2.5 w-full" onClick={onApplyToMany}>
           Áp cho nhiều ảnh…
         </Button>

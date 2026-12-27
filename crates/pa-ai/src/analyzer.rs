@@ -13,14 +13,15 @@
 
 use crate::embedding::{embedding_input, l2_normalize};
 use crate::face::{DEFAULT_SCORE_THRESHOLD, DecodeError, Face, YunetInput, decode_yunet, yunet_input};
+use crate::identity::{decode_identity, identity_input};
 use crate::inpaint::{decode_inpaint, inpaint_input};
 use crate::landmark::{
     BLENDSHAPES_OUTPUT, LANDMARKS_OUTPUT, PRESENCE_OUTPUT, blendshape_input, decode_blendshapes, decode_mesh,
     mesh_batch, mesh_eligible,
 };
 use crate::models::{
-    FACE_BLENDSHAPES, FACE_LANDMARKER, IMAGE_EMBEDDING, INPAINTER, ModelError, ModelSpec, SKIN_SEGMENTER, YUNET,
-    resolve_model,
+    FACE_BLENDSHAPES, FACE_IDENTITY, FACE_LANDMARKER, IMAGE_EMBEDDING, INPAINTER, ModelError, ModelSpec,
+    SKIN_SEGMENTER, YUNET, resolve_model,
 };
 use crate::protocol::{InferBatch, LoadModel, ModelInfo, Tensor, TensorData, TensorSource};
 use crate::quality::{GlobalQuality, face_sharpness, global_quality, luma};
@@ -395,6 +396,33 @@ impl Analyzer {
         let first = out.outputs.first();
         let first = first.ok_or_else(|| AnalyzeError::Output(format!("{} không có đầu ra", INPAINTER.name)))?;
         decode_inpaint(&first.tensor).map_err(AnalyzeError::Output)
+    }
+
+    /// Vector nhận diện (512 chiều, chuẩn hoá L2) của từng mặt, để biết hai mặt có phải cùng một người.
+    ///
+    /// - `img`: ảnh sRGB 8-bit đã xoay đúng chiều; `faces`: các mặt trong chính ảnh đó.
+    ///
+    /// Khoảng 20 ms mỗi mặt trên GTX 1650 Ti, 90 ms trên CPU của máy dev. Lần gọi đầu nạp thêm model (130 MB).
+    ///
+    /// # Errors
+    /// [`AnalyzeError::Model`] khi thiếu file model; [`AnalyzeError::Ai`], [`AnalyzeError::Output`].
+    pub fn identify(&self, img: &RgbImage, faces: &[&Face]) -> Result<Vec<Vec<f32>>, AnalyzeError> {
+        if faces.is_empty() {
+            return Ok(Vec::new());
+        }
+        let missing = |what| AnalyzeError::Output(format!("{} không có {what}", FACE_IDENTITY.name));
+        let names = self.lazy_model(&FACE_IDENTITY)?;
+        let input = names.first().ok_or_else(|| missing("đầu vào"))?;
+        let one = |face: &&Face| {
+            let tensor = identity_input(img, face);
+            let out = self.sup.infer(InferBatch {
+                model: FACE_IDENTITY.name.to_string(),
+                inputs: vec![(input.clone(), TensorSource::Inline { tensor })],
+            })?;
+            let first = out.outputs.into_iter().next().ok_or_else(|| missing("đầu ra"))?;
+            decode_identity(first.tensor).map_err(AnalyzeError::Output)
+        };
+        faces.iter().map(one).collect()
     }
 
     /// Nạp model chỉ dùng khi cần, nếu chưa nạp; trả tên các đầu vào của nó.
