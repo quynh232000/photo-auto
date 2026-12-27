@@ -28,7 +28,7 @@
 | **Làm mịn da** (`SkinRetouch`) | Hai mức 0–100 trong EditRecipe: làm mịn và đều màu. Áp qua **bản đồ da** (`SkinMap`) của ảnh, là cache dựng lại được ([05 §6.1](./05-pipeline-spec.md#61-làm-mịn-da)). |
 | **Mask** | Ảnh 8-bit xác định vùng tác động, do AI sinh hoặc người dùng vẽ. Tham chiếu theo hash. |
 | **Phân tích** (`Analysis`) | Kết quả AI chưa phải chỉnh sửa (embedding, bbox mặt, landmark, pose, mask matting). Lưu để dùng lại. |
-| **Profile xuất** (`ExportProfile`) | Định dạng, kích thước, chất lượng, không gian màu, mẫu tên file, thư mục đích. |
+| **Profile xuất** (`ExportProfile`) | Định dạng (JPEG, TIFF 16-bit, hoặc **file gốc**: chép nguyên RAW, không áp EditRecipe), kích thước, chất lượng, không gian màu, mẫu tên file, thư mục đích. |
 | **Lô xuất** (`ExportBatch`) | Một lần xuất N ảnh theo một Profile. Gồm nhiều job. |
 | **Job** | Đơn vị công việc nền (nhập, phân tích, render, xuất) có trạng thái và tiến độ. |
 | **Model pack** | Bộ model ONNX có version, tải theo tính năng. |
@@ -157,7 +157,7 @@ Jobs: dùng chung cho mọi context      Licensing: cấp Entitlement cho UI/Job
 ### W6. Xuất hàng loạt
 1. Chọn ảnh + ExportProfile.
 2. Tạo ExportBatch → một job render cho mỗi ảnh (lớp tài nguyên CPU/GPU).
-3. Render tất định → ghi file tạm → rename. Xử lý trùng tên theo `conflict_policy`.
+3. Render tất định → ghi file tạm → rename. Xử lý trùng tên theo `conflict_policy`. Với định dạng file gốc thì chép nguyên file thay vì render, và không cho chép vào thư mục đang chứa ảnh gốc của dự án (rule 1).
 4. Báo cáo: số thành công, số lỗi, mở thư mục.
 - **Kết quả:** file ở thư mục đích, ảnh gốc không đổi.
 

@@ -4,7 +4,11 @@
  */
 
 /** Định dạng file xuất đầu ra. */
-export type ExportFormat = { kind: "jpeg"; quality: number } | { kind: "tiff16" };
+export type ExportFormat =
+  | { kind: "jpeg"; quality: number }
+  | { kind: "tiff16" }
+  /** Chép nguyên file gốc (RAW), không render. */
+  | { kind: "original" };
 
 /** Nơi ảnh xuất sẽ được xem, quyết định bán kính làm nét (khớp `SharpenMedium` ở `pa-render`). */
 export type SharpenMedium = "screen" | "glossy" | "matte";
@@ -25,7 +29,7 @@ export type ConflictPolicy = "rename" | "skip" | "overwrite";
 
 /** Cấu hình một lượt xuất hàng loạt. */
 export interface ExportProfile {
-  /** Định dạng file (JPEG hoặc TIFF 16-bit). */
+  /** Định dạng file (JPEG, TIFF 16-bit hoặc file gốc). */
   format: ExportFormat;
   /** Giới hạn cạnh dài tối đa (px), `null` = giữ nguyên gốc. */
   maxLongEdge: number | null;

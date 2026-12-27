@@ -5,6 +5,7 @@
 //! | `baseline` | [`measure_baseline`] → [`BaselineFit`]: nền phơi sáng của từng ảnh, đo từ JPEG nhúng trong RAW |
 //! | `demosaic` | [`demosaic_cfa`]: Malvar–He–Cutler 5×5 (Bayer) và X-Trans, nhân WB trước demosaic |
 //! | `profile` | [`ExportProfile`], [`ExportFormat`], [`ConflictPolicy`], [`plan_output_paths`] (lập tên file cho cả lô) |
+//! | `original` | [`copy_original`]: chép nguyên file gốc sang thư mục xuất (`ExportFormat::Original`) |
 //! | `working` | [`WorkingImage`]: ảnh làm việc nửa cỡ từ RAW hoặc JPEG (Develop, Smart Normalize), [`LinearImage`] |
 //! | `render` | [`render_raw_to_file`], [`render_raw_to_file_timed`] + [`RenderTimings`], [`render_jpeg_to_file`], [`RenderedOutput`], [`PhotoLayers`] |
 //! | `sharpen` | [`OutputSharpen`]: làm nét đầu ra (unsharp mask trên luma) sau resize, theo nơi xem và mức |
@@ -24,6 +25,7 @@ mod icc;
 mod ifd;
 mod jpeg;
 mod metadata;
+mod original;
 mod profile;
 mod render;
 mod sharpen;
@@ -34,6 +36,7 @@ pub use baseline::{BaselineFit, measure_baseline};
 pub use demosaic::demosaic_cfa;
 pub use error::{RenderError, Result};
 pub use metadata::MetadataOptions;
+pub use original::copy_original;
 pub use profile::{ConflictPolicy, ExportFormat, ExportProfile, PlannedOutput, plan_output_paths};
 pub use render::{
     PhotoLayers, RenderTimings, RenderedOutput, render_jpeg_to_file, render_raw_to_file, render_raw_to_file_timed,
