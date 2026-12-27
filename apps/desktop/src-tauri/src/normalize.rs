@@ -418,7 +418,7 @@ fn round(v: f64, steps: f64) -> f32 {
 }
 
 /// Giá trị `recipe.normalize` của một ảnh: phần máy tính cộng phần người dùng chỉnh cho cả cảnh.
-fn combine(scene: &Scene, photo: &ScenePhoto, strength: f32) -> NormalizeAdjust {
+pub(crate) fn combine(scene: &Scene, photo: &ScenePhoto, strength: f32) -> NormalizeAdjust {
     let (low, high) = NEUTRAL_TEMP_RANGE;
     // Mired nhỏ hơn là ấm hơn; kẹp dưới bằng trần Kelvin để không chia cho số ≤ 0.
     let mired = (1e6 / photo.temp - scene.user_warmth).max(1e6 / f64::from(high));
@@ -1094,7 +1094,7 @@ pub async fn scene_photos(catalog: &Catalog, server: &FrameServer, id: i64) -> R
 ///
 /// Ảnh có recipe engine 2 luôn đã được đo nền trước khi cân. Ảnh chưa đo chỉ gặp với recipe engine 1, vốn không
 /// dùng tới nền.
-async fn view(
+pub(crate) async fn view(
     catalog: &Catalog,
     server: &FrameServer,
     baselines: &Baselines,

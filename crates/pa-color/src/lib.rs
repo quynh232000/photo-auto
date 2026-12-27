@@ -24,7 +24,7 @@
 //! | `curve` | [`ToneCurveLut`] 1024 mẫu (tham số + Fritsch–Carlson) |
 //! | `oklch` | Oklab/OkLCh, HSL 8 dải, Vibrance bảo vệ tông da |
 //! | `lut` | [`Lut3D`] đọc `.cube`, nội suy tứ diện, [`bake_display_lut`] 65³ |
-//! | `pipeline` | [`ColorPipeline`] chạy điểm ảnh, lô điểm ảnh & bộ đệm bằng `rayon` |
+//! | `pipeline` | [`ColorPipeline`] chạy điểm ảnh, lô điểm ảnh & bộ đệm bằng `rayon`; [`PipelineCache`] dựng pipeline cho nhiều ảnh cùng cách chỉnh |
 //! | `simd` | đường AVX2 cho [`ColorPipeline::process_batch_with_matrix`] (trùng bit bản vô hướng) |
 //! | `delta_e` | [`ciede2000`], [`delta_e_srgb`], [`linear_to_srgb`], [`srgb_to_linear`] |
 //! | `error` | [`ColorError`] |
@@ -57,7 +57,7 @@ pub use matrix::{
 };
 pub use oklch::{HSL_CENTERS_DEG, apply_hsl_and_vibrance, linear_rec709_to_oklab, oklab_to_linear_rec709};
 pub use patch::Patch;
-pub use pipeline::ColorPipeline;
+pub use pipeline::{ColorPipeline, PipelineCache};
 pub use recipe::{
     BasicAdjust, BrushStroke, CropRect, ENGINE_VERSION, EditRecipe, HslAdjust, HslBand, InpaintOp, LutRef,
     MAX_WAIST_SQUEEZE, NormalizeAdjust, ParametricCurve, RetouchOp, SCHEMA_VERSION, SkinLevel, SkinPerson, SkinRetouch,

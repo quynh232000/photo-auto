@@ -11,6 +11,7 @@ Tầng **định tuyến và ghép module**: không gọi Rust trực tiếp, kh
 | `routes/library-page.tsx`   | `/library` = module `library`, nối nút Xuất với hộp thoại Xuất                                               |
 | `routes/normalize-page.tsx` | `/normalize` = module `normalize` (mục "Cảnh" trên thanh điều hướng) |
 | `routes/develop-page.tsx`   | `/develop/:photoId` = module `develop`, nối nút Xuất với hộp thoại Xuất |
+| `routes/delivery-page.tsx`  | `/delivery` = module `delivery` (mục "Soát lỗi"), nối nút Xuất với hộp thoại Xuất |
 | `routes/export-page.tsx`    | `/export` = module `export` |
 | `routes/settings-page.tsx`  | `/settings` = module `settings` + lối vào bảng phím tắt                                             |
 | `routes/not-found-page.tsx` | đường dẫn không tồn tại                                                     |

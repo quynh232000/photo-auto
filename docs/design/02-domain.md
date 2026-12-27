@@ -17,6 +17,7 @@
 | **Cụm cảnh** (`SceneCluster`) | Nhóm ảnh cùng điều kiện ánh sáng/địa điểm, đơn vị của Smart Normalize. Một cụm cảnh chứa nhiều cụm burst. |
 | **Điểm chất lượng** (`QualityScore`) | Các chỉ số AI của một ảnh: nét, mắt nhắm, mặt, phơi sáng, điểm tổng. |
 | **Bộ sưu tập** (`Collection`) | Nhóm ảnh có tên do người dùng lập, vd. "Khách chọn". Độc lập với cờ, sao, nhãn; một ảnh thuộc nhiều bộ được. |
+| **Ngoại lệ soát lỗi** (`DeliveryException`) | Mục soát lỗi trước khi giao mà người dùng đã đánh dấu "cố ý", để không báo lại. |
 | **Cờ** (`Flag`) | `Pick` / `Reject` / `Unflagged`. Do người dùng đặt hoặc AI đề xuất (`source = ai \| user`). |
 | **Sao** (`Rating`) | 0–5, chỉ người dùng đặt. |
 | **Công thức chỉnh** (`EditRecipe`) | Danh sách tham số chỉnh có version, gắn với một Ảnh. Không phá huỷ ảnh gốc. |
@@ -100,6 +101,7 @@ Jobs: dùng chung cho mọi context      Licensing: cấp Entitlement cho UI/Job
 | **Project** (aggregate root) | id, name, created_at, sources[], default_export_profile_id | Library | một catalog = một Project |
 | **Photo** (aggregate root) | id, project_id, source_path, sidecar_jpeg_path?, file_hash (xxh3 của phần đầu file + size + mtime), camera, lens, capture_time, iso, shutter, aperture, width, height, orientation, flag, flag_source, rating, color_label, decode_support | Library | `source_path` bất biến sau khi nhập. Chuyển file thì phải relink |
 | **Collection** | id, name (duy nhất trong dự án), created_at, photo_ids | Library | xoá bộ sưu tập không xoá ảnh |
+| **DeliveryException** | check_kind, photo_id, other_id, created_at | Library | gắn với ảnh hoặc cặp ảnh, không gắn với giá trị chỉnh |
 | **Analysis** | photo_id, kind (`embedding`, `faces`, `pose`, `matting`, `skin_mask`…), model_ref, input_hash, payload / mask_ref, created_at | Analysis | khoá duy nhất (photo_id, kind, model_ref) |
 | **QualityScore** | photo_id, sharpness, subject_sharpness, eyes_closed_ratio, face_count, exposure_clip, blur_motion, overall, version | Culling | có thể tính lại khi đổi model |
 | **BurstGroup** | id, project_id, photo_ids (theo thứ tự thời gian), best_photo_id, similarity_threshold | Culling | một Photo thuộc tối đa 1 BurstGroup |
@@ -167,6 +169,12 @@ Jobs: dùng chung cho mọi context      Licensing: cấp Entitlement cho UI/Job
 1. Dán tin nhắn của khách (`0123, DSC_0789, 120-125`). App so theo tên file.
 2. Mã khớp chắc chắn được chọn sẵn. Mã trùng nhiều ảnh hoặc chỉ gần giống tên thì người dùng chọn. Mã không có ảnh được liệt kê để hỏi lại khách.
 3. Lưu thành Collection mới hoặc thêm vào bộ đã có → chỉnh hoặc xuất riêng bộ đó.
+
+### W6c. Soát lỗi trước khi giao
+1. Chọn bộ sắp giao: ảnh giữ, ảnh có sao, hoặc một Collection.
+2. App chỉ ra ảnh lệch sáng/màu so với cách chỉnh chung của cảnh, ảnh gần trùng cùng được giao, và ảnh trong Collection bị thiếu. Ảnh chưa soát được (chưa cân, chưa Phân tích AI) được nói rõ.
+3. Người dùng mở ảnh để sửa, đổi bộ giao, hoặc đánh dấu "cố ý" → DeliveryException. App không tự sửa ảnh nào.
+4. Xuất đúng bộ vừa soát.
 
 ### W7. Kích hoạt license & cập nhật
 1. Nhập key → gửi `(key, device_hash, os, app_version)` → nhận token đã ký.

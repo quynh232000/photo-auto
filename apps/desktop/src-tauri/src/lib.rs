@@ -8,6 +8,10 @@ mod ai;
 mod baseline;
 mod commands;
 mod culling;
+mod delivery;
+#[cfg(test)]
+mod delivery_report;
+mod delivery_tone;
 mod develop;
 mod engine;
 mod export;
@@ -116,6 +120,9 @@ pub fn run() {
             commands::export_retry_failed,
             commands::export_batches,
             commands::export_clear_finished,
+            commands::delivery_check,
+            commands::delivery_ignore,
+            commands::delivery_restore,
             commands::ai_status,
             commands::ai_restart,
             commands::analysis_start,

@@ -25,6 +25,7 @@ Catalog SQLite của **một dự án** ([ADR-04](../../docs/design/01-architect
 | Phân tích AI | `save_analyses(&[NewAnalysis])` (thêm/thay theo `(ảnh, kind, model_ref)`), `analyses(id)`, `analyses_of_kind(kind, model_ref)`, `photos_missing_analysis(keys, filter)`, `analysis_progress(keys, filter)`, `erase_analyses(kind)` (ghi đè nội dung cũ); kết quả hợp lệ khi `input_hash` = `file_hash` |
 | AI Culling | `replace_culling(bursts, scores, scorer_ref)` (thay toàn bộ + áp cờ, một giao dịch; không đè quyết định của người dùng), `clear_ai_flags()`, `scores()`, `burst_photos(id)`; lọc lưới bằng `PhotoFilter { min_score, collapse_bursts }` |
 | Bộ sưu tập | `collections()` (kèm số ảnh), `create_collection(name, ids)` (tên duy nhất), `add_to_collection`, `remove_from_collection`, `delete_collection` (ảnh giữ nguyên); lọc lưới bằng `PhotoFilter { collection_id }` |
+| Soát lỗi trước khi giao | `delivery_exceptions()`, `add_delivery_exceptions(items)`, `clear_delivery_exceptions()`: các mục đã đánh dấu "cố ý" (`DeliveryException`) |
 | Smart Normalize | `scenes()` (cảnh kèm ảnh, theo thứ tự chụp), `replace_scenes(remove, put, recipes, label, merge_within)`: mọi thay đổi về cảnh cùng recipe của ảnh trong một giao dịch |
 | Job (lưu trữ cho `pa-jobs`) | `enqueue_job(s)` (idempotent theo khoá; `with_rerun_done` để chạy lại job đã xong), `claim_job(class, kinds)` (nguyên tử), `complete_job`, `fail_job(id, err, retry_at)`, `release_job`, `cancel_job`, `requeue_interrupted_jobs`, `job`, `list_jobs`, `job_counts`, `count_queued_jobs`, `prune_jobs` |
 | Nhóm job | `create_job_group(kind, meta, jobs)` (một giao dịch), `job_group`, `list_job_groups(kind)`, `set_job_group_paused` (job con không được nhận khi tạm dừng, bền qua lần mở app), `cancel_queued_in_group`, `group_job_ids`, `requeue_failed_in_group`, `job_group_counts` (theo trạng thái và `result.outcome`), `list_group_jobs`, `delete_job_group` |
@@ -43,6 +44,7 @@ Mọi hàm là `async` (sqlx + tokio). `Catalog` rẻ để clone (chia sẻ poo
 | `migrations/0006_culling.sql` | bảng `burst_group`, `quality_score`; `flag_source = ai` nghĩa là người dùng chưa quyết định |
 | `migrations/0007_scenes.sql` | bảng `scene`, `scene_photo` (Smart Normalize) |
 | `migrations/0008_collections.sql` | bảng `collection`, `collection_photo` (bộ sưu tập ảnh có tên) |
+| `migrations/0009_delivery_exceptions.sql` | bảng `delivery_exception` (mục soát lỗi đã đánh dấu "cố ý") |
 | `src/lib.rs` | public API, tài liệu tổng quan |
 | `src/catalog.rs` | `Catalog`, `CatalogPaths`, mở/tạo, dự án, thư mục nguồn |
 | `src/photos.rs` | nhập, liệt kê/lọc/đếm, cờ/sao/nhãn |
@@ -52,12 +54,14 @@ Mọi hàm là `async` (sqlx + tokio). `Catalog` rẻ để clone (chia sẻ poo
 | `src/culling.rs` | nhóm burst, điểm chất lượng, áp đề xuất vào cờ |
 | `src/scenes.rs` | cảnh của Smart Normalize, ghi cùng recipe trong một giao dịch |
 | `src/collections.rs` | bộ sưu tập: tạo, thêm/bỏ ảnh, xoá |
+| `src/delivery.rs` | ngoại lệ của bước soát lỗi trước khi giao: đọc, thêm, xoá hết |
 | `src/jobs.rs` | bảng `job` và `job_group`: thêm/nhận/kết thúc/huỷ job, nhóm job, phục hồi sau crash; kiểu `Job`, `NewJob`, `JobStatus`, `ResourceClass`, `JobGroup`, `JobGroupCounts` |
 | `src/model.rs` | kiểu domain (`Photo`, `NewPhoto`, `Flag`, `PhotoFilter`, `StoredRecipe`…), `Serialize` camelCase cho UI |
 | `src/error.rs` | `CatalogError` |
 | `tests/catalog.rs` | test trên SQLite thật trong thư mục tạm có dấu tiếng Việt |
 | `tests/culling.rs` | test culling: bất biến cờ người dùng, thu gọn nhóm, lọc điểm, nhập lại |
 | `tests/scenes.rs` | test cảnh: ghi/đọc, thay thế nguyên tử, chuyển ảnh giữa các cảnh, gộp lịch sử |
+| `tests/delivery.rs` | test ngoại lệ của bước soát lỗi trước khi giao |
 | `tests/collections.rs` | test vòng đời bộ sưu tập và lọc lưới theo bộ sưu tập |
 | `tests/jobs.rs` | test bảng `job`: idempotent, ưu tiên, backoff, phục hồi sau crash |
 
