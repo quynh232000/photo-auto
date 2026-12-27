@@ -35,7 +35,7 @@ Module Cân theo cảnh (W3, Smart Normalize): màn **Cảnh** (`/normalize`). A
 
 | Đường dẫn | Vai trò |
 | --- | --- |
-| `index.ts` | Public API: `NormalizeWorkspace`, `NORMALIZE_SHORTCUTS` |
+| `index.ts` | Public API: `NormalizeWorkspace`, `NORMALIZE_SHORTCUTS`; `PhotoTile` + `PhotoTileProvider` để màn khác vẽ ảnh nhỏ theo recipe |
 | `types/index.ts` | Kiểu khớp JSON từ Rust (`NormalizeOverview`, `SceneView`, `MeasureProgress`…), `DEFAULT_SETTINGS` |
 | `api/normalize.api.ts` | Lệnh `normalize_*`, `project_current`, đọc LUT sáng tạo |
 | `api/normalize.keys.ts` | Khoá React Query; mọi thứ đổi theo kết quả cân nằm dưới `results()` |
@@ -56,6 +56,7 @@ Module Cân theo cảnh (W3, Smart Normalize): màn **Cảnh** (`/normalize`). A
 | `components/scene-list.tsx` | Cột trái: các cảnh, lọc cần duyệt |
 | `components/scene-grid.tsx` | Lưới ảnh ảo hoá của cảnh |
 | `components/photo-tile.tsx` | Một ô vẽ theo recipe |
+| `components/photo-tile-provider.tsx` | Bộ vẽ dùng chung cho các ô đặt ở màn của module khác |
 | `components/scene-selection-bar.tsx` | Thanh nổi: tách, gom, chuyển cảnh, chọn màu da chuẩn, mở Chỉnh màu |
 | `components/scene-panel.tsx` | Panel phải: chỉnh cảnh, mục tiêu cả buổi và thẻ ảnh màu da chuẩn |
 

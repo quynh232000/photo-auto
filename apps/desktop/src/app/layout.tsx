@@ -52,6 +52,7 @@ export function RootLayout() {
             <RailContent icon="sliders">Chỉnh màu</RailContent>
           </span>
         )}
+        <RailLink to="/delivery" icon="inspect" label="Soát lỗi" />
         <RailLink to="/export" icon="export" label="Xuất ảnh" />
         <div className="flex-1" />
         <button

@@ -22,10 +22,11 @@
 use crate::delta_e::linear_to_srgb;
 use crate::lut::{Lut3D, bake_display_lut};
 use crate::matrix::{Mat3, REC2020_TO_SRGB, mul_mat, mul_vec, wb_exposure_matrix};
-use crate::recipe::EditRecipe;
+use crate::recipe::{EditRecipe, HslAdjust, LutRef, ToneCurve};
 use crate::tone::ToneMap;
 use crate::zones::{Endpoints, LocalTone, ToneMask};
 use rayon::prelude::*;
+use std::sync::{Arc, Mutex, PoisonError};
 
 /// Số bit định trị dùng làm chỉ số trong một quãng tám của [`TransferLut`] (1024 mẫu/quãng tám).
 const LUT_MANTISSA_BITS: u32 = 10;
@@ -132,7 +133,7 @@ pub struct ColorPipeline {
     /// Whites / Blacks + Contrast + tone map theo từng kênh.
     pub(crate) tone: ChannelTone,
     /// LUT 3D 65³ nướng sẵn các bước 7–10 (ADR-03).
-    pub(crate) baked_lut: Lut3D,
+    pub(crate) baked_lut: Arc<Lut3D>,
     /// Bảng tra của [`Self::tone`], miền `[2^-24, 2^12]`.
     pub(crate) tone_lut: TransferLut,
     /// Bảng tra gamma `1/2.4`, miền `[2^-24, 2]` (đầu vào đã cắt ≤ 1).
@@ -150,6 +151,21 @@ impl ColorPipeline {
     ///   engine 1 bỏ qua.
     /// - `creative_lut`: LUT sáng tạo mà `recipe.lut_ref` trỏ tới, nếu có.
     pub fn build(recipe: &EditRecipe, baseline_ev: f32, creative_lut: Option<&Lut3D>) -> Self {
+        let baked_lut = Arc::new(bake_display_lut(recipe, creative_lut));
+        // Miền tới 2 (không phải 1): đầu vào bị cắt về đúng 1.0 (cháy sáng, màu bão hoà) vẫn
+        // tra bảng, trúng đúng mốc f(1), thay vì rơi vào nhánh `powf` chậm.
+        let (gamma, output) = (TransferLut::build(1, gamma_exact), TransferLut::build(1, output_exact));
+        Self::assemble(recipe, baseline_ev, baked_lut, gamma, output)
+    }
+
+    /// Ghép pipeline từ phần dùng chung được (LUT hiển thị, hai bảng cố định) và phần riêng của ảnh.
+    fn assemble(
+        recipe: &EditRecipe,
+        baseline_ev: f32,
+        baked_lut: Arc<Lut3D>,
+        gamma_lut: TransferLut,
+        output_lut: TransferLut,
+    ) -> Self {
         let engine = recipe.engine();
         let ev = recipe.exposure_with_baseline(baseline_ev);
         let wb_exp_mat = wb_exposure_matrix(recipe.effective_temp(), recipe.effective_tint(), ev);
@@ -157,17 +173,14 @@ impl ColorPipeline {
             endpoints: Endpoints::new(engine, recipe.basic.whites, recipe.basic.blacks),
             map: ToneMap::new(engine, ev, recipe.basic.contrast),
         };
-        let baked_lut = bake_display_lut(recipe, creative_lut);
         Self {
             wb_exp_mat,
             local: [recipe.basic.highlights, recipe.basic.shadows, ev],
             tone,
             baked_lut,
             tone_lut: TransferLut::build(12, |x| tone.eval(x)),
-            // Miền tới 2 (không phải 1): đầu vào bị cắt về đúng 1.0 (cháy sáng, màu bão hoà) vẫn
-            // tra bảng, trúng đúng mốc f(1), thay vì rơi vào nhánh `powf` chậm.
-            gamma_lut: TransferLut::build(1, gamma_exact),
-            output_lut: TransferLut::build(1, output_exact),
+            gamma_lut,
+            output_lut,
         }
     }
 
@@ -279,6 +292,50 @@ impl ColorPipeline {
     }
 }
 
+/// Phần của recipe quyết định LUT hiển thị (bước 7–10), cùng việc LUT sáng tạo có mặt hay không.
+#[derive(Debug, Clone, PartialEq)]
+struct DisplayKey {
+    tone_curve: ToneCurve,
+    hsl: HslAdjust,
+    vibrance: f32,
+    saturation: f32,
+    lut_ref: Option<LutRef>,
+    has_lut: bool,
+}
+
+/// Dựng pipeline cho **nhiều ảnh** mà chỉ nướng LUT hiển thị một lần cho mỗi cách chỉnh màu: ảnh cùng preset
+/// thường chỉ khác phơi sáng và cân bằng trắng. Dùng chung được giữa các luồng.
+///
+/// Giữ mọi LUT đã nướng (~3,3 MB mỗi cách chỉnh) tới khi bị huỷ, nên chỉ tạo cho một lượt việc.
+#[derive(Debug, Default)]
+pub struct PipelineCache {
+    known: Mutex<Vec<(DisplayKey, ColorPipeline)>>,
+}
+
+impl PipelineCache {
+    /// Cho đúng kết quả của [`ColorPipeline::build`]. Các LUT sáng tạo có cùng `lut_ref.hash` phải là một LUT.
+    pub fn build(&self, recipe: &EditRecipe, baseline_ev: f32, creative_lut: Option<&Lut3D>) -> ColorPipeline {
+        let key = DisplayKey {
+            tone_curve: recipe.tone_curve.clone(),
+            hsl: recipe.hsl.clone(),
+            vibrance: recipe.basic.vibrance,
+            saturation: recipe.basic.saturation,
+            lut_ref: recipe.lut_ref.clone(),
+            has_lut: creative_lut.is_some(),
+        };
+        let lock = || self.known.lock().unwrap_or_else(PoisonError::into_inner);
+        let known = lock().iter().find(|(k, _)| *k == key).map(|(_, p)| p.clone());
+        if let Some(p) = known {
+            return ColorPipeline::assemble(recipe, baseline_ev, p.baked_lut, p.gamma_lut, p.output_lut);
+        }
+        // Không giữ khoá lúc nướng: nướng chạy trên rayon, giữ khoá thì luồng đang chờ có thể khoá chết chính nó.
+        // Hai luồng cùng nướng một LUT chỉ tốn thêm công.
+        let built = ColorPipeline::build(recipe, baseline_ev, creative_lut);
+        lock().push((key, built.clone()));
+        built
+    }
+}
+
 /// Ma trận đơn vị (điểm ảnh đã ở Rec.2020 tuyến tính).
 const IDENTITY: Mat3 = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 
@@ -292,6 +349,37 @@ mod tests {
 
     /// Nền phơi sáng của ảnh dùng trong test (EV).
     const BASELINE: f32 = 1.2;
+
+    /// Lấy từ cache cho đúng hình như dựng mới, kể cả khi chỉ một trường của recipe đổi.
+    #[test]
+    fn cached_pipelines_match_fresh_ones() {
+        let cache = PipelineCache::default();
+        let lut = Lut3D::identity(5);
+        let edits: [fn(&mut EditRecipe); 8] = [
+            |_| {},
+            |r| r.basic.exposure = 0.7,
+            |r| r.basic.temp_offset = 900.0,
+            |r| r.basic.contrast = 40.0,
+            |r| r.basic.whites = -30.0,
+            |r| r.basic.saturation = 50.0,
+            |r| r.hsl.red.h = 60.0,
+            |r| r.tone_curve.parametric.l = 40.0,
+        ];
+        for edit in edits {
+            for (engine, lut) in engines().into_iter().zip([None, Some(&lut)]) {
+                let mut recipe = engine;
+                edit(&mut recipe);
+                for baseline in [BASELINE, 0.0] {
+                    let fresh = ColorPipeline::build(&recipe, baseline, lut);
+                    let cached = cache.build(&recipe, baseline, lut);
+                    for rgb in [[0.02, 0.01, 0.03], [0.3, 0.18, 0.1], [2.0, 1.0, 0.4]] {
+                        assert_eq!(cached.process_pixel(rgb), fresh.process_pixel(rgb));
+                    }
+                }
+            }
+        }
+        assert_eq!(cache.known.lock().expect("khoá").len(), 8);
+    }
 
     /// Recipe mặc định của từng engine còn hỗ trợ.
     fn engines() -> [EditRecipe; 2] {

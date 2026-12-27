@@ -91,16 +91,19 @@ Thời gian trung vị 0,75–0,97 giây mỗi ảnh khi chạy 4 ảnh cùng l�
 
 **Vấn đề:** lỗi lọt tới tay khách thường nằm ở bộ ảnh cuối, sau khi đã chỉnh màu. Kiểm lại từng ảnh trong 800 ảnh thì lâu và dễ sót.
 
+**Trạng thái:** bản đầu đã làm 2026-12-27 với ba phép kiểm (màn Soát lỗi, [02 W6c](./02-domain.md#w6c-soát-lỗi-trước-khi-giao)); số đo ở cuối mục.
+
 **App làm gì:** quét bộ ảnh đã chỉnh, chỉ đưa ra ảnh đáng nghi kèm lý do. Bấm vào thì mở đúng ảnh để sửa. Người dùng có thể đánh dấu "cố ý", app nhớ và không báo lại.
 
 | Kiểm tra | Dựa vào | Đã có? |
 |---|---|---|
-| Nhảy sáng hoặc nhảy màu so với ảnh cùng cảnh | Ảnh đã render cỡ nhỏ, cụm cảnh | Chưa, cần Phase 4 |
+| Nhảy sáng hoặc nhảy màu so với ảnh cùng cảnh | Dựng cùng một ảnh theo recipe của nó và theo cách chỉnh chung của cảnh | **Đã làm** |
 | Nhắm mắt | Điểm mắt trong burst | Có, nhưng chỉ tin được với ảnh thuộc burst ([05 §4.3](./05-pipeline-spec.md#4-ai-culling)) |
-| Hai ảnh gần trùng cùng được giao | Embedding, cụm burst | Có |
+| Hai ảnh gần trùng cùng được giao | Embedding (cosine ≥ 0,97, cách nhau ≤ 15 giây) | **Đã làm** |
 | Cháy sáng trên mặt | Khung mặt, ảnh đã render | Có một phần |
 | Nghiêng đường chân trời | Phát hiện đường thẳng | Chưa |
-| Ảnh Pick bị bỏ quên khi xuất | Lô xuất | Có |
+| Ảnh khách chọn bị bỏ quên | Bộ sưu tập so với bộ giao | **Đã làm** |
+| Ảnh Pick thêm sau khi đã xuất | Lô xuất | Chưa làm |
 
 **Đối thủ:** Aftershoot có cảnh báo cháy sáng trên từng ảnh khi đang chỉnh, còn nhắm mắt và trùng ảnh được kiểm ở bước lọc. Chưa thấy app nào soát bộ ảnh cuối.
 
@@ -109,6 +112,22 @@ Thời gian trung vị 0,75–0,97 giây mỗi ảnh khi chạy 4 ảnh cùng l�
 **Rủi ro:** báo sai nhiều thì người dùng sẽ bỏ qua hết. Nên bắt đầu với ít loại lỗi nhưng chắc chắn.
 
 **Tiêu chí xong:** với lỗi cố tình cài vào bộ ảnh thật, bắt được ≥ 90% và báo sai ≤ 3% số ảnh.
+
+**Số đo 2026-12-27** (test `planted_faults_on_project`, một job cưới thật 314 ảnh, so được 301; mỗi kiểu lỗi cài vào 108 ảnh; ngưỡng cũng được chỉnh trên chính job này nên cần đo lại trên job khác):
+
+| Lỗi cài | Bắt được | Lỗi cài | Bắt được |
+|---|---|---|---|
+| sáng +0,4 EV | 87% | ấm +1500 K | 97% |
+| tối −0,4 EV | 92% | lạnh −1000 K | 97% |
+| sáng +0,7 EV | 88% | hồng +25 | 85% |
+| tối −0,7 EV | 94% | lục −25 | 87% |
+| ±0,2 EV | 0% (dưới ngưỡng) | rực +40 | 71% |
+| | | tắt phần cân của ảnh | 77% |
+
+- Báo sai: không ảnh nào chưa chỉnh riêng bị báo. 16 ảnh bị báo khi chưa cài lỗi đều có chỉnh riêng khác cảnh; có phải cố ý hay không thì chỉ người chụp biết.
+- **Chưa đạt 90% ở mọi kiểu.** Phần sót của lỗi sáng tối chủ yếu là ảnh có da vốn lệch cảnh, mà lỗi cài lại làm da khớp cảnh, nên app coi là sửa đúng. "Rực" và "tắt phần cân" sót ở ảnh mà thay đổi đó gần như không thấy được.
+- Không bắt được ảnh mà chính bộ cân tính sai; màn Cảnh báo việc đó bằng độ tin.
+- Trên máy dev (i5-10300H), soát cả job mất dưới 1 giây.
 
 ## 6. Bảng nghi lễ Việt
 

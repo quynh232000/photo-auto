@@ -4,10 +4,11 @@
  * thuộc cách Tauri phục vụ file tĩnh khi build.
  *
  * Thứ tự theo luồng làm việc: chọn ảnh (`/library`), cân theo cảnh (`/normalize`), chỉnh từng ảnh
- * (`/develop/:photoId`), xuất (`/export`).
+ * (`/develop/:photoId`), soát lỗi (`/delivery`), xuất (`/export`).
  */
 import { createHashRouter, Navigate } from "react-router";
 import { RootLayout } from "./layout";
+import { DeliveryPage } from "./routes/delivery-page";
 import { DevelopPage } from "./routes/develop-page";
 import { ExportPage } from "./routes/export-page";
 import { LibraryPage } from "./routes/library-page";
@@ -24,6 +25,7 @@ export const router = createHashRouter([
       { path: "library", element: <LibraryPage /> },
       { path: "normalize", element: <NormalizePage /> },
       { path: "develop/:photoId", element: <DevelopPage /> },
+      { path: "delivery", element: <DeliveryPage /> },
       { path: "export", element: <ExportPage /> },
       { path: "settings", element: <SettingsPage /> },
       { path: "*", element: <NotFoundPage /> },

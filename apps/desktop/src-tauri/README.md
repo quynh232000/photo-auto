@@ -26,6 +26,9 @@ Rust shell của app desktop (crate `pa-desktop`, thuộc Cargo workspace gốc)
 | `src/people.rs`             | tìm mọi ảnh có một người: job `identify_faces` tính vector từng khuôn mặt (chỉ khi người dùng yêu cầu), gom người, nhớ mặt đã xác nhận hay bỏ ra, áp mức da riêng qua `skin_batch`, xoá dữ liệu khuôn mặt. Test `people_report` đo trên một bản sao dự án |
 | `src/retouch.rs`            | xoá vật thể và bóp eo: dựng miếng vá của từng phép sửa khi cần (LaMa + `pa-retouch`), lưu `cache/retouch/` (tối đa 4 GB); nạp sẵn ảnh cỡ gốc và model khi mở công cụ. Test `retouch_report` đo và xuất thử trên ảnh thật |
 | `src/frame_server.rs`       | máy chủ HTTP loopback có token phiên (ADR-09): khung ảnh `RGBA16F`, ảnh đo `RGB9E5`, bản đồ da `RGBA8` và mask tông `RG32F` của cả hai; `/blob/` cho dữ liệu chỉ tải một lần (các vùng vừa xoá vật thể) |
+| `src/delivery.rs`           | soát bộ ảnh trước khi giao: ảnh lệch cảnh, ảnh gần trùng, ảnh khách chọn bị thiếu; dấu "cố ý" |
+| `src/delivery_tone.rs`      | tìm ảnh nhảy sáng, nhảy màu: dựng cùng một ảnh theo recipe của nó và theo cách chỉnh chung của cảnh rồi so |
+| `src/delivery_report.rs`    | chỉ biên dịch khi test: cài lỗi vào một dự án thật rồi đo tỉ lệ bắt được và báo nhầm (xem dưới) |
 | `src/photo_codes.rs`        | tìm ảnh theo danh sách mã khách gửi (`0123, DSC_0789, 120-125`), so theo tên file; mã không chắc để người dùng chọn |
 | `src/presets.rs`            | lưu/xoá preset JSON, áp preset hàng loạt theo 05 §3, nhập preset Lightroom `.xmp`           |
 | `src/preset_upload.rs`      | gửi bản sao `.xmp` vừa nhập lên server `apps/fileapp` ở nền, mặc định bật, tắt bằng `PA_PRESET_UPLOAD=0` (đổi server: `PA_PRESET_UPLOAD_URL`) |
@@ -34,7 +37,7 @@ Rust shell của app desktop (crate `pa-desktop`, thuộc Cargo workspace gốc)
 | `src/logging.rs`            | ghi log ra file xoay vòng theo ngày trong thư mục log của app (`PA_LOG` đổi mức), ghi cả panic |
 | `src/luts.rs`               | kho LUT `.cube` theo nội dung (`<project>/luts/<sha256>.cube`), tra theo `lut_ref.hash` cho preview và xuất |
 | `src/protocol.rs`           | handler giao thức `pa://` phục vụ ảnh cache nhỏ (`thumbs/`, `previews/`, `faces/`) theo ADR-09        |
-| `src/commands.rs`           | lệnh cho UI: `app_info`, `pick_folder`, `project_*` (gồm `project_settings_*`), `library_*` (gồm `library_sidecar_candidates`, `library_restore_sidecars`), `develop_*`, `presets_*`, `export_*`, `ai_status`, `ai_restart`, `analysis_*`, `culling_*`, `normalize_*`, `engine_status`, `engine_upgrade`, `skin_batch_*`, `people_*` |
+| `src/commands.rs`           | lệnh cho UI: `app_info`, `pick_folder`, `project_*` (gồm `project_settings_*`), `library_*` (gồm `library_sidecar_candidates`, `library_restore_sidecars`), `develop_*`, `presets_*`, `export_*`, `delivery_*`, `ai_status`, `ai_restart`, `analysis_*`, `culling_*`, `normalize_*`, `engine_status`, `engine_upgrade`, `skin_batch_*`, `people_*` |
 | `tauri.conf.json`           | cấu hình Tauri: cửa sổ, CSP, dev URL, icon. **Không** có `productName` (ADR-11)             |
 | `tauri.brand.conf.json`     | sinh tự động từ `config/brand.json` (`pnpm brand-config`), gitignore                        |
 | `tauri.installer.conf.json` | sinh tự động bởi `pnpm tauri:installer` (resource + NSIS), gitignore                       |
@@ -48,6 +51,8 @@ Rust shell của app desktop (crate `pa-desktop`, thuộc Cargo workspace gốc)
 $env:PA_NORMALIZE_PROJECT = 'D:\dev\target\photo-auto\ban-sao-du-an'
 cargo test -p pa-desktop --lib report_on_project -- --ignored --nocapture
 cargo test -p pa-desktop --lib reference_on_project -- --ignored --nocapture   # màu da chuẩn, ~1 phút
+# soát lỗi trước khi giao: cài lỗi trong bộ nhớ rồi đếm tỉ lệ bắt được, ~1 phút
+cargo test -p pa-desktop --lib planted_faults -- --ignored --nocapture
 # phân tích phần còn thiếu của một BẢN SAO dự án rồi lọc lại (cần PA_AI_MODELS và pa-ai-worker đã build)
 $env:PA_ANALYZE_PROJECT = '<bản sao dự án>'
 cargo test -p pa-desktop --lib analyze_report -- --ignored --nocapture

@@ -6,6 +6,7 @@
 use crate::ai::{self, AiStatus, AnalysisProgress, AnalysisStarted, PhotoAnalysisView};
 use crate::baseline;
 use crate::culling::{self, BurstView, CullingOverview, CullingSummary};
+use crate::delivery::{self, DeliveryReport, IgnoredFinding};
 use crate::develop;
 use crate::engine::{self, EngineStatus};
 use crate::export::{self, ExportBatchReport};
@@ -836,6 +837,32 @@ pub async fn export_start_batch(
     let (catalog, runner) = state.catalog_and_runner().await?;
     let group = export::enqueue_export_batch(&runner, &catalog, photo_ids, dest_dir, profile).await?;
     Ok(group.0)
+}
+
+/// Soát bộ ảnh khớp `filter` trước khi giao: ảnh lệch cảnh, ảnh gần trùng, và (khi `check_collections`) ảnh khách
+/// chọn bị thiếu. Chỉ đọc, không sửa ảnh nào.
+#[tauri::command]
+pub async fn delivery_check(
+    state: State<'_, AppState>,
+    filter: PhotoFilter,
+    check_collections: bool,
+) -> Result<DeliveryReport, String> {
+    let catalog = state.catalog().await?;
+    delivery::check(&catalog, state.frame_server().await?, &filter, check_collections).await
+}
+
+/// Đánh dấu một mục soát lỗi là "cố ý" để lần sau không báo lại.
+#[tauri::command]
+pub async fn delivery_ignore(state: State<'_, AppState>, finding: IgnoredFinding) -> Result<(), String> {
+    let catalog = state.catalog().await?;
+    delivery::ignore(&catalog, &finding).await
+}
+
+/// Bỏ mọi dấu "cố ý" của dự án; trả số dấu đã bỏ.
+#[tauri::command]
+pub async fn delivery_restore(state: State<'_, AppState>) -> Result<u64, String> {
+    let catalog = state.catalog().await?;
+    catalog.clear_delivery_exceptions().await.map_err(|e| e.to_string())
 }
 
 /// Tạm dừng một lô xuất (ảnh đang render chạy nốt, ảnh còn lại chờ). Bền qua lần mở app.
