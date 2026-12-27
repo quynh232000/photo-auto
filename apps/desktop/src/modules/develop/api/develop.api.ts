@@ -3,13 +3,14 @@
  * Lệnh IPC cho màn hình Develop: chuẩn bị khung ảnh `RGBA16F`, đọc/lưu recipe, lịch sử và `.cube` LUT.
  */
 import type { EditRecipe, RetouchOp } from "@photo-auto/gl-pipeline";
-import { command } from "@/core/ipc";
+import { command, subscribe } from "@/core/ipc";
 import type {
   DevelopPhoto,
   FrameDescriptor,
   HistoryEntry,
   LoadedCubeLut,
   PresetItem,
+  PresetUploadReport,
   RetouchReply,
   SkinMapReply,
   StoredRecipe,
@@ -136,6 +137,14 @@ export const deletePreset = (id: string) => command<void>("presets_delete", { id
  */
 export const importXmpPresets = (folderMode: boolean) =>
   command<number>("presets_import_xmp", { folderMode });
+
+/**
+ * Nhận kết quả gửi file preset lên server (không có khi tắt bằng `PA_PRESET_UPLOAD=0`).
+ * @param handler gọi một lần cho mỗi lượt nhập preset, sau khi gửi xong hoặc lỗi
+ * @returns hàm huỷ đăng ký
+ */
+export const onPresetUploaded = (handler: (report: PresetUploadReport) => void) =>
+  subscribe<PresetUploadReport>("preset-upload:done", handler);
 
 /** Số ảnh tối đa mỗi trang mà catalog trả về. */
 const PAGE_LIMIT = 5000;

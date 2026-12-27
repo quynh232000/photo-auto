@@ -14,6 +14,8 @@
 //! | `embedding` | tiền xử lý embedding ảnh, chuẩn hoá L2, lưu f16 ([`to_f16_bytes`]), [`cosine`] |
 //! | `skin` | tách da cho công cụ làm mịn da: khung cả ảnh + từng mặt cho [`SKIN_SEGMENTER`], ghép thành [`SkinCoverage`]; tách người cho công cụ bóp eo |
 //! | `inpaint` | vào/ra của [`INPAINTER`] (LaMa), model dựng lại vùng ảnh bị che cho công cụ xoá vật thể |
+//! | `identity` | cắt thẳng khuôn mặt cho [`FACE_IDENTITY`], vector để nhận ra cùng một người; chọn mặt đủ rõ |
+//! | `people` | [`find_person`]: tìm mọi mặt của một người trong cả bộ ảnh, theo những gì người dùng đã xác nhận |
 //! | `quality` | chỉ số không cần model: độ nét lưới 4×4, mờ chuyển động, cháy/đen, độ nét trên mặt |
 //! | `analyzer` | [`prepare`] (CPU) + [`Analyzer::analyze`] (worker): phân tích một ảnh cho culling |
 //!
@@ -28,9 +30,11 @@
 mod analyzer;
 mod embedding;
 mod face;
+mod identity;
 mod inpaint;
 mod landmark;
 mod models;
+mod people;
 mod plan;
 pub mod protocol;
 mod quality;
@@ -41,6 +45,7 @@ mod supervisor;
 pub use analyzer::{AnalysisTimings, AnalyzeError, Analyzer, MAX_MESH_FACES, PhotoAnalysis, Prepared, prepare};
 pub use embedding::{cosine, embedding_input, from_f16_bytes, l2_normalize, to_f16_bytes};
 pub use face::{DEFAULT_SCORE_THRESHOLD, DecodeError, Face, YUNET_EDGE, YunetInput, decode_yunet, yunet_input};
+pub use identity::{clearly_seen, identifiable};
 pub use inpaint::INPAINT_EDGE;
 pub use landmark::{
     BLENDSHAPE_SUBSET, BLENDSHAPES, BLENDSHAPES_OUTPUT, CROP_SCALE, Eyes, LANDMARKS_OUTPUT, MESH_EDGE, MIN_FACE_PX,
@@ -48,9 +53,10 @@ pub use landmark::{
     mesh_eligible,
 };
 pub use models::{
-    CULLING_MODELS, FACE_BLENDSHAPES, FACE_LANDMARKER, IMAGE_EMBEDDING, INPAINTER, ModelError, ModelSpec,
-    SKIN_SEGMENTER, YUNET, resolve_model, sha256_file, verify,
+    CULLING_MODELS, FACE_BLENDSHAPES, FACE_IDENTITY, FACE_LANDMARKER, IMAGE_EMBEDDING, INPAINTER, ModelError,
+    ModelSpec, SKIN_SEGMENTER, YUNET, resolve_model, sha256_file, verify,
 };
+pub use people::{FaceVector, KnownPerson, PersonFaces, SAME_PERSON, find_person};
 pub use quality::{FACE_CROP_EDGE, GlobalQuality, SHARPNESS_EDGE, face_sharpness, global_quality, luma};
 
 pub use skin::{MAX_SKIN_FACES, PERSON_EDGE, SkinCoverage};

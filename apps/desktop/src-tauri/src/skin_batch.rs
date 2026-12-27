@@ -7,6 +7,9 @@
 //! 2. **Dựng sẵn bản đồ da** ở nền, mỗi ảnh một job [`JOB_SKIN_MAP`], để lật ảnh và xuất không phải chờ AI. Dừng phần
 //!    này thì mức da vẫn giữ: ảnh nào chưa có bản đồ sẽ dựng lúc mở hoặc lúc xuất.
 //!
+//! Áp cho **một người** ở nhiều ảnh ([`apply_person`]) cũng là một lượt như vậy, chỉ khác là đổi mức riêng của khuôn mặt
+//! đó thay vì mức chung; chọn khuôn mặt nào là việc của [`crate::people`].
+//!
 //! Lượt áp là một nhóm job; mức cũ của từng ảnh nằm trong `meta` của nhóm, nên hoàn tác được cả sau khi mở lại app.
 
 use crate::ai::AiService;
@@ -16,7 +19,7 @@ use crate::normalize::{Recipes, load_scenes};
 use crate::retouch;
 use crate::sidecar;
 use pa_catalog::{Catalog, Flag, JobGroup, JobGroupId, JobStatus, NewJob, PhotoId, ResourceClass};
-use pa_color::SkinLevel;
+use pa_color::{SkinFace, SkinLevel, SkinPerson};
 use pa_jobs::{JobContext, JobError, JobRunner};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -70,6 +73,8 @@ pub struct SkinBatchReport {
     pub created_at: i64,
     /// Mức đã áp.
     pub skin: SkinLevel,
+    /// Áp cho một người thay vì cả ảnh.
+    pub person: bool,
     /// Số ảnh đã đổi mức.
     pub changed: usize,
     /// Số ảnh cần bản đồ da.
@@ -94,8 +99,34 @@ pub struct SkinBatchReport {
 struct BatchMeta {
     /// Mức đã áp.
     skin: SkinLevel,
-    /// Mức trước đó của từng ảnh đã đổi.
+    /// Mức chung trước đó của từng ảnh đã đổi.
     before: Vec<PhotoSkin>,
+    /// Mức riêng trước đó của từng khuôn mặt đã đổi.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    people: Vec<PersonBefore>,
+}
+
+/// Mức riêng của một khuôn mặt trước lượt áp.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PersonBefore {
+    /// Ảnh.
+    photo_id: PhotoId,
+    /// [`SkinPerson::at`] của mục đã ghi.
+    at: [f32; 2],
+    /// `None` khi trước đó người này theo mức chung.
+    skin: Option<SkinLevel>,
+}
+
+/// Một khuôn mặt cần đặt mức riêng.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PersonFace {
+    /// Ảnh.
+    pub photo_id: PhotoId,
+    /// Vị trí và cỡ khuôn mặt.
+    pub face: SkinFace,
+    /// `[rộng, cao]` của ảnh chia cho cạnh dài.
+    pub aspect: [f32; 2],
 }
 
 /// Payload của job [`JOB_SKIN_MAP`].
@@ -166,10 +197,7 @@ pub async fn apply(
     photo_ids: &[PhotoId],
     skin: SkinLevel,
 ) -> Result<Option<SkinBatchReport>, String> {
-    let skin = SkinLevel {
-        smooth: level(skin.smooth),
-        even: level(skin.even),
-    };
+    let skin = valid(skin);
     let mut recipes = Recipes::load(catalog).await?;
     let mut before: Vec<PhotoSkin> = Vec::new();
     for &photo_id in photo_ids {
@@ -187,13 +215,91 @@ pub async fn apply(
         false => "Tắt chỉnh da hàng loạt".to_string(),
     };
     write(catalog, &recipes, &label).await?;
+    let changed = recipes.changed_ids();
+    let meta = BatchMeta {
+        skin,
+        before,
+        people: Vec::new(),
+    };
+    start(catalog, runner, meta, &changed).await
+}
 
+/// Đặt mức riêng `skin` cho các khuôn mặt rồi xếp hàng dựng bản đồ da. Mặt đã có đúng mức riêng đó được bỏ qua. Mức chung
+/// của ảnh và mức của những người khác giữ nguyên.
+///
+/// Trả lượt áp, hoặc `None` khi không mặt nào phải đổi.
+///
+/// # Errors
+/// Lỗi catalog hoặc recipe đã lưu bị hỏng, dạng chuỗi; khi đó không ảnh nào bị đổi.
+pub async fn apply_person(
+    catalog: &Catalog,
+    runner: &JobRunner,
+    faces: &[PersonFace],
+    skin: SkinLevel,
+) -> Result<Option<SkinBatchReport>, String> {
+    let skin = valid(skin);
+    let SkinLevel { smooth, even } = skin;
+    let mut recipes = Recipes::load(catalog).await?;
+    let mut people: Vec<PersonBefore> = Vec::new();
+    for &PersonFace { photo_id, face, aspect } in faces {
+        let current = recipes.get(photo_id).skin;
+        let entry = current.person_of(&face, aspect);
+        let old = entry.map(|i| current.people[i]);
+        let before = old.as_ref().map(own_level);
+        if before == Some(skin) {
+            continue;
+        }
+        let at = old.map_or(face.at, |p| p.at);
+        let new = SkinPerson { at, smooth, even };
+        recipes.edit(photo_id, |r| match entry {
+            Some(i) => r.skin.people[i] = new,
+            None => r.skin.people.push(new),
+        });
+        people.push(PersonBefore {
+            photo_id,
+            at,
+            skin: before,
+        });
+    }
+    if people.is_empty() {
+        return Ok(None);
+    }
+    write(
+        catalog,
+        &recipes,
+        &format!("Da một người {smooth:.0} / {even:.0}, nhiều ảnh"),
+    )
+    .await?;
+    let changed = recipes.changed_ids();
+    let meta = BatchMeta {
+        skin,
+        before: Vec::new(),
+        people,
+    };
+    start(catalog, runner, meta, &changed).await
+}
+
+/// Mức riêng của một người.
+fn own_level(p: &SkinPerson) -> SkinLevel {
+    SkinLevel {
+        smooth: p.smooth,
+        even: p.even,
+    }
+}
+
+/// Ghi lượt áp và xếp hàng dựng bản đồ da cho các ảnh `changed` (recipe đã ghi xong).
+async fn start(
+    catalog: &Catalog,
+    runner: &JobRunner,
+    meta: BatchMeta,
+    changed: &[PhotoId],
+) -> Result<Option<SkinBatchReport>, String> {
     // Mức 0 không cần bản đồ da.
-    let jobs: Vec<NewJob> = before
+    let jobs: Vec<NewJob> = changed
         .iter()
-        .filter(|_| skin.is_active())
-        .map(|p| {
-            let payload = SkinMapPayload { photo_id: p.photo_id };
+        .filter(|_| meta.skin.is_active())
+        .map(|&photo_id| {
+            let payload = SkinMapPayload { photo_id };
             NewJob::new(
                 JOB_SKIN_MAP,
                 ResourceClass::Cpu,
@@ -202,7 +308,7 @@ pub async fn apply(
             .with_priority(SKIN_MAP_PRIORITY)
         })
         .collect();
-    let meta = serde_json::to_value(BatchMeta { skin, before }).map_err(|e| e.to_string())?;
+    let meta = serde_json::to_value(meta).map_err(|e| e.to_string())?;
     let (id, _) = runner
         .enqueue_group(GROUP_SKIN, &meta, &jobs)
         .await
@@ -227,6 +333,16 @@ pub async fn undo(catalog: &Catalog, runner: &JobRunner, id: JobGroupId) -> Resu
     for p in &meta.before {
         if recipes.get(p.photo_id).skin.level() == meta.skin {
             recipes.edit(p.photo_id, |r| r.skin.set_level(p.skin));
+        }
+    }
+    for p in &meta.people {
+        let people = recipes.get(p.photo_id).skin.people;
+        let entry = people.iter().position(|e| e.at == p.at && own_level(e) == meta.skin);
+        if let Some(i) = entry {
+            recipes.edit(p.photo_id, |r| match p.skin {
+                Some(SkinLevel { smooth, even }) => (r.skin.people[i].smooth, r.skin.people[i].even) = (smooth, even),
+                None => drop(r.skin.people.remove(i)),
+            });
         }
     }
     write(catalog, &recipes, "Hoàn tác da hàng loạt").await?;
@@ -288,6 +404,14 @@ async fn recipe_of(catalog: &Catalog, id: PhotoId) -> Result<pa_color::EditRecip
     }
 }
 
+/// Hai mức đưa về giá trị hợp lệ của thanh trượt.
+fn valid(skin: SkinLevel) -> SkinLevel {
+    SkinLevel {
+        smooth: level(skin.smooth),
+        even: level(skin.even),
+    }
+}
+
 /// Mức hợp lệ của thanh trượt: số nguyên 0..=100.
 fn level(value: f32) -> f32 {
     if value.is_finite() {
@@ -324,7 +448,8 @@ async fn report(catalog: &Catalog, group: JobGroup) -> Result<Option<SkinBatchRe
         batch_id: group.id,
         created_at: group.created_at,
         skin: meta.skin,
-        changed: meta.before.len(),
+        person: !meta.people.is_empty(),
+        changed: meta.before.len() + meta.people.len(),
         total: counts.total(),
         completed: c.done + c.failed + c.cancelled,
         no_face: counts.outcomes.get(NO_FACE).copied().unwrap_or(0),

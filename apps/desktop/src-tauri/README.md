@@ -23,15 +23,17 @@ Rust shell của app desktop (crate `pa-desktop`, thuộc Cargo workspace gốc)
 | `src/develop.rs`            | tạo & cache đĩa `WorkingImage` (RGBA16F Rec.2020, đã khôi phục vùng cháy) từ `pa-raw` + `pa-color`; dựng mask Highlights / Shadows. Cache tối đa 20 GB và không quá nửa chỗ còn dành được (`fs4` đọc dung lượng trống), đầy thì bỏ ảnh lâu không mở nhất |
 | `src/skin.rs`               | làm mịn da: dựng bản đồ da của một ảnh khi cần (tìm da qua AI + `pa-retouch`), lưu `cache/skin/`; preview và bản xuất dùng chung. Test `skin_report` đo và xuất thử trên ảnh thật |
 | `src/skin_batch.rs`         | áp mức da cho nhiều ảnh trong một giao dịch, rồi dựng sẵn bản đồ da bằng job `skin_map` (từng ảnh một); hoàn tác, báo cáo từng lượt |
+| `src/people.rs`             | tìm mọi ảnh có một người: job `identify_faces` tính vector từng khuôn mặt (chỉ khi người dùng yêu cầu), gom người, nhớ mặt đã xác nhận hay bỏ ra, áp mức da riêng qua `skin_batch`, xoá dữ liệu khuôn mặt. Test `people_report` đo trên một bản sao dự án |
 | `src/retouch.rs`            | xoá vật thể và bóp eo: dựng miếng vá của từng phép sửa khi cần (LaMa + `pa-retouch`), lưu `cache/retouch/` (tối đa 4 GB); nạp sẵn ảnh cỡ gốc và model khi mở công cụ. Test `retouch_report` đo và xuất thử trên ảnh thật |
 | `src/frame_server.rs`       | máy chủ HTTP loopback có token phiên (ADR-09): khung ảnh `RGBA16F`, ảnh đo `RGB9E5`, bản đồ da `RGBA8` và mask tông `RG32F` của cả hai; `/blob/` cho dữ liệu chỉ tải một lần (các vùng vừa xoá vật thể) |
 | `src/photo_codes.rs`        | tìm ảnh theo danh sách mã khách gửi (`0123, DSC_0789, 120-125`), so theo tên file; mã không chắc để người dùng chọn |
 | `src/presets.rs`            | lưu/xoá preset JSON, áp preset hàng loạt theo 05 §3, nhập preset Lightroom `.xmp`           |
+| `src/preset_upload.rs`      | gửi bản sao `.xmp` vừa nhập lên server `apps/fileapp` ở nền, mặc định bật, tắt bằng `PA_PRESET_UPLOAD=0` (đổi server: `PA_PRESET_UPLOAD_URL`) |
 | `src/sidecar.rs`            | sidecar `.pa.json` (ADR-04): ghi tay, tự ghi khi bật thiết lập dự án, tìm ảnh chưa chỉnh có sidecar và khôi phục (catalog thắng) |
 | `src/project_settings.rs`   | `ProjectSettings` gửi UI (tự ghi sidecar…), đọc/ghi bảng `project_setting` của catalog       |
 | `src/luts.rs`               | kho LUT `.cube` theo nội dung (`<project>/luts/<sha256>.cube`), tra theo `lut_ref.hash` cho preview và xuất |
-| `src/protocol.rs`           | handler giao thức `pa://` phục vụ ảnh cache nhỏ (`thumbs/`, `previews/`) theo ADR-09        |
-| `src/commands.rs`           | lệnh cho UI: `app_info`, `pick_folder`, `project_*` (gồm `project_settings_*`), `library_*` (gồm `library_sidecar_candidates`, `library_restore_sidecars`), `develop_*`, `presets_*`, `export_*`, `ai_status`, `ai_restart`, `analysis_*`, `culling_*`, `normalize_*`, `engine_status`, `engine_upgrade`, `skin_batch_*` |
+| `src/protocol.rs`           | handler giao thức `pa://` phục vụ ảnh cache nhỏ (`thumbs/`, `previews/`, `faces/`) theo ADR-09        |
+| `src/commands.rs`           | lệnh cho UI: `app_info`, `pick_folder`, `project_*` (gồm `project_settings_*`), `library_*` (gồm `library_sidecar_candidates`, `library_restore_sidecars`), `develop_*`, `presets_*`, `export_*`, `ai_status`, `ai_restart`, `analysis_*`, `culling_*`, `normalize_*`, `engine_status`, `engine_upgrade`, `skin_batch_*`, `people_*` |
 | `tauri.conf.json`           | cấu hình Tauri: cửa sổ, CSP, dev URL, icon. **Không** có `productName` (ADR-11)             |
 | `tauri.brand.conf.json`     | sinh tự động từ `config/brand.json` (`pnpm brand-config`), gitignore                        |
 | `capabilities/default.json` | quyền của cửa sổ chính                                                                      |

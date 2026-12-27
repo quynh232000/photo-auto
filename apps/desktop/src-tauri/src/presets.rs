@@ -160,8 +160,8 @@ pub async fn apply_recipe_batch(
 }
 
 /// Nhập danh sách file `.xmp` (hoặc quét đệ quy nếu đường dẫn là thư mục) và lưu thành
-/// preset JSON trong `<project>/presets/`. Trả về danh sách preset vừa nhập thành công.
-pub fn import_xmp_paths(project_root: &Path, inputs: &[PathBuf]) -> Result<Vec<PresetItem>, String> {
+/// preset JSON trong `<project>/presets/`. Trả về đường dẫn các file `.xmp` đã nhập thành công.
+pub fn import_xmp_paths(project_root: &Path, inputs: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
     let mut xmp_files = Vec::new();
     for input in inputs {
         if input.is_dir() {
@@ -183,8 +183,8 @@ pub fn import_xmp_paths(project_root: &Path, inputs: &[PathBuf]) -> Result<Vec<P
     xmp_files.sort();
 
     let mut imported = Vec::new();
-    for (idx, path) in xmp_files.iter().enumerate() {
-        if let Ok(parsed) = parse_xmp_file(path) {
+    for (idx, path) in xmp_files.into_iter().enumerate() {
+        if let Ok(parsed) = parse_xmp_file(&path) {
             // Cộng nhẹ `idx` vào timestamp để tránh trùng tên file khi nhập nhanh nhiều preset.
             let ts = now_ms() + idx as i64;
             let item = PresetItem {
@@ -197,7 +197,7 @@ pub fn import_xmp_paths(project_root: &Path, inputs: &[PathBuf]) -> Result<Vec<P
             let dest = presets_dir(project_root).join(format!("{}.json", item.id));
             let bytes = serde_json::to_vec_pretty(&item).map_err(|e| e.to_string())?;
             write_atomic_json(&dest, &bytes)?;
-            imported.push(item);
+            imported.push(path);
         }
     }
     Ok(imported)

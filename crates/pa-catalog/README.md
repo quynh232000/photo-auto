@@ -8,7 +8,7 @@ Catalog SQLite của **một dự án** ([ADR-04](../../docs/design/01-architect
 <thư mục dự án>/
   catalog.db (+ -wal, -shm)   SQLite WAL, foreign keys, busy_timeout 5 s
   cache/thumbs/  cache/previews/  cache/develop/  cache/normalize/  cache/skin/
-  cache/retouch/
+  cache/retouch/  cache/faces/
   masks/
 ```
 
@@ -22,7 +22,7 @@ Catalog SQLite của **một dự án** ([ADR-04](../../docs/design/01-architect
 | Cờ/sao/nhãn | `set_flag(ids, flag, source)` (AI không đè cờ người dùng), `set_rating(ids, 0..5)`, `set_color_label(ids, label)` |
 | Recipe | `recipe(id)`, `recipes()` (mọi ảnh đã chỉnh), `save_recipe(id, schema_version, engine_version, json, label)` (+1 mục lịch sử), `save_recipes(&[NewRecipe], label, merge_within)` (cả lô trong một giao dịch, gộp mục lịch sử liền nhau cùng nhãn), `recipe_engines()` (số recipe theo `engine_version`), `history(id)`, `history_recipe(id, seq)`, `unedited_photos()` (ảnh chưa có recipe, để đề xuất khôi phục sidecar) |
 | Thiết lập dự án | `setting::<T>(key)`, `set_setting(key, &value)`: khoá → JSON, tầng app định nghĩa khoá (vd. `sidecar.autoWrite`) |
-| Phân tích AI | `save_analyses(&[NewAnalysis])` (thêm/thay theo `(ảnh, kind, model_ref)`), `analyses(id)`, `analyses_of_kind(kind, model_ref)`, `photos_missing_analysis(keys, filter)`, `analysis_progress(keys, filter)`; kết quả hợp lệ khi `input_hash` = `file_hash` |
+| Phân tích AI | `save_analyses(&[NewAnalysis])` (thêm/thay theo `(ảnh, kind, model_ref)`), `analyses(id)`, `analyses_of_kind(kind, model_ref)`, `photos_missing_analysis(keys, filter)`, `analysis_progress(keys, filter)`, `erase_analyses(kind)` (ghi đè nội dung cũ); kết quả hợp lệ khi `input_hash` = `file_hash` |
 | AI Culling | `replace_culling(bursts, scores, scorer_ref)` (thay toàn bộ + áp cờ, một giao dịch; không đè quyết định của người dùng), `clear_ai_flags()`, `scores()`, `burst_photos(id)`; lọc lưới bằng `PhotoFilter { min_score, collapse_bursts }` |
 | Bộ sưu tập | `collections()` (kèm số ảnh), `create_collection(name, ids)` (tên duy nhất), `add_to_collection`, `remove_from_collection`, `delete_collection` (ảnh giữ nguyên); lọc lưới bằng `PhotoFilter { collection_id }` |
 | Smart Normalize | `scenes()` (cảnh kèm ảnh, theo thứ tự chụp), `replace_scenes(remove, put, recipes, label, merge_within)`: mọi thay đổi về cảnh cùng recipe của ảnh trong một giao dịch |

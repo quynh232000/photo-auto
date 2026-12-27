@@ -29,6 +29,7 @@ import {
   defaultRecipe,
   type EditRecipe,
   retouchOf,
+  type SkinFace,
   type SkinLevel,
   skinOf,
 } from "@photo-auto/gl-pipeline";
@@ -44,7 +45,11 @@ import {
 } from "@/core/lib/recipe-clipboard";
 import { isTyping } from "@/core/lib/shortcuts";
 import { EngineBanner, engineKeys } from "@/modules/engine";
-import { SkinBatchDialog } from "@/modules/skin-batch";
+import {
+  PersonSkinDialog,
+  type PersonSkinDialogProps,
+  SkinBatchDialog,
+} from "@/modules/skin-batch";
 import {
   applyToScene,
   deletePreset,
@@ -54,6 +59,7 @@ import {
   listPresets,
   listProjectPhotos,
   loadHistoryRecipe,
+  onPresetUploaded,
   savePreset,
   saveRecipe,
   writeSidecar,
@@ -129,6 +135,7 @@ export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
   const [filter, setFilter] = useState<FilmstripFilter>("all");
   /** Hộp thoại áp mức da cho nhiều ảnh đang mở, với mức của ảnh lúc bấm. */
   const [skinBatch, setSkinBatch] = useState<{ photoId: number; skin: SkinLevel } | null>(null);
+  const [personSkin, setPersonSkin] = useState<Omit<PersonSkinDialogProps, "onClose"> | null>(null);
   /** Hướng chuyển ảnh gần nhất: ảnh kề phía đó được tải sẵn trước. */
   const [direction, setDirection] = useState<1 | -1>(1);
 
@@ -148,6 +155,14 @@ export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
     setToast(msg);
     window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 2400);
   }, []);
+
+  // Gửi preset lên server chạy nền ở Rust: chỉ báo khi lỗi, gửi được thì im lặng.
+  useEffect(() => {
+    const unsubscribe = onPresetUploaded(({ sent, total, error }) => {
+      if (error) showToast(`Gửi preset lên server: được ${sent}/${total}, lỗi: ${error}`);
+    });
+    return () => void unsubscribe.then((off) => off());
+  }, [showToast]);
 
   // ── Dữ liệu ──
   const recipeQuery = useQuery({
@@ -300,21 +315,28 @@ export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
   /**
    * Mở hộp thoại áp mức da cho nhiều ảnh. Lưu trước, để mức của ảnh này cũng được tính là đã áp; đóng công cụ đang mở,
    * vì phím của nó sẽ tranh với hộp thoại.
+   * @param open mở hộp thoại nào, sau khi đã lưu
    */
-  const openSkinBatch = async () => {
+  const openSkinDialog = async (open: () => void) => {
     const store = useDevelopStore.getState();
     if (store.cropMode) store.finishCrop();
     if (store.retouchMode) store.finishRetouch();
     if (store.waistMode) store.finishWaist();
     try {
       await flush();
-      // Mức riêng gắn với từng khuôn mặt của ảnh này, không mang sang ảnh khác được.
-      const { smooth, even } = skinOf(useDevelopStore.getState().recipe);
-      setSkinBatch({ photoId, skin: { smooth, even } });
+      open();
     } catch {
       // `flush` đã báo lỗi lưu.
     }
   };
+  const openSkinBatch = () =>
+    openSkinDialog(() => {
+      // Chỉ mang mức chung: mức riêng đi theo từng người, qua hộp thoại kia.
+      const { smooth, even } = skinOf(useDevelopStore.getState().recipe);
+      setSkinBatch({ photoId, skin: { smooth, even } });
+    });
+  const openPersonSkin = ({ at }: SkinFace, skin: SkinLevel) =>
+    openSkinDialog(() => setPersonSkin({ of: { photoId, at }, skin }));
 
   /** Chuyển sang ảnh khác. */
   const goToPhoto = useCallback(
@@ -520,6 +542,7 @@ export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
             sourceSize={sourceSize}
             onApplyToScene={() => void applyEditsToScene()}
             onApplySkin={() => void openSkinBatch()}
+            onApplyPersonSkin={(face, skin) => void openPersonSkin(face, skin)}
             photo={photo ?? null}
           />
         )}
@@ -536,6 +559,7 @@ export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
           onStep={stepPhoto}
         />
       )}
+      {personSkin ? <PersonSkinDialog {...personSkin} onClose={() => setPersonSkin(null)} /> : null}
       {skinBatch ? <SkinBatchDialog from={skinBatch} onClose={() => setSkinBatch(null)} /> : null}
     </div>
   );

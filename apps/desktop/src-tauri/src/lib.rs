@@ -19,7 +19,9 @@ mod measure;
 mod normalize;
 #[cfg(test)]
 mod normalize_report;
+mod people;
 mod photo_codes;
+mod preset_upload;
 mod presets;
 mod project_settings;
 mod protocol;
@@ -127,6 +129,12 @@ pub fn run() {
             commands::skin_batch_cancel,
             commands::skin_batch_retry,
             commands::skin_batch_reports,
+            commands::people_status,
+            commands::people_identify,
+            commands::people_stop,
+            commands::people_find,
+            commands::people_apply,
+            commands::people_forget,
         ])
         .build(tauri::generate_context!())
         .expect("không khởi tạo được ứng dụng Tauri");

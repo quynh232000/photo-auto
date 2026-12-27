@@ -23,7 +23,7 @@ Công cụ Cắt & Xoay: kéo cạnh/góc để đổi khung (`Shift` giữ tỉ
 
 - Mục **Da** có hai thanh: **Làm mịn** (vết thâm, loang sáng tối, bớt lỗ chân lông) và **Đều màu** (mảng đỏ, vàng). Chỉ đổi da của người có khuôn mặt trong ảnh; mắt, lông mày, môi, tóc, áo giữ nguyên.
 - Vùng da tính một lần cho mỗi ảnh ở Rust (`develop_skin_map`), kết quả nằm trong cache của dự án và bản xuất dùng lại đúng file đó. Rê chuột vào mục là bắt đầu tính, nên khi kéo thường đã xong. Kéo thanh trượt chỉ vẽ lại trên GPU.
-- Nút **Áp cho nhiều ảnh…** mở hộp thoại của [`skin-batch`](../skin-batch/README.md): đưa mức của ảnh này sang ảnh cùng cảnh, ảnh đã Giữ hoặc cả dự án.
+- Nút **Áp cho nhiều ảnh…** mở hộp thoại của [`skin-batch`](../skin-batch/README.md): đưa mức của ảnh này sang ảnh cùng cảnh, ảnh đã Giữ hoặc cả dự án. Khi đang chọn một người, nút là **Áp cho người này ở mọi ảnh…**: tìm người đó trong cả dự án, xem lại rồi áp cùng mức.
 - **Từng người:** nút trên thanh tiêu đề của mục. Chọn người bằng ảnh đại diện hoặc bấm vào khuôn mặt trên ảnh, rồi hai thanh trượt chỉnh riêng người đó; ai chưa có mức riêng thì theo mức chung. `Esc` để thôi. Tự tắt khi sang ảnh khác.
 - Lưu trong `recipe.skin`, mức riêng ở `recipe.skin.people` theo vị trí khuôn mặt. Áp preset không đụng tới; sao chép/dán chỉnh sửa chỉ mang mức chung, ảnh nhận giữ mức riêng của nó.
 
