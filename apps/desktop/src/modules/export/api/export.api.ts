@@ -3,7 +3,7 @@
  * Lệnh IPC phục vụ màn hình Xuất ảnh hàng loạt.
  */
 import { command } from "@/core/ipc";
-import type { ExportBatchReport, ExportProfile } from "../types";
+import type { ExportBatchReport, ExportCollection, ExportProfile } from "../types";
 
 /** Mở hộp thoại chọn thư mục đích. */
 export const pickExportFolder = () =>
@@ -16,12 +16,26 @@ export const pickExportFolder = () =>
  */
 export async function fetchPhotoIds(scope: "pick" | "rated" | "all"): Promise<number[]> {
   const filter = scope === "pick" ? { flag: "pick" } : scope === "rated" ? { minRating: 1 } : {};
+  return listPhotoIds(filter);
+}
+
+/** Id các ảnh khớp bộ lọc của `library_list_photos` (tối đa 5000). */
+async function listPhotoIds(filter: Record<string, unknown>): Promise<number[]> {
   const page = await command<{ items: Array<{ id: number }>; total: number }>(
     "library_list_photos",
     { filter, page: { offset: 0, limit: 5000 } },
   );
   return page.items.map((p) => p.id);
 }
+
+/**
+ * Id ảnh của một bộ sưu tập, theo thứ tự chụp.
+ * @param collectionId bộ sưu tập
+ */
+export const fetchCollectionPhotoIds = (collectionId: number) => listPhotoIds({ collectionId });
+
+/** Các bộ sưu tập của dự án, cũ nhất trước. */
+export const listExportCollections = () => command<ExportCollection[]>("library_collections");
 
 /** Kiểm tra dự án đang mở (`null` nếu chưa mở). */
 export const getOpenProject = () =>

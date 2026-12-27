@@ -31,6 +31,9 @@ pub enum CatalogError {
     /// Recipe hoặc giá trị thiết lập không phải JSON hợp lệ, hoặc không tuần tự hoá được.
     #[error("json: {0}")]
     Json(#[from] serde_json::Error),
+    /// Đã có bộ sưu tập cùng tên.
+    #[error("name already used: {0}")]
+    DuplicateName(String),
     /// Bản ghi không tồn tại (vd. id ảnh sai).
     #[error("{0} not found")]
     Missing(&'static str),

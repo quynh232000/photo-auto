@@ -55,6 +55,14 @@ export interface ExportMetadataOptions {
   software: string;
 }
 
+/** Bộ sưu tập có thể chọn để xuất (phần cần dùng của `Collection` ở `pa-catalog`). */
+export interface ExportCollection {
+  /** Định danh. */
+  id: number;
+  /** Tên. */
+  name: string;
+}
+
 /** Lỗi của một ảnh trong lô xuất. */
 export interface ExportPhotoError {
   /** Ảnh lỗi (`null` nếu không đọc được payload). */

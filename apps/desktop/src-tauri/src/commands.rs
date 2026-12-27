@@ -17,6 +17,7 @@ use crate::measure::{self, MeasureProgress, MeasureStarted};
 use crate::normalize::{
     self, NormalizeOverview, NormalizeSettings, NormalizeSummary, ReferenceSummary, ScenePatch, ScenePhotos,
 };
+use crate::photo_codes::{self, CodeReport};
 use crate::presets::{self, PresetItem};
 use crate::project_settings::{self, ProjectSettings, ProjectSettingsPatch};
 use crate::retouch::{self, FramePatches, Region, Retouched};
@@ -25,8 +26,8 @@ use crate::skin;
 use crate::skin_batch::{self, SkinBatchReport, SkinTargets};
 use crate::state::{AppState, OpenProjectInfo};
 use pa_catalog::{
-    ColorLabel, Flag, FlagSource, HistoryEntry, JobCounts, JobGroupId, Page, Photo, PhotoFilter, PhotoId, Source,
-    SourceId, StoredRecipe,
+    CatalogError, Collection, CollectionId, ColorLabel, Flag, FlagSource, HistoryEntry, JobCounts, JobGroupId, Page,
+    Photo, PhotoFilter, PhotoId, Source, SourceId, StoredRecipe,
 };
 use pa_color::{EditRecipe, Engine, Lut3D, RetouchOp, SCHEMA_VERSION, SkinLevel};
 use pa_render::ExportProfile;
@@ -251,6 +252,74 @@ pub async fn library_set_color_label(
 ) -> Result<u64, String> {
     let catalog = state.catalog().await?;
     catalog.set_color_label(&ids, label).await.map_err(|e| e.to_string())
+}
+
+/// Tìm ảnh theo danh sách mã khách gửi (`text`), so theo tên file của mọi ảnh trong dự án.
+#[tauri::command]
+pub async fn library_match_codes(state: State<'_, AppState>, text: String) -> Result<CodeReport, String> {
+    let catalog = state.catalog().await?;
+    let photos = catalog
+        .photos(&PhotoFilter::default())
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(photo_codes::match_codes(&text, &photos))
+}
+
+/// Các bộ sưu tập của dự án kèm số ảnh, cũ nhất trước.
+#[tauri::command]
+pub async fn library_collections(state: State<'_, AppState>) -> Result<Vec<Collection>, String> {
+    let catalog = state.catalog().await?;
+    catalog.collections().await.map_err(|e| e.to_string())
+}
+
+/// Tạo bộ sưu tập `name` gồm các ảnh `ids`; trả id. Lỗi khi tên rỗng hoặc đã dùng.
+#[tauri::command]
+pub async fn library_create_collection(
+    state: State<'_, AppState>,
+    name: String,
+    ids: Vec<PhotoId>,
+) -> Result<CollectionId, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("Chưa đặt tên bộ sưu tập".to_string());
+    }
+    let catalog = state.catalog().await?;
+    catalog.create_collection(name, &ids).await.map_err(|e| match e {
+        CatalogError::DuplicateName(name) => format!("Đã có bộ sưu tập \"{name}\""),
+        e => e.to_string(),
+    })
+}
+
+/// Thêm ảnh vào bộ sưu tập; trả số ảnh mới thêm.
+#[tauri::command]
+pub async fn library_add_to_collection(
+    state: State<'_, AppState>,
+    id: CollectionId,
+    ids: Vec<PhotoId>,
+) -> Result<u64, String> {
+    let catalog = state.catalog().await?;
+    catalog.add_to_collection(id, &ids).await.map_err(|e| e.to_string())
+}
+
+/// Bỏ ảnh khỏi bộ sưu tập (ảnh vẫn ở trong dự án); trả số ảnh đã bỏ.
+#[tauri::command]
+pub async fn library_remove_from_collection(
+    state: State<'_, AppState>,
+    id: CollectionId,
+    ids: Vec<PhotoId>,
+) -> Result<u64, String> {
+    let catalog = state.catalog().await?;
+    catalog
+        .remove_from_collection(id, &ids)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Xoá bộ sưu tập, ảnh giữ nguyên; trả `false` nếu không có.
+#[tauri::command]
+pub async fn library_delete_collection(state: State<'_, AppState>, id: CollectionId) -> Result<bool, String> {
+    let catalog = state.catalog().await?;
+    catalog.delete_collection(id).await.map_err(|e| e.to_string())
 }
 
 /// Thống kê số job theo trạng thái trong dự án đang mở.
