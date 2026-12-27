@@ -18,6 +18,9 @@ pub enum ExportFormat {
     },
     /// TIFF 16-bit không mất dữ liệu (sRGB 16-bit).
     Tiff16,
+    /// Chép nguyên file gốc (RAW), không render ([`crate::copy_original`]). Chỉ mẫu tên và chính sách
+    /// trùng tên có tác dụng; các mục còn lại của [`ExportProfile`] bị bỏ qua.
+    Original,
 }
 
 impl Default for ExportFormat {
@@ -27,11 +30,12 @@ impl Default for ExportFormat {
 }
 
 impl ExportFormat {
-    /// Phần mở rộng file tương ứng.
-    pub fn extension(self) -> &'static str {
+    /// Phần mở rộng của file render; `None` với [`Self::Original`] (giữ phần mở rộng của file gốc).
+    pub fn extension(self) -> Option<&'static str> {
         match self {
-            Self::Jpeg { .. } => "jpg",
-            Self::Tiff16 => "tif",
+            Self::Jpeg { .. } => Some("jpg"),
+            Self::Tiff16 => Some("tif"),
+            Self::Original => None,
         }
     }
 }
@@ -90,6 +94,15 @@ pub enum PlannedOutput {
     Skip(PathBuf),
 }
 
+/// Tên file đích `<stem>.<ext>`; bỏ dấu chấm khi `ext` rỗng (file gốc không có phần mở rộng).
+fn file_name(stem: &str, ext: &str) -> String {
+    if ext.is_empty() {
+        stem.to_string()
+    } else {
+        format!("{stem}.{ext}")
+    }
+}
+
 /// Ghép mẫu tên `profile.name_template` cho một ảnh, loại ký tự cấm trong tên file.
 fn render_stem(source_path: &Path, seq: usize, profile: &ExportProfile) -> Result<String> {
     let orig_stem = source_path.file_stem().and_then(|s| s.to_str()).unwrap_or("photo");
@@ -136,12 +149,13 @@ pub fn plan_output_paths(
     sources: &[(&Path, usize)],
     profile: &ExportProfile,
 ) -> Result<Vec<PlannedOutput>> {
-    let ext = profile.format.extension();
     let mut reserved: HashSet<String> = HashSet::with_capacity(sources.len());
     let mut out = Vec::with_capacity(sources.len());
     for &(source, seq) in sources {
         let stem = render_stem(source, seq, profile)?;
-        let base = dest_dir.join(format!("{stem}.{ext}"));
+        let source_ext = || source.extension().and_then(|e| e.to_str()).unwrap_or_default();
+        let ext = profile.format.extension().unwrap_or_else(source_ext);
+        let base = dest_dir.join(file_name(&stem, ext));
         let base_key = base.to_string_lossy().to_lowercase();
         let in_batch = reserved.contains(&base_key);
         if !in_batch {
@@ -158,7 +172,7 @@ pub fn plan_output_paths(
         }
         let mut chosen = None;
         for n in 1..=9999 {
-            let candidate = dest_dir.join(format!("{stem}_{n}.{ext}"));
+            let candidate = dest_dir.join(file_name(&format!("{stem}_{n}"), ext));
             let key = candidate.to_string_lossy().to_lowercase();
             if !reserved.contains(&key) && !candidate.exists() {
                 reserved.insert(key);
@@ -168,7 +182,8 @@ pub fn plan_output_paths(
         }
         let Some(path) = chosen else {
             return Err(RenderError::InvalidConfig(format!(
-                "Quá nhiều file trùng tên cho {stem}.{ext}"
+                "Quá nhiều file trùng tên cho {}",
+                file_name(&stem, ext)
             )));
         };
         out.push(PlannedOutput::Write(path));
@@ -215,5 +230,25 @@ mod tests {
         };
         let p = plan_output_paths(dir.path(), &[(a, 7)], &tpl).expect("plan");
         assert_eq!(name(&p[0]), "w:Cưới_0007.jpg");
+    }
+
+    /// Chép file gốc: mỗi file giữ phần mở rộng của mình, hai file khác đuôi không coi là trùng tên.
+    #[test]
+    fn originals_keep_their_own_extension() {
+        let dir = tempdir().expect("tempdir");
+        let sources = [
+            Path::new("D:/Thẻ 1/IMG_0001.ARW"),
+            Path::new("D:/Thẻ 2/IMG_0001.arw"),
+            Path::new("D:/Thẻ 2/IMG_0001.CR3"),
+        ];
+        let refs: Vec<_> = sources.iter().enumerate().map(|(i, p)| (*p, i + 1)).collect();
+        let profile = ExportProfile {
+            format: ExportFormat::Original,
+            ..ExportProfile::default()
+        };
+        let planned = plan_output_paths(dir.path(), &refs, &profile).expect("plan");
+        let expected =
+            ["IMG_0001.ARW", "IMG_0001_1.arw", "IMG_0001.CR3"].map(|n| PlannedOutput::Write(dir.path().join(n)));
+        assert_eq!(planned, expected);
     }
 }

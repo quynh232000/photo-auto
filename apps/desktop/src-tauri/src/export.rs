@@ -13,6 +13,8 @@
 //!   tham chiếu LUT không có trong dự án bị báo lỗi, không xuất sai màu so với preview.
 //! - **Xoá vật thể, bóp eo:** dùng đúng miếng vá của màn Chỉnh màu ([`crate::retouch`]); thiếu thì dựng ngay trong job, không
 //!   dựng được thì báo lỗi chứ không xuất ảnh còn nguyên vật đó.
+//! - **File gốc** (`ExportFormat::Original`): chép nguyên file RAW, không áp chỉnh sửa nào. Không cho chép vào
+//!   thư mục đang chứa ảnh gốc của dự án, để chính sách "Ghi đè" không bao giờ đè lên ảnh gốc.
 //! - **Làm mịn da:** dùng đúng bản đồ da của màn Chỉnh màu ([`crate::skin`]); ảnh chưa có thì dựng ngay trong job.
 //!   Không dựng được (thiếu model, AI lỗi) thì ảnh đó báo lỗi, không lặng lẽ xuất bản chưa làm mịn.
 
@@ -22,15 +24,16 @@ use crate::develop::source_error;
 use crate::luts::LutCache;
 use crate::retouch::{self, Retouched};
 use crate::skin;
-use pa_catalog::{Catalog, DecodeSupport, JobGroup, JobGroupId, JobStatus, Photo, PhotoId};
+use pa_catalog::{Catalog, DecodeSupport, JobGroup, JobGroupId, JobStatus, Photo, PhotoFilter, PhotoId};
 use pa_color::{EditRecipe, Lut3D, NOMINAL_BASELINE_EV, RetouchOp, SkinMap};
 use pa_jobs::{JobContext, JobError, JobRunner, NewJob, ResourceClass};
 use pa_render::{
-    ConflictPolicy, ExportProfile, PhotoLayers, PlannedOutput, plan_output_paths, render_jpeg_to_file,
-    render_raw_to_file,
+    ConflictPolicy, ExportFormat, ExportProfile, PhotoLayers, PlannedOutput, copy_original, plan_output_paths,
+    render_jpeg_to_file, render_raw_to_file,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -120,7 +123,7 @@ pub struct ExportBatchReport {
 /// - `dest_dir`: thư mục đích (tạo nếu chưa có).
 ///
 /// # Errors
-/// Không tạo được thư mục đích, ảnh không có trong catalog, mẫu tên không hợp lệ, lỗi catalog.
+/// Không tạo được thư mục đích, chép file gốc vào thư mục đang chứa ảnh gốc, ảnh không có trong catalog, mẫu tên không hợp lệ, lỗi catalog.
 pub async fn enqueue_export_batch(
     runner: &JobRunner,
     catalog: &Catalog,
@@ -135,6 +138,10 @@ pub async fn enqueue_export_batch(
     for &id in &photo_ids {
         let photo = catalog.photo(id).await.map_err(|e| format!("Ảnh #{}: {e}", id.0))?;
         sources.push(PathBuf::from(photo.source_path));
+    }
+    let copies_originals = profile.format == ExportFormat::Original;
+    if copies_originals {
+        reject_source_folder(catalog, &dest).await?;
     }
     // Lập kế hoạch có kiểm tra file tồn tại trên đĩa (hàng nghìn lần `exists`): chạy ngoài luồng async.
     let planned = {
@@ -159,7 +166,11 @@ pub async fn enqueue_export_batch(
             };
             NewJob::new(
                 JOB_EXPORT_PHOTO,
-                ResourceClass::Cpu,
+                if copies_originals {
+                    ResourceClass::Io
+                } else {
+                    ResourceClass::Cpu
+                },
                 serde_json::to_value(&payload).unwrap_or_default(),
             )
             .with_priority(5)
@@ -175,12 +186,45 @@ pub async fn enqueue_export_batch(
     Ok(group)
 }
 
-/// Handler job [`JOB_EXPORT_PHOTO`]: render một ảnh tới đường dẫn đã lập.
+/// Báo lỗi nếu `dest` (đã tồn tại) là thư mục đang chứa ảnh gốc của bất kỳ ảnh nào trong dự án, kể cả ảnh
+/// không nằm trong lô. So đường dẫn thật, nên khác hoa thường hay đi qua liên kết vẫn nhận ra.
+async fn reject_source_folder(catalog: &Catalog, dest: &Path) -> Result<(), String> {
+    let photos = catalog
+        .photos(&PhotoFilter::default())
+        .await
+        .map_err(|e| e.to_string())?;
+    let dest = dest.to_path_buf();
+    let holds_originals = tokio::task::spawn_blocking(move || {
+        let folders: HashSet<&Path> = photos
+            .iter()
+            .filter_map(|p| Path::new(&p.source_path).parent())
+            .collect();
+        let dest = std::fs::canonicalize(&dest)?;
+        // Thư mục nguồn không còn (ổ rời đã rút) thì không thể trùng thư mục đích đang có.
+        Ok::<_, std::io::Error>(
+            folders
+                .into_iter()
+                .filter_map(|f| std::fs::canonicalize(f).ok())
+                .any(|f| f == dest),
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())?;
+    if holds_originals {
+        return Err(
+            "Thư mục này đang chứa ảnh gốc của dự án. Hãy chọn thư mục khác hoặc đặt vào thư mục con.".to_string(),
+        );
+    }
+    Ok(())
+}
+
+/// Handler job [`JOB_EXPORT_PHOTO`]: render một ảnh (hoặc chép file gốc) tới đường dẫn đã lập.
 ///
 /// Ghi `result` = `{"outcome": "written" | "skipped", "path": …}`.
 ///
 /// # Errors
-/// [`JobError::fatal`] khi đọc catalog, tra LUT, dựng miếng vá, dựng bản đồ da hoặc render lỗi; [`JobError::Cancelled`] khi bị huỷ.
+/// [`JobError::fatal`] khi đọc catalog, tra LUT, dựng miếng vá, dựng bản đồ da, render hoặc chép file lỗi; [`JobError::Cancelled`] khi bị huỷ.
 pub fn run_export_photo(
     catalog: &Catalog,
     luts: &Mutex<LutCache>,
@@ -208,6 +252,12 @@ pub fn run_export_photo(
     let photo = ctx
         .block_on(catalog.photo(photo_id))
         .map_err(|e| JobError::fatal(format!("Ảnh #{}: {e}", photo_id.0)))?;
+    if payload.profile.format == ExportFormat::Original {
+        copy_original(Path::new(&photo.source_path), &dest_path)
+            .map_err(|e| JobError::fatal(format!("{}: {}", photo.source_path, source_error(&e))))?;
+        ctx.set_result(json!({ "outcome": "written", "path": dest_path }));
+        return Ok(());
+    }
     let recipe = match ctx
         .block_on(catalog.recipe(photo_id))
         .map_err(|e| JobError::fatal(format!("Ảnh #{}: {e}", photo_id.0)))?
@@ -392,4 +442,85 @@ pub async fn clear_finished_batches(catalog: &Catalog) -> Result<usize, String> 
         }
     }
     Ok(removed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ai::AiConfig;
+    use crate::import::start_runner;
+    use pa_catalog::{Flag, FlagSource, NewPhoto};
+    use std::sync::Arc;
+
+    /// Chép RAW của các ảnh AI đã chọn giữ: chỉ những ảnh đó có mặt ở đích, nguyên từng byte. Chép vào thư mục
+    /// ảnh gốc bị từ chối dù chọn "Ghi đè", và ảnh gốc còn nguyên.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn copies_picked_originals_but_never_into_the_source_folder() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let card = dir.path().join("Ảnh gốc");
+        std::fs::create_dir_all(&card).expect("thư mục");
+        let catalog = Catalog::create(&dir.path().join("Dự án"), "p").await.expect("dự án");
+        let source = catalog.add_source(&card).await.expect("nguồn");
+        let photos: Vec<NewPhoto> = (0..3)
+            .map(|i| {
+                let path = card.join(format!("IMG_{i}.ARW"));
+                std::fs::write(&path, format!("raw {i}")).expect("ghi");
+                NewPhoto {
+                    source_path: path.to_string_lossy().into_owned(),
+                    file_hash: format!("h{i}"),
+                    width: 60,
+                    height: 40,
+                    orientation: 1,
+                    ..NewPhoto::default()
+                }
+            })
+            .collect();
+        let ids = catalog.upsert_photos(source, &photos).await.expect("ảnh");
+        catalog
+            .set_flag(&[ids[0], ids[2]], Flag::Pick, FlagSource::Ai)
+            .await
+            .expect("cờ");
+        let picked: Vec<PhotoId> = catalog
+            .photos(&PhotoFilter {
+                flag: Some(Flag::Pick),
+                ..PhotoFilter::default()
+            })
+            .await
+            .expect("ảnh giữ")
+            .iter()
+            .map(|p| p.id)
+            .collect();
+
+        let ai = Arc::new(AiService::new(AiConfig::default()));
+        let runner = start_runner(catalog.clone(), ai).await.expect("hàng đợi");
+        let profile = ExportProfile {
+            format: ExportFormat::Original,
+            conflict: ConflictPolicy::Overwrite,
+            ..ExportProfile::default()
+        };
+        let out = card.join("Đã lọc");
+        let dest = |p: &Path| p.to_string_lossy().into_owned();
+        enqueue_export_batch(&runner, &catalog, picked.clone(), dest(&out), profile.clone())
+            .await
+            .expect("xếp lô");
+        runner.wait_idle().await.expect("chạy xong");
+
+        let report = list_export_batches(&catalog, 1).await.expect("báo cáo").remove(0);
+        assert_eq!((report.succeeded, report.failed, report.total), (2, 0, 2));
+        let mut names: Vec<_> = std::fs::read_dir(&out)
+            .expect("đích")
+            .map(|e| e.expect("file").file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["IMG_0.ARW", "IMG_2.ARW"]);
+        assert_eq!(std::fs::read(out.join("IMG_2.ARW")).expect("đọc"), b"raw 2");
+
+        // Mẫu tên có thể biến ảnh này thành tên của ảnh khác, nên cả thư mục bị từ chối.
+        let refused = enqueue_export_batch(&runner, &catalog, picked, dest(&card), profile).await;
+        assert!(refused.expect_err("phải từ chối").contains("ảnh gốc"));
+        for i in 0..3 {
+            let kept = std::fs::read(card.join(format!("IMG_{i}.ARW"))).expect("đọc");
+            assert_eq!(kept, format!("raw {i}").into_bytes());
+        }
+    }
 }

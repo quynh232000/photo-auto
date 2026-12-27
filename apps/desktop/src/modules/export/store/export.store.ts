@@ -7,7 +7,13 @@
  * Preset dựng sẵn nằm ở {@link BUILTIN_EXPORT_PRESETS}.
  */
 import { create } from "zustand";
-import type { ConflictPolicy, ExportProfile, SharpenAmount, SharpenMedium } from "../types";
+import type {
+  ConflictPolicy,
+  ExportFormat,
+  ExportProfile,
+  SharpenAmount,
+  SharpenMedium,
+} from "../types";
 
 /** Nhóm ảnh cần xuất. */
 export type ExportScope = "current" | "pick" | "rated" | "all";
@@ -18,8 +24,8 @@ export interface ExportSettings {
   destDir: string;
   /** Thư mục con bên trong `destDir` (rỗng = lưu thẳng vào `destDir`). */
   subfolder: string;
-  /** Định dạng file. */
-  format: "jpeg" | "tiff16";
+  /** Định dạng file; `"original"` chép nguyên file RAW nên bỏ qua kích thước, làm nét, metadata. */
+  format: ExportFormat["kind"];
   /** Chất lượng JPEG (1–100). */
   quality: number;
   /** Có giới hạn cạnh dài không. */
@@ -143,6 +149,21 @@ export const BUILTIN_EXPORT_PRESETS: readonly ExportPreset[] = [
       conflict: "rename",
     },
   },
+  {
+    id: "originals",
+    name: "File RAW gốc",
+    hint: "Chép nguyên file, không áp chỉnh sửa",
+    settings: {
+      format: "original",
+      quality: 95,
+      resize: false,
+      longEdge: 4096,
+      sharpen: "off",
+      sharpenAmount: "standard",
+      nameTemplate: "{name}",
+      conflict: "rename",
+    },
+  },
 ];
 
 /** Tên hiển thị của nơi xem ảnh khi làm nét đầu ra. */
@@ -203,10 +224,24 @@ function save(key: string, value: unknown): void {
   }
 }
 
+/** Dựng `ExportFormat` gửi xuống Rust từ cấu hình UI. */
+function toExportFormat(s: ExportPresetSettings): ExportFormat {
+  return s.format === "jpeg" ? { kind: "jpeg", quality: s.quality } : { kind: s.format };
+}
+
+/** Mô tả ngắn định dạng, kích thước và làm nét, dùng cho gợi ý preset và dòng tóm tắt. */
+export function describeOutput(s: ExportPresetSettings): string {
+  if (s.format === "original") return "File gốc, không áp chỉnh sửa";
+  const format = s.format === "jpeg" ? `JPEG ${s.quality}%` : "TIFF 16-bit";
+  const size = s.resize ? `cạnh dài ${s.longEdge} px` : "giữ nguyên kích thước";
+  const sharpen = s.sharpen === "off" ? "" : `, làm nét ${SHARPEN_MEDIUM_LABELS[s.sharpen]}`;
+  return `${format}, ${size}${sharpen}`;
+}
+
 /** Dựng `ExportProfile` gửi xuống Rust từ cấu hình UI. */
 export function toExportProfile(s: ExportSettings): ExportProfile {
   return {
-    format: s.format === "jpeg" ? { kind: "jpeg", quality: s.quality } : { kind: "tiff16" },
+    format: toExportFormat(s),
     maxLongEdge: s.resize ? s.longEdge : null,
     sharpenOutput: s.sharpen === "off" ? null : { medium: s.sharpen, amount: s.sharpenAmount },
     nameTemplate: s.nameTemplate.trim() || "{name}",
@@ -298,13 +333,10 @@ export const useExportStore = create<ExportState>((set, get) => ({
       copyright: _r,
       ...s
     } = get().settings;
-    const size = s.resize ? `cạnh dài ${s.longEdge} px` : "giữ nguyên kích thước";
-    const sharpen = s.sharpen === "off" ? "" : `, làm nét ${SHARPEN_MEDIUM_LABELS[s.sharpen]}`;
-    const hint = `${s.format === "jpeg" ? `JPEG ${s.quality}%` : "TIFF 16-bit"}, ${size}${sharpen}`;
     const preset: ExportPreset = {
       id: `user-${Date.now()}`,
       name,
-      hint,
+      hint: describeOutput(s),
       settings: s,
       custom: true,
     };
