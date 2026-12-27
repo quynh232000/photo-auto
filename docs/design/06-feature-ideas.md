@@ -32,6 +32,8 @@ Công sức là đánh giá tương đối, chưa ước lượng theo tuần. C
 
 **Vấn đề:** khách chốt ảnh qua Zalo bằng danh sách mã số, ảnh đã nén hoặc ảnh chụp màn hình. Studio phải dò lại từng file RAW.
 
+**Trạng thái:** bước 1 (dán danh sách mã) đã làm 2026-12-27, kết quả lưu thành bộ sưu tập ([02 W6b](./02-domain.md#w6b-khách-chốt-ảnh)). Bước 2 chưa làm.
+
 **App làm gì:**
 1. *Dán danh sách mã* (vd. `0123, 456, DSC_0789`): app so với phần số trong tên file. Hai máy có thể trùng số, khi đó hiện cả hai để người dùng chọn.
 2. *Thả ảnh khách gửi vào*: app tìm ảnh gốc theo nội dung, kể cả khi ảnh đã nén, đổi màu, bị cắt hoặc là ảnh chụp màn hình.
@@ -132,7 +134,7 @@ Thời gian trung vị 0,75–0,97 giây mỗi ảnh khi chạy 4 ảnh cùng l�
 4. **Đưa vào [kế hoạch](./03-planning.md)** sau khi chốt thứ tự. Kế hoạch có nguyên tắc không thêm tính năng giữa phase.
 
 **Cần chủ dự án quyết:**
-- Ảnh khách chọn lưu thành gì: bộ sưu tập mới hay nhãn màu? Không nên dùng cờ Pick, vì sẽ lẫn với kết quả lọc. [02](./02-domain.md#open-domain-questions-tbd) cũng đang để ngỏ câu hỏi về bộ sưu tập.
+- ~~Ảnh khách chọn lưu thành gì?~~ → **bộ sưu tập** (2026-12-27).
 - Có job nào chụp bằng 2 máy trở lên để thử tính năng 2 không?
 - Điều khoản dùng ảnh của người thử nghiệm để huấn luyện (tính năng 4).
 

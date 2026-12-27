@@ -14,6 +14,25 @@ pub struct PhotoId(pub i64);
 #[sqlx(transparent)]
 pub struct SourceId(pub i64);
 
+/// Định danh bộ sưu tập trong một catalog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, sqlx::Type)]
+#[sqlx(transparent)]
+pub struct CollectionId(pub i64);
+
+/// Bộ sưu tập: nhóm ảnh có tên do người dùng lập.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct Collection {
+    /// Định danh.
+    pub id: CollectionId,
+    /// Tên, duy nhất trong dự án.
+    pub name: String,
+    /// Thời điểm tạo (Unix ms).
+    pub created_at: i64,
+    /// Số ảnh.
+    pub photo_count: i64,
+}
+
 /// Thông tin dự án (một catalog = một dự án).
 #[derive(Debug, Clone, PartialEq, Serialize, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
@@ -199,8 +218,10 @@ pub struct PhotoFilter {
     pub source_id: Option<SourceId>,
     /// Chỉ ảnh đã chấm có điểm tổng ≥ giá trị này (0..1).
     pub min_score: Option<f64>,
+    /// Chỉ ảnh thuộc bộ sưu tập này.
+    pub collection_id: Option<CollectionId>,
     /// Thu gọn nhóm chụp liên tiếp: ẩn ảnh không phải tốt nhất nhóm, trừ ảnh đã Pick. Bỏ qua khi
-    /// có lọc cờ (người dùng đang tìm đích danh ảnh mang cờ đó).
+    /// có lọc cờ hoặc bộ sưu tập (người dùng đang tìm đích danh những ảnh đó).
     pub collapse_bursts: bool,
 }
 

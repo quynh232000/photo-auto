@@ -129,6 +129,12 @@ struct DiscoveredFile {
     is_raw: bool,
 }
 
+/// `ext` (không gồm dấu chấm, không kể hoa thường) là phần mở rộng của file ảnh app nhập được.
+pub fn is_photo_extension(ext: &str) -> bool {
+    let ext = ext.to_ascii_lowercase();
+    RAW_EXTENSIONS.contains(&ext.as_str()) || JPEG_EXTENSIONS.contains(&ext.as_str())
+}
+
 /// Phần mở rộng chữ thường của đường dẫn.
 fn ext_lower(path: &Path) -> Option<String> {
     path.extension()

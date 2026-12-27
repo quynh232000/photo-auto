@@ -23,7 +23,7 @@ Mục **Làm nét đầu ra** chọn nơi xem (Tắt / Màn hình / Giấy bóng
 | --- | --- |
 | `index.ts` | Public API: `ExportWorkspace`, `ExportDialog`, `ExportProgressDock`, `openExportDialog`, các kiểu cấu hình |
 | `types/index.ts` | Kiểu `ExportFormat`, `ConflictPolicy`, `OutputSharpen`, `ExportProfile`, `ExportMetadataOptions`, `ExportBatchReport` (khớp JSON `pa-render`/`pa-desktop`) |
-| `api/export.api.ts` | Lệnh Tauri: `export_*`, `library_list_photos` (Pick / có sao / tất cả), `pick_folder`, `reveal_folder` |
+| `api/export.api.ts` | Lệnh Tauri: `export_*`, `library_list_photos` (Pick / có sao / bộ sưu tập / tất cả), `library_collections`, `pick_folder`, `reveal_folder` |
 | `api/export.keys.ts` | Khoá React Query của module |
 | `api/use-export-batches.ts` | Hook theo dõi các lô xuất (đọc từ `catalog.db`), làm mới theo sự kiện `jobs:event` (gộp 250 ms) |
 | `store/export.store.ts` | Zustand: hộp thoại mở/đóng + ngữ cảnh, cấu hình đang soạn (gồm metadata, làm nét), preset dựng sẵn/người dùng, `SHARPEN_MEDIUM_LABELS`, `toExportProfile`, `describeOutput`, `resolveDestDir` |

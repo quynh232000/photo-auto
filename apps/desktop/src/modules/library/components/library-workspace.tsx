@@ -25,8 +25,8 @@ import { SidecarRestoreBanner } from "./sidecar-restore-banner";
 
 /** Thuộc tính của {@link LibraryWorkspace}. */
 export interface LibraryWorkspaceProps {
-  /** Mở hộp thoại Xuất (module `export`, nối ở tầng `app`). */
-  onExport: () => void;
+  /** Mở hộp thoại Xuất (module `export`, nối ở tầng `app`) cho bộ sưu tập đang xem, nếu có. */
+  onExport: (collectionId?: number) => void;
 }
 
 /** Thành phần chính của route `/library`. */

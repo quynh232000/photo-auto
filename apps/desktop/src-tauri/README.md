@@ -26,6 +26,7 @@ Rust shell của app desktop (crate `pa-desktop`, thuộc Cargo workspace gốc)
 | `src/people.rs`             | tìm mọi ảnh có một người: job `identify_faces` tính vector từng khuôn mặt (chỉ khi người dùng yêu cầu), gom người, nhớ mặt đã xác nhận hay bỏ ra, áp mức da riêng qua `skin_batch`, xoá dữ liệu khuôn mặt. Test `people_report` đo trên một bản sao dự án |
 | `src/retouch.rs`            | xoá vật thể và bóp eo: dựng miếng vá của từng phép sửa khi cần (LaMa + `pa-retouch`), lưu `cache/retouch/` (tối đa 4 GB); nạp sẵn ảnh cỡ gốc và model khi mở công cụ. Test `retouch_report` đo và xuất thử trên ảnh thật |
 | `src/frame_server.rs`       | máy chủ HTTP loopback có token phiên (ADR-09): khung ảnh `RGBA16F`, ảnh đo `RGB9E5`, bản đồ da `RGBA8` và mask tông `RG32F` của cả hai; `/blob/` cho dữ liệu chỉ tải một lần (các vùng vừa xoá vật thể) |
+| `src/photo_codes.rs`        | tìm ảnh theo danh sách mã khách gửi (`0123, DSC_0789, 120-125`), so theo tên file; mã không chắc để người dùng chọn |
 | `src/presets.rs`            | lưu/xoá preset JSON, áp preset hàng loạt theo 05 §3, nhập preset Lightroom `.xmp`           |
 | `src/preset_upload.rs`      | gửi bản sao `.xmp` vừa nhập lên server `apps/fileapp` ở nền, mặc định bật, tắt bằng `PA_PRESET_UPLOAD=0` (đổi server: `PA_PRESET_UPLOAD_URL`) |
 | `src/sidecar.rs`            | sidecar `.pa.json` (ADR-04): ghi tay, tự ghi khi bật thiết lập dự án, tìm ảnh chưa chỉnh có sidecar và khôi phục (catalog thắng) |

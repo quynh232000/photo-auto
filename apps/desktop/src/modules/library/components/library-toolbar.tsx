@@ -25,8 +25,8 @@ export interface LibraryToolbarProps {
   totalPhotos: number;
   /** Danh sách thư mục nguồn đã nhập. */
   sources: Source[];
-  /** Mở hộp thoại Xuất (module `export`, nối ở tầng `app`). */
-  onExport: () => void;
+  /** Mở hộp thoại Xuất (module `export`, nối ở tầng `app`) cho bộ sưu tập đang xem, nếu có. */
+  onExport: (collectionId?: number) => void;
 }
 
 /** Chọn thư mục rồi xếp hàng nhập; `error` là lỗi của lần gần nhất. */
@@ -90,7 +90,7 @@ export function LibraryToolbar({ project, totalPhotos, sources, onExport }: Libr
             icon="export"
             variant={readyToExport ? "primary" : "secondary"}
             disabled={total === 0}
-            onClick={onExport}
+            onClick={() => onExport(filter.collectionId)}
           >
             Xuất ảnh
           </Button>
