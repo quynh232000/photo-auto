@@ -16,7 +16,7 @@ import type {
 } from "../types";
 
 /** Nhóm ảnh cần xuất. */
-export type ExportScope = "current" | "pick" | "rated" | "all";
+export type ExportScope = "current" | "pick" | "rated" | "collection" | "all";
 
 /** Cấu hình xuất đầy đủ phía UI (dựng thành {@link ExportProfile} khi gửi xuống Rust). */
 export interface ExportSettings {
@@ -85,6 +85,8 @@ export interface ExportDialogContext {
   currentFileName?: string;
   /** Nhóm ảnh chọn sẵn khi mở. */
   scope?: ExportScope;
+  /** Bộ sưu tập chọn sẵn khi `scope` là `"collection"`. */
+  collectionId?: number;
 }
 
 /** Preset xuất dựng sẵn cho các tình huống giao ảnh hay gặp. */

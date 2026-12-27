@@ -24,6 +24,7 @@
 //! | `analysis` | kết quả phân tích AI thô theo `(ảnh, loại, model)`: [`NewAnalysis`], [`StoredAnalysis`], ảnh còn thiếu, tiến độ |
 //! | `culling` | nhóm burst + điểm chất lượng, áp đề xuất AI vào cờ: [`NewBurst`], [`NewScore`], [`StoredScore`] |
 //! | `scenes` | cảnh của Smart Normalize và giá trị từng ảnh: [`Scene`], [`ScenePhoto`], ghi cùng recipe trong một giao dịch |
+//! | `collections` | bộ sưu tập ảnh có tên: [`Collection`], tạo/thêm/bỏ/xoá |
 //! | `jobs` | lưu trữ bền của hàng đợi job nền ([`Job`], [`NewJob`]); phần chạy ở `pa-jobs` |
 //! | `model` | kiểu domain: [`Photo`], [`NewPhoto`], [`Flag`], [`StoredRecipe`]… |
 //! | `error` | [`CatalogError`] |
@@ -33,6 +34,7 @@
 
 mod analysis;
 mod catalog;
+mod collections;
 mod culling;
 mod error;
 mod jobs;
@@ -51,8 +53,8 @@ pub use jobs::{
     ResourceClass,
 };
 pub use model::{
-    ColorLabel, DecodeSupport, Flag, FlagSource, HistoryEntry, NewPhoto, Page, Photo, PhotoFilter, PhotoId, Project,
-    Source, SourceId, StoredRecipe,
+    Collection, CollectionId, ColorLabel, DecodeSupport, Flag, FlagSource, HistoryEntry, NewPhoto, Page, Photo,
+    PhotoFilter, PhotoId, Project, Source, SourceId, StoredRecipe,
 };
 pub use recipes::NewRecipe;
 pub use scenes::{Scene, ScenePhoto};

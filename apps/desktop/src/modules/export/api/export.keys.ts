@@ -11,6 +11,11 @@ export const exportKeys = {
   project: () => [...exportKeys.all, "project"] as const,
   /** Danh sách id ảnh theo nhóm. */
   ids: (scope: string) => [...exportKeys.all, "ids", scope] as const,
+  /** Các bộ sưu tập của dự án. */
+  collections: () => [...exportKeys.all, "collections"] as const,
+  /** Danh sách id ảnh của một bộ sưu tập. */
+  collectionIds: (collectionId: number | null) =>
+    [...exportKeys.all, "ids", "collection", collectionId] as const,
   /** Báo cáo các lô xuất gần nhất. */
   batches: () => [...exportKeys.all, "batches"] as const,
 };

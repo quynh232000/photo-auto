@@ -12,8 +12,10 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { Segmented } from "@/core/ui";
 import {
+  fetchCollectionPhotoIds,
   fetchPhotoIds,
   getOpenProject,
+  listExportCollections,
   pickExportFolder,
   startExportBatch,
 } from "../api/export.api";
@@ -102,6 +104,22 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
     enabled: hasProject,
   });
 
+  const collections =
+    useQuery({
+      queryKey: exportKeys.collections(),
+      queryFn: listExportCollections,
+      enabled: hasProject,
+    }).data ?? [];
+  const [chosenCollection, setChosenCollection] = useState(context.collectionId);
+  // Bộ đã chọn có thể vừa bị xoá ở Thư viện: quay về bộ mới nhất.
+  const collectionId =
+    (collections.find((c) => c.id === chosenCollection) ?? collections.at(-1))?.id ?? null;
+  const collectionQuery = useQuery({
+    queryKey: exportKeys.collectionIds(collectionId),
+    queryFn: () => (collectionId === null ? [] : fetchCollectionPhotoIds(collectionId)),
+    enabled: collectionId !== null,
+  });
+
   if (projectQuery.isPending) {
     return <div className="p-8 text-center text-[13px] text-neutral-500">Đang kiểm tra dự án…</div>;
   }
@@ -117,6 +135,7 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
     current: context.currentPhotoId ? [context.currentPhotoId] : [],
     pick: pickQuery.data ?? [],
     rated: ratedQuery.data ?? [],
+    collection: collectionQuery.data ?? [],
     all: allQuery.data ?? [],
   };
   const targetIds = scopeIds[scope];
@@ -141,7 +160,9 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
         ? "Chưa có ảnh nào được chọn giữ."
         : scope === "rated"
           ? "Chưa có ảnh nào được gắn sao."
-          : "Không có ảnh nào để xuất."
+          : scope === "collection"
+            ? "Bộ sưu tập này chưa có ảnh."
+            : "Không có ảnh nào để xuất."
       : !destDir
         ? "Chưa chọn thư mục lưu ảnh."
         : nameInvalid
@@ -256,9 +277,32 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
                   : []),
                 { value: "pick", label: "Ảnh giữ", count: scopeIds.pick.length },
                 { value: "rated", label: "Có sao", count: scopeIds.rated.length },
+                ...(collections.length > 0
+                  ? [
+                      {
+                        value: "collection" as const,
+                        label: "Bộ sưu tập",
+                        count: scopeIds.collection.length,
+                      },
+                    ]
+                  : []),
                 { value: "all", label: "Tất cả", count: scopeIds.all.length },
               ]}
             />
+            {scope === "collection" && collectionId !== null ? (
+              <select
+                aria-label="Bộ sưu tập cần xuất"
+                value={collectionId}
+                onChange={(e) => setChosenCollection(Number(e.target.value))}
+                className="bg-well mt-2 block w-60 rounded-md border border-neutral-700/70 px-2 py-1.5 text-[13px] text-neutral-200 outline-none"
+              >
+                {collections.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            ) : null}
           </Section>
 
           <Section title="Vị trí lưu">

@@ -8,5 +8,13 @@ import { LibraryWorkspace } from "@/modules/library";
 
 /** Trang thư viện ảnh. */
 export function LibraryPage() {
-  return <LibraryWorkspace onExport={() => openExportDialog({ scope: "pick" })} />;
+  return (
+    <LibraryWorkspace
+      onExport={(collectionId) =>
+        openExportDialog(
+          collectionId === undefined ? { scope: "pick" } : { scope: "collection", collectionId },
+        )
+      }
+    />
+  );
 }
