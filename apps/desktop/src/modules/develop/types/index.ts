@@ -129,3 +129,13 @@ export interface PresetItem {
   /** Thời điểm tạo (Unix ms). */
   createdAt: number;
 }
+
+/** Kết quả một lượt gửi file preset lên server (event `preset-upload:done`). */
+export interface PresetUploadReport {
+  /** Số file server đã lưu. */
+  sent: number;
+  /** Tổng số file cần gửi. */
+  total: number;
+  /** Lỗi đầu tiên; `null` khi gửi đủ. */
+  error: string | null;
+}

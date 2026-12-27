@@ -20,6 +20,7 @@ mod normalize;
 #[cfg(test)]
 mod normalize_report;
 mod people;
+mod preset_upload;
 mod presets;
 mod project_settings;
 mod protocol;

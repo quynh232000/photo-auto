@@ -59,6 +59,7 @@ import {
   listPresets,
   listProjectPhotos,
   loadHistoryRecipe,
+  onPresetUploaded,
   savePreset,
   saveRecipe,
   writeSidecar,
@@ -154,6 +155,14 @@ export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
     setToast(msg);
     window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 2400);
   }, []);
+
+  // Gửi preset lên server chạy nền ở Rust: chỉ báo khi lỗi, gửi được thì im lặng.
+  useEffect(() => {
+    const unsubscribe = onPresetUploaded(({ sent, total, error }) => {
+      if (error) showToast(`Gửi preset lên server: được ${sent}/${total}, lỗi: ${error}`);
+    });
+    return () => void unsubscribe.then((off) => off());
+  }, [showToast]);
 
   // ── Dữ liệu ──
   const recipeQuery = useQuery({

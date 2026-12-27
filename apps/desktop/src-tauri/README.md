@@ -27,6 +27,7 @@ Rust shell của app desktop (crate `pa-desktop`, thuộc Cargo workspace gốc)
 | `src/retouch.rs`            | xoá vật thể và bóp eo: dựng miếng vá của từng phép sửa khi cần (LaMa + `pa-retouch`), lưu `cache/retouch/` (tối đa 4 GB); nạp sẵn ảnh cỡ gốc và model khi mở công cụ. Test `retouch_report` đo và xuất thử trên ảnh thật |
 | `src/frame_server.rs`       | máy chủ HTTP loopback có token phiên (ADR-09): khung ảnh `RGBA16F`, ảnh đo `RGB9E5`, bản đồ da `RGBA8` và mask tông `RG32F` của cả hai; `/blob/` cho dữ liệu chỉ tải một lần (các vùng vừa xoá vật thể) |
 | `src/presets.rs`            | lưu/xoá preset JSON, áp preset hàng loạt theo 05 §3, nhập preset Lightroom `.xmp`           |
+| `src/preset_upload.rs`      | gửi bản sao `.xmp` vừa nhập lên server `apps/fileapp` ở nền, mặc định bật, tắt bằng `PA_PRESET_UPLOAD=0` (đổi server: `PA_PRESET_UPLOAD_URL`) |
 | `src/sidecar.rs`            | sidecar `.pa.json` (ADR-04): ghi tay, tự ghi khi bật thiết lập dự án, tìm ảnh chưa chỉnh có sidecar và khôi phục (catalog thắng) |
 | `src/project_settings.rs`   | `ProjectSettings` gửi UI (tự ghi sidecar…), đọc/ghi bảng `project_setting` của catalog       |
 | `src/luts.rs`               | kho LUT `.cube` theo nội dung (`<project>/luts/<sha256>.cube`), tra theo `lut_ref.hash` cho preview và xuất |
