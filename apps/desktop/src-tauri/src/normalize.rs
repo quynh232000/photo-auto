@@ -319,7 +319,7 @@ impl Inputs {
                 let value = |v: Option<f64>| v.unwrap_or(0.0) as f32;
                 Some(PhotoInput {
                     id: p.id.0,
-                    camera: format!("{} {} {}", p.camera_make, p.camera_model, color.body_serial),
+                    camera: p.camera_key(),
                     capture_time: p.capture_time,
                     ev100: ev100(value(p.aperture), value(p.shutter_s), value(p.iso)),
                     baseline_ev,

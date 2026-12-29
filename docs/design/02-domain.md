@@ -11,6 +11,7 @@
 | **Dự án** (`Project`) | Một job chụp (vd. "Cưới Hà & Nam 12/2026"). Mỗi dự án có một catalog. |
 | **Nguồn** (`Source`) | Thư mục gốc chứa file RAW/JPEG, được dự án tham chiếu ở chế độ chỉ đọc. |
 | **Ảnh** (`Photo`) | Một file gốc trong dự án cùng metadata và trạng thái của nó. RAW+JPEG cùng tên gộp thành một Ảnh. |
+| **Thân máy** (`CameraBody`) | Một chiếc máy ảnh trong dự án, nhận ra bằng hãng + dòng máy + serial. Mang **độ lệch giờ** (`offset_s`) người dùng đặt để đồng hồ các máy khớp nhau. |
 | **Embedded preview** | JPEG do máy ảnh nhúng sẵn trong file RAW, dùng cho lưới và culling. |
 | **Ảnh làm việc** (`WorkingImage`) | Bản giải mã half-size, tuyến tính, f16 của RAW, dùng cho Develop. |
 | **Cụm burst** (`BurstGroup`) | Nhóm ảnh chụp liên tiếp gần như giống nhau, tối đa một tấm được tự động Pick. |
@@ -99,7 +100,7 @@ Jobs: dùng chung cho mọi context      Licensing: cấp Entitlement cho UI/Job
 | Entity / aggregate | Thuộc tính chính | Thuộc context | Ghi chú |
 |---|---|---|---|
 | **Project** (aggregate root) | id, name, created_at, sources[], default_export_profile_id | Library | một catalog = một Project |
-| **Photo** (aggregate root) | id, project_id, source_path, sidecar_jpeg_path?, file_hash (xxh3 của phần đầu file + size + mtime), camera, lens, capture_time, iso, shutter, aperture, width, height, orientation, flag, flag_source, rating, color_label, decode_support | Library | `source_path` bất biến sau khi nhập. Chuyển file thì phải relink |
+| **Photo** (aggregate root) | id, project_id, source_path, sidecar_jpeg_path?, file_hash (xxh3 của phần đầu file + size + mtime), camera, body_serial?, lens, capture_time, iso, shutter, aperture, width, height, orientation, flag, flag_source, rating, color_label, decode_support | Library | `source_path` bất biến sau khi nhập. Chuyển file thì phải relink |
 | **Collection** | id, name (duy nhất trong dự án), created_at, photo_ids | Library | xoá bộ sưu tập không xoá ảnh |
 | **DeliveryException** | check_kind, photo_id, other_id, created_at | Library | gắn với ảnh hoặc cặp ảnh, không gắn với giá trị chỉnh |
 | **Analysis** | photo_id, kind (`embedding`, `faces`, `pose`, `matting`, `skin_mask`…), model_ref, input_hash, payload / mask_ref, created_at | Analysis | khoá duy nhất (photo_id, kind, model_ref) |
@@ -128,6 +129,11 @@ Jobs: dùng chung cho mọi context      Licensing: cấp Entitlement cho UI/Job
 5. Tự xếp hàng job Phân tích (nếu bật "tự phân tích khi nhập").
 - **Kích hoạt:** người dùng nhập thư mục / kéo thả.
 - **Kết quả:** lưới ảnh dùng được sau vài giây (hiện dần), job phân tích chạy nền.
+
+### W1b. Khớp giờ các máy
+1. Dự án có từ hai thân máy: người dùng chọn hai ảnh chụp cùng một lúc bằng hai máy, chỉ ra máy đúng giờ, app tính độ lệch của máy kia. Hoặc gõ thẳng độ lệch.
+2. Lưu thì `capture_time` của mọi ảnh máy đó đổi theo, ảnh nhập thêm sau này cũng vậy. File gốc và giờ trong EXIF của ảnh xuất giữ nguyên.
+- **Kết quả:** ảnh và cảnh của các máy xếp đúng thứ tự thời gian. Burst và cảnh không phải tính lại, vì chúng không bao giờ trộn hai máy.
 
 ### W2. AI Culling
 1. Phân tích: embedding, phát hiện mặt + landmark, độ nét toàn cục và trên mặt.

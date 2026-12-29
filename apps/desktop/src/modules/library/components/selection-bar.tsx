@@ -1,7 +1,7 @@
 /**
  * @module modules/library/components/selection-bar
  * Thanh thao tác nổi dưới lưới, hiện khi có ảnh được chọn: gắn cờ/sao/nhãn, dán chỉnh sửa, áp
- * preset, chỉnh da, thêm vào hoặc bỏ khỏi bộ sưu tập, và mở Chỉnh màu cho các ảnh đó.
+ * preset, chỉnh da, khớp giờ hai máy (khi chọn đúng hai ảnh của hai máy), thêm vào hoặc bỏ khỏi bộ sưu tập, và mở Chỉnh màu cho các ảnh đó.
  */
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
@@ -15,8 +15,10 @@ import {
   useRemoveFromCollection,
   useSaveToCollection,
 } from "../hooks/use-collections";
+import { photoCameraKey } from "../lib/clock";
 import { useLibraryStore } from "../store/library.store";
 import type { Photo } from "../types";
+import { CameraClockDialog } from "./camera-clock-dialog";
 import { PhotoMarks } from "./photo-marks";
 
 /** Thời gian hiện thông báo kết quả (ms). */
@@ -38,6 +40,8 @@ export function SelectionBar({ photos }: SelectionBarProps) {
   const [notice, setNotice] = useState<{ text: string; ok: boolean } | null>(null);
   /** Các ảnh đang chỉnh da trong hộp thoại; `null` khi hộp thoại đóng. */
   const [skinIds, setSkinIds] = useState<number[] | null>(null);
+  /** Hai ảnh đang khớp giờ trong hộp thoại; `null` khi hộp thoại đóng. */
+  const [clockPair, setClockPair] = useState<readonly [Photo, Photo] | null>(null);
   const presets = useQuery({ queryKey: ["library", "presets"], queryFn: listLibraryPresets }).data;
 
   const collectionId = useLibraryStore((s) => s.filter.collectionId);
@@ -58,6 +62,13 @@ export function SelectionBar({ photos }: SelectionBarProps) {
     const ids = new Set(selectedIds);
     return photos.filter((p) => ids.has(p.id));
   }, [photos, selectedIds]);
+  /** Đúng hai ảnh có giờ chụp, của hai máy khác nhau. */
+  const pair = useMemo(() => {
+    const [a, b] = selected;
+    if (selected.length !== 2 || !a || !b) return null;
+    if (a.captureTime === null || b.captureTime === null) return null;
+    return photoCameraKey(a) === photoCameraKey(b) ? null : ([a, b] as const);
+  }, [selected]);
   const target = activeId ?? selectedIds[0];
   if (selected.length === 0 || target === undefined) return null;
 
@@ -177,6 +188,17 @@ export function SelectionBar({ photos }: SelectionBarProps) {
               Bỏ khỏi bộ
             </Button>
           ) : null}
+          {pair ? (
+            <Button
+              variant="ghost"
+              icon="clock"
+              title="Hai ảnh này chụp cùng một lúc: dùng chúng để chỉnh đồng hồ hai máy cho khớp"
+              className="hover:bg-neutral-700"
+              onClick={() => setClockPair(pair)}
+            >
+              Khớp giờ
+            </Button>
+          ) : null}
           <Button
             variant="ghost"
             icon="face"
@@ -202,6 +224,11 @@ export function SelectionBar({ photos }: SelectionBarProps) {
           />
         </div>
       </div>
+      {clockPair ? (
+        <div className="pointer-events-auto">
+          <CameraClockDialog pair={clockPair} onClose={() => setClockPair(null)} />
+        </div>
+      ) : null}
       {skinIds ? (
         <div className="pointer-events-auto">
           <SkinBatchDialog from={{ photoIds: skinIds }} onClose={() => setSkinIds(null)} />

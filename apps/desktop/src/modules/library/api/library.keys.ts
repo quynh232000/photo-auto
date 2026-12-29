@@ -18,6 +18,8 @@ export const libraryKeys = {
   photosRoot: () => [...libraryKeys.all, "photos"] as const,
   /** Danh sách ảnh theo bộ lọc cụ thể. */
   photos: (filter: PhotoFilter) => [...libraryKeys.photosRoot(), filter] as const,
+  /** Các thân máy. Nằm dưới `photosRoot` để cùng làm mới khi có ảnh mới. */
+  cameras: () => [...libraryKeys.photosRoot(), "cameras"] as const,
   /** Số ảnh theo từng cờ, với các điều kiện lọc khác giữ nguyên. Nằm dưới `photosRoot` để cùng làm mới. */
   flagCounts: (filter: PhotoFilter) =>
     [...libraryKeys.photosRoot(), "flag-counts", filter] as const,

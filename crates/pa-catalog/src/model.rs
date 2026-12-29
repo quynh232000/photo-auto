@@ -128,6 +128,8 @@ pub struct NewPhoto {
     pub camera_make: String,
     /// Dòng máy.
     pub camera_model: String,
+    /// Serial thân máy; `Some("")` nếu file không ghi, `None` nếu chưa đọc.
+    pub body_serial: Option<String>,
     /// Ống kính.
     pub lens: String,
     /// Thời điểm chụp (Unix giây, giờ máy ảnh).
@@ -170,9 +172,11 @@ pub struct Photo {
     pub camera_make: String,
     /// Dòng máy.
     pub camera_model: String,
+    /// Serial thân máy; `Some("")` nếu file không ghi, `None` nếu chưa đọc (ảnh nhập trước khi có cột này).
+    pub body_serial: Option<String>,
     /// Ống kính.
     pub lens: String,
-    /// Thời điểm chụp (Unix giây).
+    /// Thời điểm chụp (Unix giây), đã cộng độ lệch giờ của máy ([`crate::CameraBody::offset_s`]).
     pub capture_time: Option<i64>,
     /// ISO.
     pub iso: Option<f64>,
@@ -200,6 +204,15 @@ pub struct Photo {
     pub decode_support: DecodeSupport,
     /// Thời điểm nhập (Unix ms).
     pub imported_at: i64,
+}
+
+impl Photo {
+    /// Khoá thân máy (hãng, dòng máy, serial): hai ảnh cùng khoá là cùng một máy chụp. Thiếu serial thì các máy
+    /// cùng dòng chung một khoá.
+    pub fn camera_key(&self) -> String {
+        let serial = self.body_serial.as_deref().unwrap_or_default();
+        format!("{} {} {serial}", self.camera_make, self.camera_model)
+    }
 }
 
 /// Bộ lọc lưới ảnh. Trường `None` = không lọc theo tiêu chí đó.

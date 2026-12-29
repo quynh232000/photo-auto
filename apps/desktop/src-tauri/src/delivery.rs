@@ -276,7 +276,7 @@ async fn embeddings(catalog: &Catalog) -> Result<HashMap<PhotoId, Vec<f32>>, Str
         .collect())
 }
 
-/// Các cặp gần trùng, là vị trí trong `photos` (đã theo thứ tự chụp). Chỉ so ảnh cùng dòng máy, chụp cách nhau
+/// Các cặp gần trùng, là vị trí trong `photos` (đã theo thứ tự chụp). Chỉ so ảnh cùng thân máy, chụp cách nhau
 /// không quá [`DUPLICATE_GAP_S`]; ảnh không có giờ chụp thì bỏ qua.
 fn duplicate_pairs(photos: &[Photo], embeddings: &HashMap<PhotoId, Vec<f32>>) -> Vec<(usize, usize)> {
     let mut pairs = Vec::new();
@@ -288,8 +288,7 @@ fn duplicate_pairs(photos: &[Photo], embeddings: &HashMap<PhotoId, Vec<f32>>) ->
             if b.capture_time.is_none_or(|t| t - start > DUPLICATE_GAP_S) {
                 break;
             }
-            let same_camera = (&a.camera_make, &a.camera_model) == (&b.camera_make, &b.camera_model);
-            if same_camera
+            if a.camera_key() == b.camera_key()
                 && embeddings
                     .get(&b.id)
                     .is_some_and(|eb| cosine(ea, eb) >= DUPLICATE_SIMILARITY)

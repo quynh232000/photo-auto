@@ -177,11 +177,13 @@ export function useRestoreSidecars() {
 
 /** Loại job nhập thư mục nguồn (khớp `JOB_IMPORT_SOURCE` ở Rust). */
 const JOB_IMPORT_SOURCE = "import_source";
+/** Loại job đọc bổ sung serial thân máy (khớp `JOB_READ_SERIALS` ở Rust). */
+const JOB_READ_SERIALS = "read_body_serials";
 
 /**
  * Lắng nghe Tauri event `"jobs:event"` để cập nhật thanh tiến độ và tự động làm mới lưới
  * ảnh trong khi job nhập đang chạy (giới hạn tần suất làm mới mỗi 600 ms). Job nhập kết thúc
- * `done` thì báo store để kiểm tra sidecar.
+ * `done` thì báo store để kiểm tra sidecar. Job đọc serial xong cũng làm mới lưới, vì ảnh vừa biết thân máy.
  *
  * Mọi loại job khác (phân tích AI, đo ảnh, xuất ảnh) bị bỏ qua: chúng không đổi lưới ảnh, và màn
  * hình của chúng tự đọc tiến độ riêng.
@@ -198,7 +200,11 @@ export function useJobEvents(enabled: boolean) {
     let unlisten: (() => void) | undefined;
 
     void subscribe<JobEvent>("jobs:event", (ev) => {
-      if (!active || !("kind" in ev) || ev.kind !== JOB_IMPORT_SOURCE) return;
+      if (!active || !("kind" in ev)) return;
+      if (ev.kind === JOB_READ_SERIALS && ev.type === "ended") {
+        void qc.invalidateQueries({ queryKey: libraryKeys.photosRoot() });
+      }
+      if (ev.kind !== JOB_IMPORT_SOURCE) return;
       if (ev.type === "started") {
         setImportProgress(0);
       } else if (ev.type === "progress") {

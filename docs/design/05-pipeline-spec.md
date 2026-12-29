@@ -181,7 +181,7 @@ Spike D3 đã dùng **giá trị tạm v0** cho các mục trên, liệt kê tro
 2. Ứng viên cùng burst: Δt ≤ `T` (3 s) **và** cosine(embedding) ≥ `S` (0,86). `S` gắn với model embedding, hiệu chỉnh trên 59 cặp gán nhãn bằng mắt ([báo cáo](../reports/embedding-model.md)).
 3. Nối chuỗi liền kề; chuỗi dài > 30 ảnh bị cắt dần ở mối nối có cosine thấp nhất.
 4. Ảnh không có thời gian chụp: union-find theo embedding trong cửa sổ 20 ảnh theo tên file, cosine ≥ 0,94 (chặt hơn vì thiếu bằng chứng thời gian).
-5. Hiện tách theo hãng + dòng máy (catalog chưa lưu serial): hai thân máy cùng dòng chưa tách được.
+5. Tách theo hãng + dòng máy + serial (`photo.body_serial`). File không ghi serial thì các máy cùng dòng vẫn bị coi là một.
 
 ### 4.3 Điểm tổng & chọn best
 ```text

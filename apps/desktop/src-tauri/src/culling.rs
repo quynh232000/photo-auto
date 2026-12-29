@@ -166,7 +166,7 @@ fn signals(
     };
     Ok(PhotoSignals {
         id: p.id.0,
-        camera: format!("{} {}", p.camera_make, p.camera_model),
+        camera: p.camera_key(),
         capture_time: p.capture_time,
         path: p.source_path.clone(),
         aspect: w.max(1) as f32 / h.max(1) as f32,

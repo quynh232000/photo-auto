@@ -1,15 +1,17 @@
 /**
  * @module modules/library/components/library-filters
  * Hàng lọc của Thư viện: cờ (kèm số ảnh), sao tối thiểu, nhãn màu, điểm AI, thu gọn nhóm, thư mục
- * nguồn, bộ sưu tập, danh sách khách gửi, và thanh chỉnh cỡ ô lưới.
+ * nguồn, bộ sưu tập, danh sách khách gửi, giờ máy ảnh (khi có từ hai máy), và thanh chỉnh cỡ ô lưới.
  */
 import { useState } from "react";
 import { Button, Icon, IconButton, Segmented, TileSizeSlider } from "@/core/ui";
+import { useCameras } from "../hooks/use-cameras";
 import { useCollections, useDeleteCollection } from "../hooks/use-collections";
 import { useFlagCounts } from "../hooks/use-library";
 import { COLOR_LABELS } from "../lib/format";
 import { hasActiveFilter, useLibraryStore } from "../store/library.store";
 import type { Flag, Source } from "../types";
+import { CameraClockDialog } from "./camera-clock-dialog";
 import { ClientListDialog } from "./client-list-dialog";
 
 /** Thuộc tính của {@link LibraryFilters}. */
@@ -48,6 +50,8 @@ export function LibraryFilters({ sources, hasScores }: LibraryFiltersProps) {
   const current = collections.find((c) => c.id === filter.collectionId);
   const deleteMut = useDeleteCollection();
   const [listOpen, setListOpen] = useState(false);
+  const cameraCount = useCameras().data?.length ?? 0;
+  const [clockOpen, setClockOpen] = useState(false);
 
   /** Hỏi lại rồi xoá bộ sưu tập đang xem. */
   const removeCurrent = () => {
@@ -198,7 +202,18 @@ export function LibraryFilters({ sources, hasScores }: LibraryFiltersProps) {
         >
           Danh sách khách gửi
         </Button>
+        {cameraCount > 1 ? (
+          <Button
+            variant="ghost"
+            icon="clock"
+            title="Chỉnh đồng hồ các máy cho khớp nhau để ảnh xếp đúng thứ tự"
+            onClick={() => setClockOpen(true)}
+          >
+            Giờ máy ảnh
+          </Button>
+        ) : null}
       </div>
+      {clockOpen ? <CameraClockDialog onClose={() => setClockOpen(false)} /> : null}
       {listOpen ? <ClientListDialog onClose={() => setListOpen(false)} /> : null}
 
       {hasActiveFilter(filter) ? (

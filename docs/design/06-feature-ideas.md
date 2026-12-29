@@ -22,7 +22,7 @@ Hiện trạng đối thủ tại 2026-12-22. Thông tin lấy từ changelog, t
 | # | Tính năng | Công sức | Đề xuất làm lúc | Phụ thuộc chính |
 |---|---|---|---|---|
 | 1 | [Tìm ảnh gốc từ ảnh khách gửi](#3-tìm-ảnh-gốc-từ-ảnh-khách-gửi) | Nhỏ | Ngay sau Phase 3 | Embedding ảnh (đã có) |
-| 2 | [Ghép nhiều máy chụp](#4-ghép-nhiều-máy-chụp) | Vừa | Trong Phase 4 | Serial thân máy trong catalog (chưa có) |
+| 2 | [Ghép nhiều máy chụp](#4-ghép-nhiều-máy-chụp) | Vừa | Trong Phase 4 | Job thật chụp bằng ≥ 2 máy |
 | 3 | [Soát lỗi trước khi giao](#5-soát-lỗi-trước-khi-giao) | Vừa | Trong Phase 4 | Cụm cảnh (`SceneCluster`, Phase 4) |
 | 4 | [Bảng nghi lễ Việt](#6-bảng-nghi-lễ-việt) | Lớn | Sau closed beta | Cụm cảnh, ảnh cưới Việt có gắn nhãn |
 
@@ -74,7 +74,7 @@ Thời gian trung vị 0,75–0,97 giây mỗi ảnh khi chạy 4 ảnh cùng l�
 
 ## 4. Ghép nhiều máy chụp
 
-**Vấn đề:** đám cưới thường có 2–3 người chụp, đồng hồ các máy lệch nhau và màu mỗi hãng một khác. Smart Normalize gom cảnh theo giờ chụp ([05 §5.1](./05-pipeline-spec.md#5-smart-normalize)), nên lệch giờ sẽ trộn lẫn các cảnh.
+**Vấn đề:** đám cưới thường có 2–3 người chụp, đồng hồ các máy lệch nhau và màu mỗi hãng một khác. Lệch giờ làm ảnh và cảnh của các máy xếp sai thứ tự. Nó không trộn cảnh, vì Smart Normalize chia cảnh riêng từng máy ([05 §5.1](./05-pipeline-spec.md#5-smart-normalize)); đổi lại, cùng một khoảnh khắc thành hai cảnh ở hai máy, nên kéo màu cần ghép cảnh theo giờ đã khớp.
 
 **App làm gì:**
 1. *Chỉnh lệch giờ:* tìm các cặp ảnh từ hai máy chụp cùng một khoảnh khắc, suy ra độ lệch đồng hồ và hỏi người dùng xác nhận. Độ lệch lưu trong catalog theo từng thân máy, không sửa EXIF của file gốc.
@@ -82,8 +82,11 @@ Thời gian trung vị 0,75–0,97 giây mỗi ảnh khi chạy 4 ảnh cùng l�
 
 **Đối thủ:** các trang đã đọc không nhắc tới tự chỉnh lệch giờ hay khớp màu giữa các hãng. [Hướng dẫn của Fotoowl](https://fotoowl.ai/blogs/cull-wedding-ceremony-photos-ritual-coverage) khuyên tự so bằng một khoảnh khắc chung.
 
-**Đã có:** giờ chụp, hãng và dòng máy, embedding.
-**Còn thiếu:** serial thân máy trong catalog (cần migration). Hiện `pa-culling` phân biệt máy theo hãng và dòng máy, nên hai máy cùng dòng bị coi là một. LibRaw có trường serial thân máy, cần kiểm xem hãng nào ghi đầy đủ.
+**Trạng thái:** đã lưu serial thân máy (2026-12-28), gom burst, chia cảnh và tìm ảnh trùng đều tách theo thân máy. Chỉnh lệch giờ bằng tay hoặc từ hai ảnh chụp cùng lúc cũng đã có (2026-12-29, [02 W1b](./02-domain.md#w1b-khớp-giờ-các-máy)). App tự tìm cặp ảnh và kéo màu thì chưa làm.
+
+**Đã có:** giờ chụp, hãng, dòng máy và serial, embedding.
+Bộ RAW mẫu (Canon, Nikon, Sony, Fujifilm, Panasonic, OM, Pentax, Leica) đều có serial. Ảnh chỉ có JPEG thì app chưa đọc serial.
+**Còn thiếu:** cách tự tìm cặp ảnh cùng khoảnh khắc, ghép cảnh giữa các máy, job thật để đo.
 
 **Tiêu chí xong:** trên ≥ 3 job nhiều máy, độ lệch giờ còn lại ≤ 5 giây. Tiêu chí về màu đặt sau khi có số đo của Phase 4.
 
@@ -149,7 +152,7 @@ Thời gian trung vị 0,75–0,97 giây mỗi ảnh khi chạy 4 ảnh cùng l�
 
 1. **Kiểm lại đối thủ.** Aftershoot ra bản mới liên tục, bảng ở §1 có thể đã cũ.
 2. **Bắt đầu với tính năng 1.** Cần một job thật ≥ 3.000 ảnh kèm ảnh khách gửi qua Zalo, rồi chạy lại phép thử ở §3 bằng model embedding mới.
-3. **Lưu serial thân máy sớm** (tính năng 2). Đây là thay đổi nhỏ, nhưng dự án nhập trước đó sẽ phải đọc lại EXIF.
+3. ~~Lưu serial thân máy sớm (tính năng 2).~~ → đã làm 2026-12-28; dự án cũ tự đọc bổ sung khi mở.
 4. **Đưa vào [kế hoạch](./03-planning.md)** sau khi chốt thứ tự. Kế hoạch có nguyên tắc không thêm tính năng giữa phase.
 
 **Cần chủ dự án quyết:**
