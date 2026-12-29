@@ -178,6 +178,8 @@ pub struct Photo {
     pub lens: String,
     /// Thời điểm chụp (Unix giây), đã cộng độ lệch giờ của máy ([`crate::CameraBody::offset_s`]).
     pub capture_time: Option<i64>,
+    /// Độ lệch giờ (giây) đang nằm trong `capture_time`; giờ ghi trong file = `capture_time - clock_offset_s`.
+    pub clock_offset_s: i64,
     /// ISO.
     pub iso: Option<f64>,
     /// Tốc độ màn trập (giây).

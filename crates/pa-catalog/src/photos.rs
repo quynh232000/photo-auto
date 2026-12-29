@@ -11,7 +11,7 @@ use sqlx::{QueryBuilder, Sqlite};
 macro_rules! photo_columns {
     () => {
         "id, source_id, source_path, sidecar_jpeg_path, file_hash, file_size, \
-         camera_make, camera_model, body_serial, lens, capture_time, iso, shutter_s, aperture, focal_mm, \
+         camera_make, camera_model, body_serial, lens, capture_time, clock_offset_s, iso, shutter_s, aperture, focal_mm, \
          width, height, orientation, flag, flag_source, rating, color_label, decode_support, imported_at"
     };
 }

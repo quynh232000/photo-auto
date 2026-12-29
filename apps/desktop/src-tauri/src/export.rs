@@ -303,6 +303,8 @@ pub fn run_export_photo(
         patches: &retouched.patches,
     };
     ctx.check_cancelled()?;
+    let mut profile = payload.profile;
+    profile.metadata.clock_offset_s = photo.clock_offset_s;
     let rendered = match photo.decode_support {
         DecodeSupport::Full => render_raw_to_file(
             source_path,
@@ -311,11 +313,11 @@ pub fn run_export_photo(
             creative_lut,
             layers,
             &dest_path,
-            &payload.profile,
+            &profile,
         ),
         DecodeSupport::PreviewOnly => {
             let jpeg_path = photo.sidecar_jpeg_path.as_deref().map(Path::new).unwrap_or(source_path);
-            render_jpeg_to_file(jpeg_path, &recipe, creative_lut, layers, &dest_path, &payload.profile)
+            render_jpeg_to_file(jpeg_path, &recipe, creative_lut, layers, &dest_path, &profile)
         }
     };
     rendered.map_err(|e| JobError::fatal(format!("{}: {}", photo.source_path, source_error(&e))))?;
@@ -522,5 +524,70 @@ mod tests {
             let kept = std::fs::read(card.join(format!("IMG_{i}.ARW"))).expect("đọc");
             assert_eq!(kept, format!("raw {i}").into_bytes());
         }
+    }
+
+    /// Giờ chụp (`YYYY:MM:DD HH:MM:SS`) trong EXIF của file JPEG, đổi ra giây trong ngày.
+    fn exif_second_of_day(path: &Path) -> i64 {
+        let mut decoder = image::ImageReader::open(path)
+            .expect("mở")
+            .into_decoder()
+            .expect("JPEG");
+        let exif = image::ImageDecoder::exif_metadata(&mut decoder)
+            .expect("đọc EXIF")
+            .expect("có EXIF");
+        // Chuỗi giờ cuối cùng là DateTimeDigitized (bằng DateTimeOriginal); chuỗi đầu là lúc xuất.
+        let at = |w: &[u8]| w[4] == b':' && w[7] == b':' && w[10] == b' ' && w[13] == b':' && w[16] == b':';
+        let when = exif.windows(19).rfind(|w| at(w)).expect("giờ chụp");
+        let number = |i: usize| i64::from(when[i] - b'0') * 10 + i64::from(when[i + 1] - b'0');
+        number(11) * 3600 + number(14) * 60 + number(17)
+    }
+
+    /// Máy đã chỉnh giờ thì ảnh xuất từ RAW ghi giờ đã chỉnh, không phải giờ trong file gốc.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn exported_time_follows_the_camera_clock() {
+        let Some(raw) = crate::body_serial::tests::sample() else {
+            eprintln!("bỏ qua: không có RAW mẫu (đặt PA_RAW_SAMPLES)");
+            return;
+        };
+        let dir = tempfile::tempdir().expect("tempdir");
+        let catalog = Catalog::create(&dir.path().join("Dự án"), "p").await.expect("dự án");
+        let source = catalog.add_source(dir.path()).await.expect("nguồn");
+        let photo = NewPhoto {
+            source_path: raw.to_string_lossy().into_owned(),
+            file_hash: "h".into(),
+            capture_time: Some(0),
+            orientation: 1,
+            ..NewPhoto::default()
+        };
+        let ids = catalog.upsert_photos(source, &[photo]).await.expect("ảnh");
+        let runner = start_runner(catalog.clone(), Arc::new(AiService::new(AiConfig::default())))
+            .await
+            .expect("hàng đợi");
+        let camera = catalog.cameras().await.expect("máy").remove(0).id;
+        let mut seconds = Vec::new();
+        for offset in [0, 330] {
+            catalog
+                .set_camera_clocks(&[(camera.clone(), offset)])
+                .await
+                .expect("chỉnh giờ");
+            let out = dir.path().join(format!("xuất {offset}"));
+            let profile = ExportProfile {
+                max_long_edge: Some(256),
+                ..ExportProfile::default()
+            };
+            enqueue_export_batch(
+                &runner,
+                &catalog,
+                ids.clone(),
+                out.to_string_lossy().into_owned(),
+                profile,
+            )
+            .await
+            .expect("xếp lô");
+            runner.wait_idle().await.expect("chạy xong");
+            let file = std::fs::read_dir(&out).expect("đích").next().expect("có file");
+            seconds.push(exif_second_of_day(&file.expect("file").path()));
+        }
+        assert_eq!((seconds[1] - seconds[0]).rem_euclid(86_400), 330);
     }
 }

@@ -60,6 +60,8 @@ export interface Photo {
   lens: string;
   /** Thời điểm chụp (Unix giây), đã cộng độ lệch giờ của máy. */
   captureTime: number | null;
+  /** Độ lệch giờ (giây) đang nằm trong `captureTime`. */
+  clockOffsetS: number;
   /** ISO. */
   iso: number | null;
   /** Tốc độ màn trập (giây). */

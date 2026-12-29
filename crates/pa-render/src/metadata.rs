@@ -62,6 +62,10 @@ pub struct MetadataOptions {
     /// Tên + phiên bản phần mềm (EXIF `Software`, XMP `xmp:CreatorTool`). App điền khi xếp lô
     /// xuất (lấy từ cấu hình thương hiệu, ADR-11); rỗng = không ghi.
     pub software: String,
+    /// Số giây cộng vào giờ chụp đọc từ RAW, để giờ trong ảnh xuất khớp giữa các máy. Riêng từng ảnh nên app điền
+    /// lúc xuất ảnh đó, không lưu trong profile. EXIF chép nguyên từ nguồn JPEG không bị đổi.
+    #[serde(skip)]
+    pub clock_offset_s: i64,
 }
 
 impl Default for MetadataOptions {
@@ -71,6 +75,7 @@ impl Default for MetadataOptions {
             artist: String::new(),
             copyright: String::new(),
             software: String::new(),
+            clock_offset_s: 0,
         }
     }
 }
@@ -151,7 +156,7 @@ pub(crate) fn build_ifds(camera: Option<&RawMetadata>, opts: &MetadataOptions, w
         if m.focal_mm > 0.0 {
             exif.set(TAG_FOCAL_LENGTH, Value::Rational(vec![tenths(m.focal_mm)]));
         }
-        if let Some((when, offset)) = m.captured_at.and_then(capture_time) {
+        if let Some((when, offset)) = m.captured_at.and_then(|t| capture_time(t + opts.clock_offset_s)) {
             exif.set(TAG_DATE_TIME_ORIGINAL, Value::Ascii(when.clone()));
             exif.set(TAG_DATE_TIME_DIGITIZED, Value::Ascii(when));
             exif.set(TAG_OFFSET_TIME_ORIGINAL, Value::Ascii(offset));
@@ -278,6 +283,22 @@ mod tests {
         let (when, offset) = capture_time(t.timestamp()).expect("đổi được");
         assert_eq!(when, "2026:06:15 14:30:05");
         assert!(offset.starts_with('+') || offset.starts_with('-'));
+    }
+
+    /// Giờ chụp trong ảnh xuất là giờ đã chỉnh; độ lệch không lọt vào profile đã lưu.
+    #[test]
+    fn clock_offset_shifts_exported_time() {
+        let opts = MetadataOptions {
+            clock_offset_s: 330,
+            ..MetadataOptions::default()
+        };
+        let block = jpeg_exif(&SourceMetadata::Raw(sample_raw()), &opts, 100, 50).expect("exif");
+        let count = |unix: i64| {
+            let when = capture_time(unix).expect("đổi được").0;
+            block.windows(when.len()).filter(|w| *w == when.as_bytes()).count()
+        };
+        assert_eq!((count(1_766_000_330), count(1_766_000_000)), (2, 0));
+        assert!(!serde_json::to_string(&opts).expect("json").contains("330"));
     }
 
     #[test]

@@ -48,7 +48,7 @@ Khi đã có ảnh phân tích, thanh **lọc tự động** (module `culling`) 
 
 Nút **Danh sách khách gửi** mở hộp thoại dán tin nhắn chứa mã ảnh (`0123, DSC_0789, 120-125`). Rust so theo tên file; mã trùng nhiều ảnh hoặc chỉ gần giống tên thì người dùng tự chọn. Kết quả lưu thành **bộ sưu tập** (tách khỏi cờ Giữ của AI), lọc được ở hàng lọc, thêm bớt ảnh được ở thanh thao tác. Bấm Xuất khi đang xem một bộ sưu tập thì hộp thoại Xuất chọn sẵn bộ đó.
 
-Dự án có từ hai máy ảnh thì hàng lọc có nút **Giờ máy ảnh**. Cách nhanh nhất là chọn hai ảnh chụp cùng một lúc bằng hai máy rồi bấm **Khớp giờ** ở thanh thao tác: người dùng chỉ ra máy nào đúng giờ, app tính độ lệch của máy kia. Độ lệch chỉ nằm trong catalog.
+Dự án có từ hai máy ảnh thì hàng lọc có nút **Giờ máy ảnh**. Cách nhanh nhất là chọn hai ảnh chụp cùng một lúc bằng hai máy rồi bấm **Khớp giờ** ở thanh thao tác: người dùng chỉ ra máy nào đúng giờ, app tính độ lệch của máy kia. Độ lệch nằm trong catalog và được cộng vào giờ chụp của ảnh xuất JPEG/TIFF; file gốc không đổi.
 
 ## Phụ thuộc
 

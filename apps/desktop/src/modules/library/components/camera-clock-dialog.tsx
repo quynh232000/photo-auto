@@ -166,7 +166,7 @@ export function CameraClockDialog({ pair, onClose }: CameraClockDialogProps) {
               <span className="text-red-300">Gõ dạng giờ:phút:giây, vd. +0:05:30.</span>
             ) : (
               <span className="text-neutral-500">
-                Chỉ đổi giờ trong dự án. File gốc và giờ ghi trong ảnh xuất giữ nguyên.
+                Ảnh xuất JPEG và TIFF ghi giờ đã chỉnh. File gốc giữ nguyên.
               </span>
             )}
           </span>
