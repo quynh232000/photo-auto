@@ -33,7 +33,7 @@ pub const SCORER_REF: &str = "pa-culling@2";
 pub struct PhotoSignals {
     /// Định danh ảnh (do tầng gọi quy định, trả lại nguyên trong [`Verdict`]).
     pub id: i64,
-    /// Khoá thân máy: chỉ gom ảnh cùng khoá (hiện là hãng + dòng máy, catalog chưa lưu serial).
+    /// Khoá thân máy: chỉ gom ảnh cùng khoá (hãng, dòng máy và serial).
     pub camera: String,
     /// Thời điểm chụp (Unix giây).
     pub capture_time: Option<i64>,

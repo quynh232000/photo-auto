@@ -99,7 +99,7 @@ Jobs: dùng chung cho mọi context      Licensing: cấp Entitlement cho UI/Job
 | Entity / aggregate | Thuộc tính chính | Thuộc context | Ghi chú |
 |---|---|---|---|
 | **Project** (aggregate root) | id, name, created_at, sources[], default_export_profile_id | Library | một catalog = một Project |
-| **Photo** (aggregate root) | id, project_id, source_path, sidecar_jpeg_path?, file_hash (xxh3 của phần đầu file + size + mtime), camera, lens, capture_time, iso, shutter, aperture, width, height, orientation, flag, flag_source, rating, color_label, decode_support | Library | `source_path` bất biến sau khi nhập. Chuyển file thì phải relink |
+| **Photo** (aggregate root) | id, project_id, source_path, sidecar_jpeg_path?, file_hash (xxh3 của phần đầu file + size + mtime), camera, body_serial?, lens, capture_time, iso, shutter, aperture, width, height, orientation, flag, flag_source, rating, color_label, decode_support | Library | `source_path` bất biến sau khi nhập. Chuyển file thì phải relink |
 | **Collection** | id, name (duy nhất trong dự án), created_at, photo_ids | Library | xoá bộ sưu tập không xoá ảnh |
 | **DeliveryException** | check_kind, photo_id, other_id, created_at | Library | gắn với ảnh hoặc cặp ảnh, không gắn với giá trị chỉnh |
 | **Analysis** | photo_id, kind (`embedding`, `faces`, `pose`, `matting`, `skin_mask`…), model_ref, input_hash, payload / mask_ref, created_at | Analysis | khoá duy nhất (photo_id, kind, model_ref) |

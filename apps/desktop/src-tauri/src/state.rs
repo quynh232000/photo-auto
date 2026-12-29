@@ -162,6 +162,10 @@ impl AppState {
         let runner = import::start_runner(catalog.clone(), self.ai())
             .await
             .map_err(|e| e.to_string())?;
+        // Thiếu serial chỉ làm kém phần tách máy, không đáng để chặn việc mở dự án.
+        if let Err(e) = crate::body_serial::enqueue_missing(&catalog, &runner).await {
+            tracing::warn!("không xếp được việc đọc serial thân máy: {e}");
+        }
         let mut rx = runner.subscribe();
         let event_task = tokio::spawn(async move {
             loop {

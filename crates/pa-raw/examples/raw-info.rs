@@ -40,10 +40,11 @@ fn show(path: &Path) {
     };
     let m = f.metadata();
     println!(
-        "{}\n  {} {} | {} | {}x{} {:?} | ISO {} 1/{:.0}s f/{:.1} {}mm",
+        "{}\n  {} {} | serial {:?} | {} | {}x{} {:?} | ISO {} 1/{:.0}s f/{:.1} {}mm",
         path.display(),
         m.make,
         m.model,
+        m.body_serial,
         m.lens,
         m.width,
         m.height,

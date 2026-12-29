@@ -54,6 +54,8 @@ export interface Photo {
   cameraMake: string;
   /** Dòng máy ảnh. */
   cameraModel: string;
+  /** Serial thân máy; `""` nếu file không ghi, `null` nếu chưa đọc. */
+  bodySerial: string | null;
   /** Tên ống kính. */
   lens: string;
   /** Thời điểm chụp (Unix giây). */

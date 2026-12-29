@@ -6,6 +6,7 @@
 
 mod ai;
 mod baseline;
+mod body_serial;
 mod commands;
 mod culling;
 mod delivery;

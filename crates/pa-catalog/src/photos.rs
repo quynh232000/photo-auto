@@ -10,7 +10,7 @@ use sqlx::{QueryBuilder, Sqlite};
 macro_rules! photo_columns {
     () => {
         "id, source_id, source_path, sidecar_jpeg_path, file_hash, file_size, \
-         camera_make, camera_model, lens, capture_time, iso, shutter_s, aperture, focal_mm, \
+         camera_make, camera_model, body_serial, lens, capture_time, iso, shutter_s, aperture, focal_mm, \
          width, height, orientation, flag, flag_source, rating, color_label, decode_support, imported_at"
     };
 }
@@ -74,13 +74,13 @@ impl Catalog {
         for p in photos {
             let id: i64 = sqlx::query_scalar(
                 "INSERT INTO photo (source_id, source_path, sidecar_jpeg_path, file_hash, file_size,
-                    camera_make, camera_model, lens, capture_time, iso, shutter_s, aperture, focal_mm,
+                    camera_make, camera_model, body_serial, lens, capture_time, iso, shutter_s, aperture, focal_mm,
                     width, height, orientation, decode_support, imported_at, flag_source)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ai')
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ai')
                  ON CONFLICT (source_path) DO UPDATE SET
                     sidecar_jpeg_path = excluded.sidecar_jpeg_path, file_hash = excluded.file_hash,
                     file_size = excluded.file_size, camera_make = excluded.camera_make,
-                    camera_model = excluded.camera_model, lens = excluded.lens,
+                    camera_model = excluded.camera_model, body_serial = excluded.body_serial, lens = excluded.lens,
                     capture_time = excluded.capture_time, iso = excluded.iso,
                     shutter_s = excluded.shutter_s, aperture = excluded.aperture,
                     focal_mm = excluded.focal_mm, width = excluded.width, height = excluded.height,
@@ -94,6 +94,7 @@ impl Catalog {
             .bind(p.file_size)
             .bind(&p.camera_make)
             .bind(&p.camera_model)
+            .bind(&p.body_serial)
             .bind(&p.lens)
             .bind(p.capture_time)
             .bind(p.iso)
@@ -111,6 +112,36 @@ impl Catalog {
         }
         tx.commit().await?;
         Ok(ids)
+    }
+
+    /// Id và đường dẫn các ảnh chưa đọc serial thân máy (nhập trước migration 0010), theo id.
+    ///
+    /// # Errors
+    /// Lỗi SQLite.
+    pub async fn photos_without_serial(&self) -> Result<Vec<(PhotoId, String)>> {
+        Ok(
+            sqlx::query_as("SELECT id, source_path FROM photo WHERE body_serial IS NULL ORDER BY id")
+                .fetch_all(&self.pool)
+                .await?,
+        )
+    }
+
+    /// Ghi serial thân máy đọc bổ sung (chuỗi rỗng = file không ghi) trong một giao dịch. Ảnh đã có serial giữ
+    /// nguyên, để không đè kết quả của một lượt nhập lại chạy cùng lúc.
+    ///
+    /// # Errors
+    /// Lỗi SQLite; khi đó không ảnh nào đổi.
+    pub async fn set_body_serials(&self, serials: &[(PhotoId, String)]) -> Result<()> {
+        let mut tx = self.pool.begin().await?;
+        for (id, serial) in serials {
+            sqlx::query("UPDATE photo SET body_serial = ? WHERE id = ? AND body_serial IS NULL")
+                .bind(serial)
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(())
     }
 
     /// Một ảnh theo id.

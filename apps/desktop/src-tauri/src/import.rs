@@ -51,13 +51,14 @@ pub struct ImportSourcePayload {
     pub root: String,
 }
 
-/// Khởi động [`JobRunner`] cho một catalog, đăng ký sẵn handler nhập ảnh, xuất từng ảnh
+/// Khởi động [`JobRunner`] cho một catalog, đăng ký sẵn handler nhập ảnh, đọc bổ sung serial, xuất từng ảnh
 /// (tối đa [`crate::export::EXPORT_CONCURRENCY`] ảnh cùng lúc), phân tích AI (tối đa
 /// [`crate::ai::ANALYZE_CONCURRENCY`] ảnh cùng lúc, dùng chung `ai` của cả app), đo ảnh cho Smart
 /// Normalize (tối đa [`crate::measure::MEASURE_CONCURRENCY`]), dựng sẵn bản đồ da
 /// ([`crate::skin_batch::SKIN_MAP_CONCURRENCY`]) và nhận diện khuôn mặt ([`crate::people::IDENTIFY_CONCURRENCY`]).
 pub async fn start_runner(catalog: Catalog, ai: std::sync::Arc<crate::ai::AiService>) -> pa_jobs::Result<JobRunner> {
     let cat_for_import = catalog.clone();
+    let cat_for_serials = catalog.clone();
     let cat_for_export = catalog.clone();
     let cat_for_analyze = catalog.clone();
     let cat_for_measure = catalog.clone();
@@ -78,6 +79,9 @@ pub async fn start_runner(catalog: Catalog, ai: std::sync::Arc<crate::ai::AiServ
         )
         .handler(handler_fn(JOB_IMPORT_SOURCE, move |ctx| {
             run_import_source(&cat_for_import, ctx)
+        }))
+        .handler(handler_fn(crate::body_serial::JOB_READ_SERIALS, move |ctx| {
+            crate::body_serial::run(&cat_for_serials, ctx)
         }))
         .handler(handler_fn(crate::export::JOB_EXPORT_PHOTO, move |ctx| {
             crate::export::run_export_photo(&cat_for_export, &luts, &ai_for_export, ctx)
@@ -338,6 +342,7 @@ fn process_one_file(item: &DiscoveredFile, paths: &CatalogPaths) -> Option<NewPh
                     file_size,
                     camera_make: meta.make,
                     camera_model: meta.model,
+                    body_serial: Some(meta.body_serial),
                     lens: meta.lens,
                     capture_time: meta.captured_at,
                     iso: (meta.iso > 0.0).then_some(f64::from(meta.iso)),
@@ -364,6 +369,7 @@ fn process_one_file(item: &DiscoveredFile, paths: &CatalogPaths) -> Option<NewPh
                     height: i64::from(h),
                     orientation: 1,
                     decode_support: DecodeSupport::PreviewOnly,
+                    body_serial: Some(String::new()),
                     ..NewPhoto::default()
                 })
             }
@@ -381,6 +387,7 @@ fn process_one_file(item: &DiscoveredFile, paths: &CatalogPaths) -> Option<NewPh
             height: i64::from(h),
             orientation: 1,
             decode_support: DecodeSupport::PreviewOnly,
+            body_serial: Some(String::new()),
             ..NewPhoto::default()
         })
     }

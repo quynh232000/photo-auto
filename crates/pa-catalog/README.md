@@ -18,7 +18,7 @@ Catalog SQLite của **một dự án** ([ADR-04](../../docs/design/01-architect
 |---|---|
 | Mở/tạo | `Catalog::create(dir, name)`, `Catalog::open(dir)` (tự chạy migration), `close()`, `paths()` |
 | Dự án, nguồn | `project()`, `rename_project()`, `add_source(path)` (idempotent), `sources()` |
-| Ảnh | `upsert_photos(source, &[NewPhoto])` (một giao dịch; nhập lại giữ cờ/sao/nhãn), `photo(id)`, `list_photos(filter, page)`, `photos(filter)` (không phân trang), `count_photos(filter)`; `PhotoFilter` lọc theo cờ (gồm hoặc trừ), sao, nhãn, nguồn, điểm, nhóm, bộ sưu tập |
+| Ảnh | `upsert_photos(source, &[NewPhoto])` (một giao dịch; nhập lại giữ cờ/sao/nhãn), `photo(id)`, `list_photos(filter, page)`, `photos(filter)` (không phân trang), `count_photos(filter)`, `photos_without_serial()` + `set_body_serials(…)` (đọc bổ sung serial cho dự án cũ), `Photo::camera_key()` (khoá thân máy); `PhotoFilter` lọc theo cờ (gồm hoặc trừ), sao, nhãn, nguồn, điểm, nhóm, bộ sưu tập |
 | Cờ/sao/nhãn | `set_flag(ids, flag, source)` (AI không đè cờ người dùng), `set_rating(ids, 0..5)`, `set_color_label(ids, label)` |
 | Recipe | `recipe(id)`, `recipes()` (mọi ảnh đã chỉnh), `save_recipe(id, schema_version, engine_version, json, label)` (+1 mục lịch sử), `save_recipes(&[NewRecipe], label, merge_within)` (cả lô trong một giao dịch, gộp mục lịch sử liền nhau cùng nhãn), `recipe_engines()` (số recipe theo `engine_version`), `history(id)`, `history_recipe(id, seq)`, `unedited_photos()` (ảnh chưa có recipe, để đề xuất khôi phục sidecar) |
 | Thiết lập dự án | `setting::<T>(key)`, `set_setting(key, &value)`: khoá → JSON, tầng app định nghĩa khoá (vd. `sidecar.autoWrite`) |
@@ -45,6 +45,7 @@ Mọi hàm là `async` (sqlx + tokio). `Catalog` rẻ để clone (chia sẻ poo
 | `migrations/0007_scenes.sql` | bảng `scene`, `scene_photo` (Smart Normalize) |
 | `migrations/0008_collections.sql` | bảng `collection`, `collection_photo` (bộ sưu tập ảnh có tên) |
 | `migrations/0009_delivery_exceptions.sql` | bảng `delivery_exception` (mục soát lỗi đã đánh dấu "cố ý") |
+| `migrations/0010_body_serial.sql` | cột `photo.body_serial` (serial thân máy; NULL = chưa đọc), lấy lại từ số đo màu đã có |
 | `src/lib.rs` | public API, tài liệu tổng quan |
 | `src/catalog.rs` | `Catalog`, `CatalogPaths`, mở/tạo, dự án, thư mục nguồn |
 | `src/photos.rs` | nhập, liệt kê/lọc/đếm, cờ/sao/nhãn |

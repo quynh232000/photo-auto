@@ -309,3 +309,29 @@ async fn analyses_upsert_missing_and_progress() {
         Err(CatalogError::Missing("photo"))
     ));
 }
+
+/// Nhập trước khi có cột serial: đọc bổ sung chỉ ghi vào ảnh còn thiếu; hai máy cùng dòng tách được nhau.
+#[tokio::test]
+async fn body_serial_is_filled_once_and_separates_bodies() {
+    let (_tmp, dir) = project_dir();
+    let cat = Catalog::create(&dir, "p").await.unwrap();
+    let src = cat.add_source(std::path::Path::new("E:/Ảnh")).await.unwrap();
+    let mut known = photo("b", Some(2));
+    known.body_serial = Some("222".into());
+    let ids = cat.upsert_photos(src, &[photo("a", Some(1)), known]).await.unwrap();
+    assert_eq!(
+        cat.photos_without_serial().await.unwrap(),
+        [(ids[0], "E:/Ảnh/a.ARW".to_string())]
+    );
+
+    cat.set_body_serials(&[(ids[0], "111".into()), (ids[1], "sai".into())])
+        .await
+        .unwrap();
+    assert!(cat.photos_without_serial().await.unwrap().is_empty());
+    let (a, b) = (cat.photo(ids[0]).await.unwrap(), cat.photo(ids[1]).await.unwrap());
+    assert_eq!(
+        (a.body_serial.as_deref(), b.body_serial.as_deref()),
+        (Some("111"), Some("222"))
+    );
+    assert_ne!(a.camera_key(), b.camera_key());
+}

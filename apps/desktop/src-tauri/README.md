@@ -14,6 +14,7 @@ Rust shell của app desktop (crate `pa-desktop`, thuộc Cargo workspace gốc)
 | `src/ai.rs`                 | `AiService` (một worker AI cho cả app, khởi động lười, lưu GPU bị chặn) và job `analyze_photo` (tối đa 2 ảnh cùng lúc) ghi mặt/embedding/độ nét vào catalog |
 | `src/culling.rs`            | lọc tự động: đọc kết quả phân tích, chạy `pa-culling`, ghi nhóm/điểm và áp cờ đề xuất; nhớ độ nghiêm theo dự án |
 | `src/job_groups.rs`         | theo dõi các lượt job cùng loại nhóm (phân tích AI, đo ảnh): số ảnh chờ, số lỗi, huỷ mọi lượt đang chờ |
+| `src/body_serial.rs`        | job `read_body_serials`: đọc bổ sung serial thân máy cho dự án cũ khi mở dự án |
 | `src/measure.rs`            | job `measure_photo` cho Smart Normalize: mở mỗi RAW một lần, lưu số đo màu vào bảng `analysis` và ảnh đo 512 px; đo da ngay trước khi cân, từ ảnh đo đã lưu |
 | `src/proxy.rs`              | định dạng ảnh đo `RGB9E5` (`cache/normalize/<file_hash>.rgb9e5`, ~0,7 MB mỗi ảnh): đọc, ghi, thu nhỏ |
 | `src/baseline.rs`           | nền phơi sáng của từng ảnh: đo từ JPEG của máy một lần, lưu vào bảng `analysis`, mọi nơi đọc cùng một số |

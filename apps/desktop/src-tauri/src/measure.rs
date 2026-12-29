@@ -68,8 +68,6 @@ pub fn usable_photos() -> PhotoFilter {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ColorRecord {
-    /// Số serial thân máy, để tách hai máy cùng dòng; rỗng nếu file không ghi.
-    pub body_serial: String,
     /// Số đo.
     pub stats: ColorStats,
 }
@@ -192,7 +190,7 @@ pub fn run_measure_photo(catalog: &Catalog, ctx: &JobContext) -> Result<(), JobE
         .map_err(|e| JobError::fatal(format!("Ảnh #{}: {e}", id.0)))?;
     let fail = |e: String| JobError::fatal(format!("{}: {e}", photo.source_path));
 
-    let (image, white, body_serial) = open(&photo).map_err(fail)?;
+    let (image, white) = open(&photo).map_err(fail)?;
     ctx.check_cancelled()?;
     let small = image.downscale(MEASURE_EDGE);
     // Trả ngay ảnh làm việc (~70 MB với RAW 24 MP) cho ảnh kế tiếp.
@@ -205,7 +203,6 @@ pub fn run_measure_photo(catalog: &Catalog, ctx: &JobContext) -> Result<(), JobE
         rgb: &small.rgb,
     };
     let record = ColorRecord {
-        body_serial,
         stats: measure_color(view, white),
     };
     Proxy::pack(&small)
@@ -254,11 +251,11 @@ async fn faces_of(catalog: &Catalog, photo: &Photo) -> Result<Option<Vec<Face>>,
         .transpose()
 }
 
-/// Giải mã file gốc kèm thông tin WB và số serial của máy. File chỉ có JPEG thì không biết WB lúc chụp.
-fn open(photo: &Photo) -> Result<(WorkingImage, CameraWhite, String), String> {
+/// Giải mã file gốc kèm thông tin WB của máy. File chỉ có JPEG thì không biết WB lúc chụp.
+fn open(photo: &Photo) -> Result<(WorkingImage, CameraWhite), String> {
     if photo.decode_support == DecodeSupport::PreviewOnly {
         let image = load_working_image(photo, Engine::V2)?;
-        return Ok((image, CameraWhite::SRGB, String::new()));
+        return Ok((image, CameraWhite::SRGB));
     }
     let mut raw = RawFile::open(Path::new(&photo.source_path)).map_err(|e| source_error(&e.into()))?;
     let color = raw.camera_color();
@@ -267,9 +264,8 @@ fn open(photo: &Photo) -> Result<(WorkingImage, CameraWhite, String), String> {
         daylight: color.daylight_wb,
         cam_to_srgb: color.cam_to_srgb,
     };
-    let body_serial = raw.metadata().body_serial;
     let image = WorkingImage::from_raw(&mut raw).map_err(|e| source_error(&e))?;
-    Ok((image, white, body_serial))
+    Ok((image, white))
 }
 
 /// Số đo màu còn hợp lệ của mọi ảnh.
@@ -396,7 +392,6 @@ pub(crate) mod testutil {
     /// - `skin`: luminance da nếu có một khuôn mặt.
     pub async fn seed(cat: &Catalog, id: PhotoId, hash: &str, gray: [f32; 2], center: f32, skin: Option<f32>) {
         let record = ColorRecord {
-            body_serial: "123".into(),
             stats: ColorStats {
                 white: CameraWhite::SRGB,
                 center,
