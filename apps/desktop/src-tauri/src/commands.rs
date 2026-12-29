@@ -5,6 +5,7 @@
 
 use crate::ai::{self, AiStatus, AnalysisProgress, AnalysisStarted, PhotoAnalysisView};
 use crate::baseline;
+use crate::ceremony::{self, Ceremony, CeremonyOverview};
 use crate::culling::{self, BurstView, CullingOverview, CullingSummary};
 use crate::delivery::{self, DeliveryReport, IgnoredFinding};
 use crate::develop;
@@ -1104,6 +1105,31 @@ pub async fn normalize_scene_update(
 pub async fn normalize_regroup(state: State<'_, AppState>, photo_ids: Vec<PhotoId>) -> Result<i64, String> {
     let catalog = state.catalog().await?;
     normalize::regroup(&catalog, &photo_ids).await
+}
+
+/// Danh sách phần lễ, số ảnh từng phần, và phần của từng cảnh.
+#[tauri::command]
+pub async fn ceremony_overview(state: State<'_, AppState>) -> Result<CeremonyOverview, String> {
+    let catalog = state.catalog().await?;
+    ceremony::overview(&catalog).await
+}
+
+/// Đặt phần lễ cho mọi ảnh của một cảnh; `ceremony_id = None` là bỏ.
+#[tauri::command]
+pub async fn ceremony_assign(
+    state: State<'_, AppState>,
+    scene_id: i64,
+    ceremony_id: Option<String>,
+) -> Result<(), String> {
+    let catalog = state.catalog().await?;
+    ceremony::assign(&catalog, scene_id, ceremony_id.as_deref()).await
+}
+
+/// Thay danh sách phần lễ của dự án; phần có `id` rỗng là phần mới.
+#[tauri::command]
+pub async fn ceremony_save_list(state: State<'_, AppState>, items: Vec<Ceremony>) -> Result<(), String> {
+    let catalog = state.catalog().await?;
+    ceremony::save_list(&catalog, items).await
 }
 
 /// Bỏ mọi cảnh, đưa mọi ảnh về chưa cân. Chỉnh tay giữ nguyên.

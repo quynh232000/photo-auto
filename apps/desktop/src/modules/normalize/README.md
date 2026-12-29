@@ -21,6 +21,7 @@ Module Cân theo cảnh (W3, Smart Normalize): màn **Cảnh** (`/normalize`). A
 - **Tách, gom, chuyển, gộp** đều là một lệnh `normalize_regroup` với danh sách ảnh khác nhau.
 - **Màu da chuẩn** (nút trên thanh chọn, hoặc `R`): lấy da của một ảnh, đúng như đang hiện ra, rồi cân mọi cảnh chưa khoá cho giống. Ảnh đó giữ nguyên hình, cảnh của nó tự khoá. Ảnh nhiều người thì app lấy mặt lớn nhất trong vùng nét. Kéo thanh trượt sau đó không làm mất ảnh chuẩn, nhấp đúp thanh thì về đúng màu da của ảnh; bỏ ảnh chuẩn thì mục tiêu trở về như trước khi chọn.
 - **Mất ảnh đo:** ô vẽ từ ảnh thu nhỏ trong `cache/normalize/`. Cache bị xoá hoặc hỏng thì ô báo "Mất ảnh đo, bấm Cân lại"; lần cân đó chỉ đo lại các ảnh thiếu, xong thì ô tự vẽ lại.
+- **Phần lễ** (Vu quy, Rước dâu…): chọn ở panel phải cho cả cảnh; bảng "Các phần lễ" đếm ảnh Giữ của từng phần (chưa giữ ảnh nào thì đếm mọi ảnh không bị loại) và báo phần có ảnh nhưng ít hơn mức tối thiểu. Nhãn lưu theo ảnh nên Cân lại, tách, gộp không làm mất. Danh sách phần sửa được theo từng dự án.
 - **Cần duyệt** là cảnh có độ tin dưới 0,5 và chưa khoá. Đang lọc theo mục này thì khoá xong tự sang cảnh kế tiếp.
 - Mở một ảnh ở Chỉnh màu (`D`, `Enter` hoặc nhấp đúp), `Esc` để quay lại đúng cảnh, đúng ảnh.
 
@@ -37,10 +38,11 @@ Module Cân theo cảnh (W3, Smart Normalize): màn **Cảnh** (`/normalize`). A
 | --- | --- |
 | `index.ts` | Public API: `NormalizeWorkspace`, `NORMALIZE_SHORTCUTS`; `PhotoTile` + `PhotoTileProvider` để màn khác vẽ ảnh nhỏ theo recipe |
 | `types/index.ts` | Kiểu khớp JSON từ Rust (`NormalizeOverview`, `SceneView`, `MeasureProgress`…), `DEFAULT_SETTINGS` |
-| `api/normalize.api.ts` | Lệnh `normalize_*`, `project_current`, đọc LUT sáng tạo |
+| `api/normalize.api.ts` | Lệnh `normalize_*`, `ceremony_*`, `project_current`, đọc LUT sáng tạo |
 | `api/normalize.keys.ts` | Khoá React Query; mọi thứ đổi theo kết quả cân nằm dưới `results()` |
 | `store/normalize.store.ts` | Zustand: cảnh và ảnh đang chọn, Trước/Sau, bộ lọc, phần đang kéo, việc sẽ làm khi đo xong |
 | `hooks/use-normalize.ts` | Đọc kết quả và tiến độ; `useSceneActions` gom mọi thao tác ghi (không ném lỗi, lỗi nằm ở `error`) |
+| `hooks/use-ceremony.ts` | Đọc phần lễ, đặt phần cho cảnh, sửa danh sách phần |
 | `hooks/use-balance.ts` | Luồng "đo rồi cân" của nút Cân |
 | `hooks/use-preview.ts` | Recipe để vẽ: đã lưu + phần đang kéo, theo Trước/Sau |
 | `hooks/use-scene-shortcuts.ts` | Bắt phím của màn |
@@ -58,6 +60,9 @@ Module Cân theo cảnh (W3, Smart Normalize): màn **Cảnh** (`/normalize`). A
 | `components/photo-tile.tsx` | Một ô vẽ theo recipe |
 | `components/photo-tile-provider.tsx` | Bộ vẽ dùng chung cho các ô đặt ở màn của module khác |
 | `components/scene-selection-bar.tsx` | Thanh nổi: tách, gom, chuyển cảnh, chọn màu da chuẩn, mở Chỉnh màu |
+| `components/ceremony-picker.tsx` | Ô chọn phần lễ của cảnh đang xem |
+| `components/ceremony-summary.tsx` | Bảng đếm ảnh theo phần lễ, báo phần còn ít |
+| `components/ceremony-editor.tsx` | Hộp thoại sửa danh sách phần lễ |
 | `components/scene-panel.tsx` | Panel phải: chỉnh cảnh, mục tiêu cả buổi và thẻ ảnh màu da chuẩn |
 
 ## Hot path

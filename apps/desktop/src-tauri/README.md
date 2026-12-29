@@ -20,6 +20,7 @@ Rust shell của app desktop (crate `pa-desktop`, thuộc Cargo workspace gốc)
 | `src/baseline.rs`           | nền phơi sáng của từng ảnh: đo từ JPEG của máy một lần, lưu vào bảng `analysis`, mọi nơi đọc cùng một số |
 | `src/engine.rs`             | đếm ảnh còn dùng engine màu cũ; chuyển cả dự án sang engine mới trong một giao dịch |
 | `src/normalize.rs`          | cân theo cảnh (05 §5): chạy `pa-normalize`, ghi cảnh và `recipe.normalize`; chỉnh, khoá, tách, gộp cảnh; đổi mục tiêu; lấy một ảnh làm màu da chuẩn; áp phần chỉnh của một ảnh cho cả cảnh |
+| `src/ceremony.rs`           | phần lễ của cảnh (Vu quy, Rước dâu…): danh sách phần theo dự án, đặt phần cho cả cảnh (nhãn lưu theo ảnh), đếm ảnh và báo phần còn ít |
 | `src/normalize_report.rs`   | chỉ biên dịch khi test: đo độ đều trong cảnh, và độ khớp với ảnh màu da chuẩn, trên một dự án thật (xem dưới) |
 | `src/develop.rs`            | tạo & cache đĩa `WorkingImage` (RGBA16F Rec.2020, đã khôi phục vùng cháy) từ `pa-raw` + `pa-color`; dựng mask Highlights / Shadows. Cache tối đa 20 GB và không quá nửa chỗ còn dành được (`fs4` đọc dung lượng trống), đầy thì bỏ ảnh lâu không mở nhất |
 | `src/skin.rs`               | làm mịn da: dựng bản đồ da của một ảnh khi cần (tìm da qua AI + `pa-retouch`), lưu `cache/skin/`; preview và bản xuất dùng chung. Test `skin_report` đo và xuất thử trên ảnh thật |
@@ -38,7 +39,7 @@ Rust shell của app desktop (crate `pa-desktop`, thuộc Cargo workspace gốc)
 | `src/logging.rs`            | ghi log ra file xoay vòng theo ngày trong thư mục log của app (`PA_LOG` đổi mức), ghi cả panic |
 | `src/luts.rs`               | kho LUT `.cube` theo nội dung (`<project>/luts/<sha256>.cube`), tra theo `lut_ref.hash` cho preview và xuất |
 | `src/protocol.rs`           | handler giao thức `pa://` phục vụ ảnh cache nhỏ (`thumbs/`, `previews/`, `faces/`) theo ADR-09        |
-| `src/commands.rs`           | lệnh cho UI: `app_info`, `pick_folder`, `project_*` (gồm `project_settings_*`), `library_*` (gồm `library_sidecar_candidates`, `library_restore_sidecars`), `develop_*`, `presets_*`, `export_*`, `delivery_*`, `ai_status`, `ai_restart`, `analysis_*`, `culling_*`, `normalize_*`, `engine_status`, `engine_upgrade`, `skin_batch_*`, `people_*` |
+| `src/commands.rs`           | lệnh cho UI: `app_info`, `pick_folder`, `project_*` (gồm `project_settings_*`), `library_*` (gồm `library_sidecar_candidates`, `library_restore_sidecars`), `develop_*`, `presets_*`, `export_*`, `delivery_*`, `ai_status`, `ai_restart`, `analysis_*`, `culling_*`, `normalize_*`, `ceremony_*`, `engine_status`, `engine_upgrade`, `skin_batch_*`, `people_*` |
 | `tauri.conf.json`           | cấu hình Tauri: cửa sổ, CSP, dev URL, icon. **Không** có `productName` (ADR-11)             |
 | `tauri.brand.conf.json`     | sinh tự động từ `config/brand.json` (`pnpm brand-config`), gitignore                        |
 | `tauri.installer.conf.json` | sinh tự động bởi `pnpm tauri:installer` (resource + NSIS), gitignore                       |

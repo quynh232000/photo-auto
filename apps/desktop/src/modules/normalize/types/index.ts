@@ -186,3 +186,35 @@ export interface ReferenceView extends ScenePhotoView {
   /** Cảnh đang chứa ảnh. */
   sceneId: number | null;
 }
+
+/** Một phần của đám cưới, vd. Vu quy (khớp `Ceremony` ở `ceremony.rs`). */
+export interface Ceremony {
+  /** Định danh ổn định; rỗng với phần mới, Rust tự đặt. */
+  id: string;
+  /** Nhóm, vd. "Nhà gái"; có thể rỗng. */
+  group: string;
+  /** Tên phần. */
+  name: string;
+  /** Ít hơn chừng này ảnh thì báo; 0 = không báo. */
+  min: number;
+}
+
+/** Phần lễ kèm số ảnh (khớp `CeremonyCount`). */
+export interface CeremonyCount extends Ceremony {
+  /** Số ảnh không bị loại. */
+  photos: number;
+  /** Số ảnh Giữ trong đó. */
+  picks: number;
+  /** Có ảnh nhưng ít hơn mức tối thiểu. */
+  low: boolean;
+}
+
+/** Phần lễ của các cảnh và số ảnh từng phần (khớp `CeremonyOverview`). */
+export interface CeremonyOverview {
+  /** Các phần theo thứ tự hiển thị. */
+  items: CeremonyCount[];
+  /** Phần của từng cảnh; `others` là số ảnh trong cảnh không mang nhãn đó. */
+  scenes: { sceneId: number; ceremonyId: string | null; others: number }[];
+  /** `true` khi "còn ít" tính trên ảnh Giữ. */
+  byPicks: boolean;
+}

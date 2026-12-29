@@ -19,6 +19,7 @@
 | **Điểm chất lượng** (`QualityScore`) | Các chỉ số AI của một ảnh: nét, mắt nhắm, mặt, phơi sáng, điểm tổng. |
 | **Bộ sưu tập** (`Collection`) | Nhóm ảnh có tên do người dùng lập, vd. "Khách chọn". Độc lập với cờ, sao, nhãn; một ảnh thuộc nhiều bộ được. |
 | **Ngoại lệ soát lỗi** (`DeliveryException`) | Mục soát lỗi trước khi giao mà người dùng đã đánh dấu "cố ý", để không báo lại. |
+| **Phần lễ** (`Ceremony`) | Một phần của đám cưới (Lễ gia tiên, Vu quy, Rước dâu…) mà người dùng đặt cho cảnh. Danh sách phần sửa được theo dự án. |
 | **Cờ** (`Flag`) | `Pick` / `Reject` / `Unflagged`. Do người dùng đặt hoặc AI đề xuất (`source = ai \| user`). |
 | **Sao** (`Rating`) | 0–5, chỉ người dùng đặt. |
 | **Công thức chỉnh** (`EditRecipe`) | Danh sách tham số chỉnh có version, gắn với một Ảnh. Không phá huỷ ảnh gốc. |
@@ -103,6 +104,7 @@ Jobs: dùng chung cho mọi context      Licensing: cấp Entitlement cho UI/Job
 | **Photo** (aggregate root) | id, project_id, source_path, sidecar_jpeg_path?, file_hash (xxh3 của phần đầu file + size + mtime), camera, body_serial?, lens, capture_time, iso, shutter, aperture, width, height, orientation, flag, flag_source, rating, color_label, decode_support | Library | `source_path` bất biến sau khi nhập. Chuyển file thì phải relink |
 | **Collection** | id, name (duy nhất trong dự án), created_at, photo_ids | Library | xoá bộ sưu tập không xoá ảnh |
 | **DeliveryException** | check_kind, photo_id, other_id, created_at | Library | gắn với ảnh hoặc cặp ảnh, không gắn với giá trị chỉnh |
+| **Ceremony** | id, group, name, min (số ảnh tối thiểu); nhãn: photo_id → ceremony_id | Library | danh sách nằm trong thiết lập dự án; nhãn gắn với ảnh, không gắn với cảnh, nên còn nguyên khi cân lại, tách hay gộp cảnh |
 | **Analysis** | photo_id, kind (`embedding`, `faces`, `pose`, `matting`, `skin_mask`…), model_ref, input_hash, payload / mask_ref, created_at | Analysis | khoá duy nhất (photo_id, kind, model_ref) |
 | **QualityScore** | photo_id, sharpness, subject_sharpness, eyes_closed_ratio, face_count, exposure_clip, blur_motion, overall, version | Culling | có thể tính lại khi đổi model |
 | **BurstGroup** | id, project_id, photo_ids (theo thứ tự thời gian), best_photo_id, similarity_threshold | Culling | một Photo thuộc tối đa 1 BurstGroup |
@@ -151,6 +153,12 @@ Jobs: dùng chung cho mọi context      Licensing: cấp Entitlement cho UI/Job
 4. Người dùng duyệt theo cụm, bắt đầu từ cụm "cần duyệt": chỉnh cả cụm bằng thanh trượt, hoặc chỉnh một ảnh ở Develop → "áp cho cả cảnh".
 5. Merge Preset vào `EditRecipe` của từng ảnh. Bước này độc lập với 2–4: làm trước hay sau đều ra cùng một recipe.
 - **Kết quả:** mọi ảnh có recipe hoàn chỉnh, sẵn sàng xuất.
+
+### W3b. Đặt tên cảnh theo phần lễ
+1. Ở màn Cảnh, người dùng chọn phần lễ cho từng cảnh từ danh sách có sẵn (sửa được theo dự án).
+2. App đếm ảnh Giữ của từng phần; dự án chưa giữ ảnh nào thì đếm mọi ảnh không bị loại.
+3. Phần có ảnh nhưng ít hơn mức tối thiểu được báo. Phần chưa có ảnh nào chỉ hiện "Chưa có", vì đám cưới có thể không có phần đó.
+- **Kết quả:** biết phần nào còn thiếu ảnh trước khi giao.
 
 ### W4. Tinh chỉnh & đồng bộ
 1. Người dùng mở ảnh trong Develop, kéo thanh trượt, preview cập nhật real-time.

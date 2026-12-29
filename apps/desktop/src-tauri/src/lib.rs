@@ -7,6 +7,7 @@
 mod ai;
 mod baseline;
 mod body_serial;
+mod ceremony;
 mod commands;
 mod culling;
 mod delivery;
@@ -147,6 +148,9 @@ pub fn run() {
             commands::normalize_reference_clear,
             commands::normalize_scene_update,
             commands::normalize_regroup,
+            commands::ceremony_overview,
+            commands::ceremony_assign,
+            commands::ceremony_save_list,
             commands::normalize_clear,
             commands::normalize_apply_from_photo,
             commands::skin_batch_targets,

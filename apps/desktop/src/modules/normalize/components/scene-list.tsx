@@ -6,6 +6,7 @@
 import type { EditRecipe } from "@photo-auto/gl-pipeline";
 import { useEffect } from "react";
 import { Button, Icon, Segmented, useVirtualGrid } from "@/core/ui";
+import { useCeremonies } from "../hooks/use-ceremony";
 import { count, ISSUE_TEXT, needsReview, timeRange } from "../lib/labels";
 import { useNormalizeStore } from "../store/normalize.store";
 import type { SceneView } from "../types";
@@ -45,6 +46,13 @@ export function SceneList({ scenes, total, reviewCount, currentId, covers }: Sce
     gap: GAP,
     paddingX: PADDING_X,
   });
+  const ceremonies = useCeremonies().data;
+  /** Tên phần lễ của cảnh, nếu đã đặt. */
+  const ceremonyName = (sceneId: number) => {
+    const id = ceremonies?.scenes.find((s) => s.sceneId === sceneId)?.ceremonyId;
+    const item = id ? ceremonies?.items.find((c) => c.id === id) : undefined;
+    return item ? [item.group, item.name].filter(Boolean).join(" · ") : null;
+  };
   const { reveal } = grid;
   const currentIndex = scenes.findIndex((s) => s.id === currentId);
   useEffect(() => reveal(currentIndex), [currentIndex, reveal]);
@@ -83,6 +91,7 @@ export function SceneList({ scenes, total, reviewCount, currentId, covers }: Sce
             const scene = scenes[index];
             if (!scene) return null;
             const current = scene.id === currentId;
+            const ceremony = ceremonyName(scene.id);
             return (
               <button
                 key={scene.id}
@@ -103,11 +112,16 @@ export function SceneList({ scenes, total, reviewCount, currentId, covers }: Sce
                     {...COVER}
                   />
                 </span>
-                <span className="flex min-w-0 flex-col gap-1">
+                <span className={`flex min-w-0 flex-col ${ceremony ? "gap-0.5" : "gap-1"}`}>
                   <span className="truncate font-medium text-neutral-100 tabular-nums">
                     {timeRange(scene)}
                   </span>
-                  <span className="truncate text-[12px] text-neutral-400 tabular-nums">
+                  {ceremony ? (
+                    <span title={ceremony} className="text-lamp-300 truncate text-[12px] leading-4">
+                      {ceremony}
+                    </span>
+                  ) : null}
+                  <span className="truncate text-[12px] leading-4 text-neutral-400 tabular-nums">
                     {count(scene.count)} ảnh · {Math.round(scene.kelvin / 50) * 50} K
                   </span>
                   <SceneState scene={scene} />

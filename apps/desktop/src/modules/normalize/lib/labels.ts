@@ -2,7 +2,13 @@
  * @module modules/normalize/lib/labels
  * Chữ và số hiển thị của màn Cảnh: lý do cần duyệt, khoảng giờ chụp, EV, độ ấm.
  */
-import type { MeasureProgress, ReferenceSummary, SceneIssue, SceneView } from "../types";
+import type {
+  CeremonyCount,
+  MeasureProgress,
+  ReferenceSummary,
+  SceneIssue,
+  SceneView,
+} from "../types";
 
 /** Độ tin dưới mức này thì cảnh nên được xem lại bằng mắt (khớp `SceneView.confidence` ở Rust). */
 const REVIEW_BELOW = 0.5;
@@ -65,4 +71,13 @@ export function referenceText({ scenes, locked }: ReferenceSummary): string {
 /** Câu báo số ảnh không đo được kèm một lỗi làm ví dụ; `null` khi không có ảnh nào lỗi. */
 export function failedText({ failed, error }: Pick<MeasureProgress, "failed" | "error">) {
   return failed > 0 ? `${count(failed)} ảnh không đo được: ${error ?? "không rõ lý do"}` : null;
+}
+
+/** Các phần lễ gộp theo nhóm, nhóm xếp theo phần đầu tiên của nó. */
+export function ceremonyGroups(
+  items: ReadonlyArray<CeremonyCount>,
+): { group: string; items: CeremonyCount[] }[] {
+  const groups = new Map<string, CeremonyCount[]>();
+  for (const c of items) groups.set(c.group, [...(groups.get(c.group) ?? []), c]);
+  return [...groups].map(([group, members]) => ({ group, items: members }));
 }

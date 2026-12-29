@@ -15,6 +15,8 @@ export const normalizeKeys = {
   results: () => [...normalizeKeys.all, "results"] as const,
   /** Danh sách cảnh và thiết lập. */
   overview: () => [...normalizeKeys.results(), "overview"] as const,
+  /** Phần lễ của các cảnh và số ảnh từng phần. */
+  ceremonies: () => [...normalizeKeys.results(), "ceremonies"] as const,
   /** Ảnh của một cảnh. */
   scene: (sceneId: number) => [...normalizeKeys.results(), "scene", sceneId] as const,
 };
