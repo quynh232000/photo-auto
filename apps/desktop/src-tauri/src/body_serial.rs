@@ -59,7 +59,7 @@ pub fn run(catalog: &Catalog, ctx: &JobContext) -> Result<(), JobError> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::ai::{AiConfig, AiService};
     use pa_catalog::NewPhoto;
@@ -67,7 +67,7 @@ mod tests {
     use std::sync::Arc;
 
     /// Một file RAW mẫu bất kỳ, hoặc `None` nếu máy này không có bộ mẫu.
-    fn sample() -> Option<PathBuf> {
+    pub(crate) fn sample() -> Option<PathBuf> {
         let dir = std::env::var_os("PA_RAW_SAMPLES").map_or_else(|| r"D:\dev\raw-samples".into(), PathBuf::from);
         walkdir::WalkDir::new(dir)
             .into_iter()

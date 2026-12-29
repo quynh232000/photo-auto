@@ -132,7 +132,7 @@ Jobs: dùng chung cho mọi context      Licensing: cấp Entitlement cho UI/Job
 
 ### W1b. Khớp giờ các máy
 1. Dự án có từ hai thân máy: người dùng chọn hai ảnh chụp cùng một lúc bằng hai máy, chỉ ra máy đúng giờ, app tính độ lệch của máy kia. Hoặc gõ thẳng độ lệch.
-2. Lưu thì `capture_time` của mọi ảnh máy đó đổi theo, ảnh nhập thêm sau này cũng vậy. File gốc và giờ trong EXIF của ảnh xuất giữ nguyên.
+2. Lưu thì `capture_time` của mọi ảnh máy đó đổi theo, ảnh nhập thêm sau này cũng vậy. Ảnh xuất JPEG/TIFF từ RAW ghi giờ đã chỉnh vào EXIF. File gốc, kể cả khi xuất dạng **file gốc**, giữ nguyên.
 - **Kết quả:** ảnh và cảnh của các máy xếp đúng thứ tự thời gian. Burst và cảnh không phải tính lại, vì chúng không bao giờ trộn hai máy.
 
 ### W2. AI Culling
