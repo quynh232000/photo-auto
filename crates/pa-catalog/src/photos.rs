@@ -1,5 +1,6 @@
 //! Truy vấn ảnh: nhập (upsert theo lô), liệt kê/lọc/đếm cho lưới, đánh cờ/sao/nhãn màu.
 
+use crate::cameras::adopt_clock;
 use crate::catalog::{Catalog, now_ms};
 use crate::error::{CatalogError, Result};
 use crate::model::{ColorLabel, Flag, FlagSource, NewPhoto, Page, Photo, PhotoFilter, PhotoId, SourceId};
@@ -66,6 +67,7 @@ impl Catalog {
     ///
     /// Idempotent theo `source_path`: ảnh đã có thì chỉ cập nhật thông tin file/EXIF, **giữ**
     /// cờ, sao, nhãn và recipe. Trả về id theo đúng thứ tự `photos`.
+    /// Ảnh của máy đã chỉnh giờ được cộng luôn độ lệch của máy đó.
     /// Gợi ý: lô 200–500 ảnh để UI thấy ảnh hiện dần mà không tốn nhiều giao dịch.
     pub async fn upsert_photos(&self, source: SourceId, photos: &[NewPhoto]) -> Result<Vec<PhotoId>> {
         let now = now_ms();
@@ -81,7 +83,7 @@ impl Catalog {
                     sidecar_jpeg_path = excluded.sidecar_jpeg_path, file_hash = excluded.file_hash,
                     file_size = excluded.file_size, camera_make = excluded.camera_make,
                     camera_model = excluded.camera_model, body_serial = excluded.body_serial, lens = excluded.lens,
-                    capture_time = excluded.capture_time, iso = excluded.iso,
+                    capture_time = excluded.capture_time + photo.clock_offset_s, iso = excluded.iso,
                     shutter_s = excluded.shutter_s, aperture = excluded.aperture,
                     focal_mm = excluded.focal_mm, width = excluded.width, height = excluded.height,
                     orientation = excluded.orientation, decode_support = excluded.decode_support
@@ -108,6 +110,7 @@ impl Catalog {
             .bind(now)
             .fetch_one(&mut *tx)
             .await?;
+            adopt_clock(&mut tx, PhotoId(id)).await?;
             ids.push(PhotoId(id));
         }
         tx.commit().await?;
@@ -139,6 +142,7 @@ impl Catalog {
                 .bind(id)
                 .execute(&mut *tx)
                 .await?;
+            adopt_clock(&mut tx, *id).await?;
         }
         tx.commit().await?;
         Ok(())

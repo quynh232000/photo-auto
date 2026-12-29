@@ -176,7 +176,7 @@ pub struct Photo {
     pub body_serial: Option<String>,
     /// Ống kính.
     pub lens: String,
-    /// Thời điểm chụp (Unix giây).
+    /// Thời điểm chụp (Unix giây), đã cộng độ lệch giờ của máy ([`crate::CameraBody::offset_s`]).
     pub capture_time: Option<i64>,
     /// ISO.
     pub iso: Option<f64>,

@@ -25,6 +25,7 @@
 //! | `culling` | nhóm burst + điểm chất lượng, áp đề xuất AI vào cờ: [`NewBurst`], [`NewScore`], [`StoredScore`] |
 //! | `scenes` | cảnh của Smart Normalize và giá trị từng ảnh: [`Scene`], [`ScenePhoto`], ghi cùng recipe trong một giao dịch |
 //! | `collections` | bộ sưu tập ảnh có tên: [`Collection`], tạo/thêm/bỏ/xoá |
+//! | `cameras` | thân máy trong dự án và chỉnh lệch giờ từng máy: [`CameraBody`], [`CameraId`] |
 //! | `delivery` | mục soát lỗi trước khi giao đã đánh dấu "cố ý": [`DeliveryException`] |
 //! | `jobs` | lưu trữ bền của hàng đợi job nền ([`Job`], [`NewJob`]); phần chạy ở `pa-jobs` |
 //! | `model` | kiểu domain: [`Photo`], [`NewPhoto`], [`Flag`], [`StoredRecipe`]… |
@@ -34,6 +35,7 @@
 //! không sửa file cũ.
 
 mod analysis;
+mod cameras;
 mod catalog;
 mod collections;
 mod culling;
@@ -47,6 +49,7 @@ mod scenes;
 mod settings;
 
 pub use analysis::{AnalysisKey, NewAnalysis, StoredAnalysis};
+pub use cameras::{CameraBody, CameraId};
 pub use catalog::{Catalog, CatalogPaths, DB_FILE};
 pub use culling::{AppliedFlags, NewBurst, NewScore, StoredScore};
 pub use delivery::DeliveryException;

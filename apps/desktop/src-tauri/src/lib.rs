@@ -88,6 +88,8 @@ pub fn run() {
             commands::library_set_rating,
             commands::library_set_color_label,
             commands::library_match_codes,
+            commands::library_cameras,
+            commands::library_set_camera_clocks,
             commands::library_collections,
             commands::library_create_collection,
             commands::library_add_to_collection,

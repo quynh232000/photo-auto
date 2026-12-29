@@ -29,8 +29,8 @@ use crate::skin;
 use crate::skin_batch::{self, SkinBatchReport, SkinTargets};
 use crate::state::{AppState, OpenProjectInfo};
 use pa_catalog::{
-    CatalogError, Collection, CollectionId, ColorLabel, Flag, FlagSource, HistoryEntry, JobCounts, JobGroupId, Page,
-    Photo, PhotoFilter, PhotoId, Source, SourceId, StoredRecipe,
+    CameraBody, CameraId, CatalogError, Collection, CollectionId, ColorLabel, Flag, FlagSource, HistoryEntry,
+    JobCounts, JobGroupId, Page, Photo, PhotoFilter, PhotoId, Source, SourceId, StoredRecipe,
 };
 use pa_color::{EditRecipe, Engine, Lut3D, RetouchOp, SCHEMA_VERSION, SkinLevel};
 use pa_render::ExportProfile;
@@ -266,6 +266,32 @@ pub async fn library_match_codes(state: State<'_, AppState>, text: String) -> Re
         .await
         .map_err(|e| e.to_string())?;
     Ok(photo_codes::match_codes(&text, &photos))
+}
+
+/// Độ lệch giờ cần đặt cho một thân máy.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CameraClock {
+    /// Máy cần chỉnh.
+    #[serde(flatten)]
+    pub camera: CameraId,
+    /// Số giây cộng vào giờ ghi trong file; 0 = bỏ chỉnh.
+    pub offset_s: i64,
+}
+
+/// Các thân máy của dự án và độ lệch giờ đang áp, nhiều ảnh nhất trước.
+#[tauri::command]
+pub async fn library_cameras(state: State<'_, AppState>) -> Result<Vec<CameraBody>, String> {
+    let catalog = state.catalog().await?;
+    catalog.cameras().await.map_err(|e| e.to_string())
+}
+
+/// Chỉnh lệch giờ cho các thân máy (chỉ trong catalog, file gốc không đổi); trả số ảnh đã đổi giờ.
+#[tauri::command]
+pub async fn library_set_camera_clocks(state: State<'_, AppState>, clocks: Vec<CameraClock>) -> Result<u64, String> {
+    let catalog = state.catalog().await?;
+    let clocks: Vec<_> = clocks.into_iter().map(|c| (c.camera, c.offset_s)).collect();
+    catalog.set_camera_clocks(&clocks).await.map_err(|e| e.to_string())
 }
 
 /// Các bộ sưu tập của dự án kèm số ảnh, cũ nhất trước.

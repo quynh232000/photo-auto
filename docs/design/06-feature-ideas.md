@@ -74,7 +74,7 @@ Thời gian trung vị 0,75–0,97 giây mỗi ảnh khi chạy 4 ảnh cùng l�
 
 ## 4. Ghép nhiều máy chụp
 
-**Vấn đề:** đám cưới thường có 2–3 người chụp, đồng hồ các máy lệch nhau và màu mỗi hãng một khác. Smart Normalize gom cảnh theo giờ chụp ([05 §5.1](./05-pipeline-spec.md#5-smart-normalize)), nên lệch giờ sẽ trộn lẫn các cảnh.
+**Vấn đề:** đám cưới thường có 2–3 người chụp, đồng hồ các máy lệch nhau và màu mỗi hãng một khác. Lệch giờ làm ảnh và cảnh của các máy xếp sai thứ tự. Nó không trộn cảnh, vì Smart Normalize chia cảnh riêng từng máy ([05 §5.1](./05-pipeline-spec.md#5-smart-normalize)); đổi lại, cùng một khoảnh khắc thành hai cảnh ở hai máy, nên kéo màu cần ghép cảnh theo giờ đã khớp.
 
 **App làm gì:**
 1. *Chỉnh lệch giờ:* tìm các cặp ảnh từ hai máy chụp cùng một khoảnh khắc, suy ra độ lệch đồng hồ và hỏi người dùng xác nhận. Độ lệch lưu trong catalog theo từng thân máy, không sửa EXIF của file gốc.
@@ -82,11 +82,11 @@ Thời gian trung vị 0,75–0,97 giây mỗi ảnh khi chạy 4 ảnh cùng l�
 
 **Đối thủ:** các trang đã đọc không nhắc tới tự chỉnh lệch giờ hay khớp màu giữa các hãng. [Hướng dẫn của Fotoowl](https://fotoowl.ai/blogs/cull-wedding-ceremony-photos-ritual-coverage) khuyên tự so bằng một khoảnh khắc chung.
 
-**Trạng thái:** đã lưu serial thân máy (2026-12-28), gom burst, chia cảnh và tìm ảnh trùng đều tách theo thân máy. Chỉnh lệch giờ và kéo màu chưa làm.
+**Trạng thái:** đã lưu serial thân máy (2026-12-28), gom burst, chia cảnh và tìm ảnh trùng đều tách theo thân máy. Chỉnh lệch giờ bằng tay hoặc từ hai ảnh chụp cùng lúc cũng đã có (2026-12-29, [02 W1b](./02-domain.md#w1b-khớp-giờ-các-máy)). App tự tìm cặp ảnh và kéo màu thì chưa làm.
 
 **Đã có:** giờ chụp, hãng, dòng máy và serial, embedding.
 Bộ RAW mẫu (Canon, Nikon, Sony, Fujifilm, Panasonic, OM, Pentax, Leica) đều có serial. Ảnh chỉ có JPEG thì app chưa đọc serial.
-**Còn thiếu:** độ lệch giờ theo từng thân máy, cách tìm cặp ảnh cùng khoảnh khắc, giao diện.
+**Còn thiếu:** cách tự tìm cặp ảnh cùng khoảnh khắc, ghép cảnh giữa các máy, job thật để đo.
 
 **Tiêu chí xong:** trên ≥ 3 job nhiều máy, độ lệch giờ còn lại ≤ 5 giây. Tiêu chí về màu đặt sau khi có số đo của Phase 4.
 

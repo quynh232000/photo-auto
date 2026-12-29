@@ -58,7 +58,7 @@ export interface Photo {
   bodySerial: string | null;
   /** Tên ống kính. */
   lens: string;
-  /** Thời điểm chụp (Unix giây). */
+  /** Thời điểm chụp (Unix giây), đã cộng độ lệch giờ của máy. */
   captureTime: number | null;
   /** ISO. */
   iso: number | null;
@@ -86,6 +86,28 @@ export interface Photo {
   decodeSupport: DecodeSupport;
   /** Thời điểm nhập (Unix ms). */
   importedAt: number;
+}
+
+/** Độ lệch giờ của một thân máy. */
+export interface CameraClock {
+  /** Hãng máy. */
+  make: string;
+  /** Dòng máy. */
+  model: string;
+  /** Serial thân máy; `""` khi không biết. */
+  serial: string;
+  /** Số giây cộng vào giờ ghi trong file; dương = đồng hồ máy chạy chậm. */
+  offsetS: number;
+}
+
+/** Một thân máy trong dự án. */
+export interface CameraBody extends CameraClock {
+  /** Số ảnh có giờ chụp. */
+  photoCount: number;
+  /** Giờ chụp ảnh đầu (Unix giây, đã chỉnh). */
+  firstTime: number;
+  /** Giờ chụp ảnh cuối (Unix giây, đã chỉnh). */
+  lastTime: number;
 }
 
 /** Bộ lọc danh sách ảnh. Trường `undefined` = không lọc theo tiêu chí đó. */
