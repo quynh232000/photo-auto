@@ -5,6 +5,8 @@
 import type { Lut3DData, LutRef } from "@photo-auto/gl-pipeline";
 import { command } from "@/core/ipc";
 import type {
+  Ceremony,
+  CeremonyOverview,
   MeasureProgress,
   NormalizeOverview,
   NormalizeSettings,
@@ -77,3 +79,17 @@ export async function loadCreativeLut({ hash, name }: LutRef): Promise<Lut3DData
   const lut = await command<{ size: number; data: number[] }>("develop_load_lut", { hash, name });
   return { size: lut.size, data: new Float32Array(lut.data) };
 }
+
+/** Các phần lễ, số ảnh từng phần, và phần của từng cảnh. */
+export const getCeremonies = () => command<CeremonyOverview>("ceremony_overview");
+
+/**
+ * Đặt phần lễ cho mọi ảnh của một cảnh.
+ * @param ceremonyId id phần; `null` là bỏ
+ * @throws khi cảnh hoặc phần không còn
+ */
+export const assignCeremony = (sceneId: number, ceremonyId: string | null) =>
+  command<void>("ceremony_assign", { sceneId, ceremonyId });
+
+/** Thay danh sách phần lễ của dự án; phần có `id` rỗng là phần mới. */
+export const saveCeremonies = (items: Ceremony[]) => command<void>("ceremony_save_list", { items });

@@ -26,6 +26,7 @@
 //! | `scenes` | cảnh của Smart Normalize và giá trị từng ảnh: [`Scene`], [`ScenePhoto`], ghi cùng recipe trong một giao dịch |
 //! | `collections` | bộ sưu tập ảnh có tên: [`Collection`], tạo/thêm/bỏ/xoá |
 //! | `cameras` | thân máy trong dự án và chỉnh lệch giờ từng máy: [`CameraBody`], [`CameraId`] |
+//! | `ceremonies` | phần lễ của từng ảnh: `photo_ceremonies`, `set_photo_ceremony` |
 //! | `delivery` | mục soát lỗi trước khi giao đã đánh dấu "cố ý": [`DeliveryException`] |
 //! | `jobs` | lưu trữ bền của hàng đợi job nền ([`Job`], [`NewJob`]); phần chạy ở `pa-jobs` |
 //! | `model` | kiểu domain: [`Photo`], [`NewPhoto`], [`Flag`], [`StoredRecipe`]… |
@@ -37,6 +38,7 @@
 mod analysis;
 mod cameras;
 mod catalog;
+mod ceremonies;
 mod collections;
 mod culling;
 mod delivery;

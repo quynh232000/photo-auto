@@ -1,6 +1,6 @@
 /**
  * @module modules/normalize/components/scene-panel
- * Panel phải của màn Cảnh: chỉnh cảnh đang xem (phơi sáng, ấm / lạnh, tint, khoá, gộp) và mục tiêu
+ * Panel phải của màn Cảnh: chỉnh cảnh đang xem (phần lễ, phơi sáng, ấm / lạnh, tint, khoá, gộp), số ảnh từng phần lễ và mục tiêu
  * chung của cả buổi chụp. Kéo thanh trượt thì ảnh đổi ngay; giá trị được ghi khi thả tay.
  */
 import { Button, Icon, IconButton, PERCENT, SliderRow } from "@/core/ui";
@@ -14,6 +14,8 @@ import {
   type SceneOffsets,
   type SceneView,
 } from "../types";
+import { CeremonyPicker } from "./ceremony-picker";
+import { CeremonySummary } from "./ceremony-summary";
 import { PhotoTile } from "./photo-tile";
 
 /** Dải màu của thanh ấm / lạnh và thanh tint, cùng kiểu với màn Chỉnh màu. */
@@ -47,6 +49,7 @@ export function ScenePanel(props: ScenePanelProps) {
   return (
     <aside className="bg-panel flex w-[300px] shrink-0 flex-col overflow-y-auto border-l border-black/40">
       <CurrentScene {...props} />
+      <CeremonySummary />
       <ProjectTarget {...props} />
     </aside>
   );
@@ -102,6 +105,8 @@ function CurrentScene({
           {scene.camera ? <span className="block truncate">{scene.camera}</span> : null}
         </p>
       </div>
+
+      <CeremonyPicker sceneId={scene.id} />
 
       {/* Khoá hay chưa thì khối này vẫn cao như nhau: thả thanh trượt làm cảnh tự khoá, và thanh
           trượt không được chạy khỏi con trỏ. */}

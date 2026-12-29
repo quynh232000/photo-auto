@@ -142,6 +142,8 @@ Bộ RAW mẫu (Canon, Nikon, Sony, Fujifilm, Panasonic, OM, Pentax, Leica) đ�
 
 **Đối thủ:** FilterPixel có chế độ cưới, nhưng bài giới thiệu không nhắc tới nghi thức Việt hay châu Á. Fotoowl có bài về đám cưới Ấn Độ, trong đó việc kiểm đủ nghi lễ vẫn làm bằng tay. Aftershoot lọc được theo từng người, nên "người này có bao nhiêu ảnh" không phải điểm khác biệt.
 
+**Trạng thái:** bước 1 đã làm 2026-12-29 ([02 W3b](./02-domain.md#w3b-đặt-tên-cảnh-theo-phần-lễ)); mức tối thiểu mặc định 5 ảnh là giá trị khởi đầu, chưa có số đo. Xuất ra thư mục theo phần và bước 2 thì chưa làm.
+
 **Làm theo hai bước:**
 1. *Không cần AI:* người dùng tự đặt tên cho từng cụm cảnh từ danh sách có sẵn, app đếm và cảnh báo. Bước này đã có ích ngay và tạo ra dữ liệu gắn nhãn.
 2. *Có AI:* huấn luyện bộ phân loại nhỏ trên embedding và thứ tự thời gian. Chỉ dùng ảnh của người thử nghiệm đã đồng ý bằng văn bản.
