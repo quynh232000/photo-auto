@@ -50,6 +50,7 @@ Moc Studio là một **ứng dụng desktop local-first**. Mọi việc nặng (
 
 ### Rust core — `apps/desktop/src-tauri` + `crates/*` (thư viện trong tiến trình chính)
 - **Trách nhiệm:**
+  - `pa-match`: tìm ảnh gốc từ ảnh khách gửi bằng căn khớp và chấm điểm giống (tính toán thuần).
   - `pa-culling`: gom burst, chấm điểm, đề xuất Pick/Reject từ kết quả phân tích (tính toán thuần).
   - `pa-retouch`: dựng bản đồ làm mịn da từ ảnh làm việc và vùng da AI tìm; dựng miếng vá xoá vật thể từ nét cọ và kết quả LaMa; dựng miếng vá bóp eo từ đường eo, mask người và nền do LaMa dựng (tính toán thuần).
   - `pa-normalize`: đo màu và da trên ảnh 512 px, chia cụm cảnh, tính EV/WB cho từng ảnh (tính toán thuần, ADR-07).

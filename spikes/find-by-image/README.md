@@ -8,6 +8,7 @@ Trả lời trước khi viết tính năng "thả ảnh khách gửi vào, app 
 | `measure.py` | giả lập 11 kiểu ảnh khách gửi, lấy ứng viên bằng embedding, căn khớp bằng SIFT và bằng dò lưới + ECC |
 | `report.py` | hạng theo embedding, tỉ lệ đúng từng kiểu, ngưỡng chọn ở nửa đầu buổi chụp và đo ở nửa sau |
 | `thresholds.py` | bảng đánh đổi theo ngưỡng cố định |
+| `dump.py` | ghi ảnh khách gửi giả lập ra file và chép phần dự án cần, để đo bản Rust trong app |
 | `results/` | số đo, không có ảnh |
 
 Cần Python với `numpy`, `opencv-python`, `onnxruntime`, `pillow`; `prepare.py` cần thêm `rawpy`. Đặt `PYTHONIOENCODING=utf-8` trên Windows.
@@ -18,6 +19,15 @@ python measure.py <thư mục ngoài repo> D:\dev\models\mobilenetv3_large_embed
 python measure.py <thư mục ngoài repo> D:\dev\models\mobilenetv3_large_embed.onnx --step 4 --k 16 --out rows.json   # ~10 phút
 python report.py <thư mục ngoài repo> ranks.json rows.json
 python thresholds.py <thư mục ngoài repo> rows.json
+```
+
+Đo bản Rust trong app (~2 giây mỗi ảnh; `PA_MATCH_STEP` không chia hết cho 11 để có đủ các kiểu):
+
+```powershell
+python dump.py <dự án> <thư mục ngoài repo>
+$env:PA_MATCH_DATA = '<thư mục ngoài repo>'; $env:PA_MATCH_STEP = '10'
+$env:PA_AI_MODELS = 'D:\dev\models'; $env:PA_AI_WORKER = 'D:\dev\target\photo-auto\debug\pa-ai-worker.exe'
+cargo test -p pa-desktop --lib simulated_client -- --ignored --nocapture
 ```
 
 **Thư mục làm việc chứa ảnh của người thật.** Phải nằm ngoài repo và xoá sau khi đo.

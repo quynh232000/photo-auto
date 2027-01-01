@@ -32,6 +32,7 @@ Rust shell của app desktop (crate `pa-desktop`, thuộc Cargo workspace gốc)
 | `src/delivery_tone.rs`      | tìm ảnh nhảy sáng, nhảy màu: dựng cùng một ảnh theo recipe của nó và theo cách chỉnh chung của cảnh rồi so |
 | `src/delivery_report.rs`    | chỉ biên dịch khi test: cài lỗi vào một dự án thật rồi đo tỉ lệ bắt được và báo nhầm (xem dưới) |
 | `src/photo_codes.rs`        | tìm ảnh theo danh sách mã khách gửi (`0123, DSC_0789, 120-125`), so theo tên file; mã không chắc để người dùng chọn |
+| `src/find_by_image.rs`      | tìm ảnh gốc từ ảnh khách gửi: lấy ứng viên bằng embedding đã lưu, căn khớp và chấm điểm bằng `pa-match`; mở thư mục người dùng thả vào. Test `simulated_client_photos` đo trên ảnh giả lập của `spikes/find-by-image` |
 | `src/presets.rs`            | lưu/xoá preset JSON, áp preset hàng loạt theo 05 §3, nhập preset Lightroom `.xmp`           |
 | `src/preset_upload.rs`      | gửi bản sao `.xmp` vừa nhập lên server `apps/fileapp` ở nền, mặc định bật, tắt bằng `PA_PRESET_UPLOAD=0` (đổi server: `PA_PRESET_UPLOAD_URL`) |
 | `src/sidecar.rs`            | sidecar `.pa.json` (ADR-04): ghi tay, tự ghi khi bật thiết lập dự án, tìm ảnh chưa chỉnh có sidecar và khôi phục (catalog thắng) |

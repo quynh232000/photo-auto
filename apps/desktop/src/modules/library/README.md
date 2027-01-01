@@ -22,11 +22,13 @@ Khi đã có ảnh phân tích, thanh **lọc tự động** (module `culling`) 
 | `api/library.api.ts` | Hàm gọi lệnh Tauri qua `@/core/ipc` |
 | `api/analysis.api.ts` | Lệnh `analysis_*`: bắt đầu, dừng, tiến độ, kết quả một ảnh |
 | `api/collections.api.ts` | Lệnh bộ sưu tập và `library_match_codes` |
+| `api/client-photos.api.ts` | Lệnh chọn ảnh khách gửi và tìm ảnh gốc của một ảnh |
 | `api/cameras.api.ts` | Lệnh đọc thân máy và chỉnh lệch giờ |
 | `store/library.store.ts` | State UI cục bộ (Zustand): bộ lọc, vùng chọn, ảnh đang xem lớn, cỡ ô, tiến độ nhập, số lần nhập xong và trạng thái bỏ qua lời nhắc sidecar |
 | `hooks/use-library.ts` | Hook React Query + lắng nghe event `jobs:event` để cập nhật tiến độ và lưới ảnh (chỉ tính nhóm job nhập, không tính job xuất hay đo), ghi nhận job nhập xong; đổi dự án; `useSidecarCandidates`, `useRestoreSidecars` |
 | `hooks/use-library-shortcuts.ts` | Phím tắt (`P`/`X`/`U`, `0`–`5`, `6`–`9`, `Shift+0`, mũi tên, `Space`/`Enter`, `Esc`) |
 | `hooks/use-collections.ts` | Hook bộ sưu tập: danh sách, lưu, bỏ ảnh, xoá, tìm theo mã |
+| `hooks/use-client-photos.ts` | Tìm ảnh gốc lần lượt cho nhiều ảnh khách gửi, dừng và chạy tiếp được |
 | `hooks/use-cameras.ts` | Hook thân máy: danh sách, lưu độ lệch giờ |
 | `hooks/use-analysis.ts` | Hook tiến độ (đọc mỗi giây khi còn ảnh chờ), bắt đầu/dừng, kết quả một ảnh |
 | `lib/shortcuts.ts` | Mô tả phím tắt cho bảng phím tắt; sửa cùng `hooks/use-library-shortcuts.ts` |
@@ -36,7 +38,10 @@ Khi đã có ảnh phân tích, thanh **lọc tự động** (module `culling`) 
 | `components/project-welcome.tsx` | Màn chào tạo dự án mới hoặc mở dự án có sẵn |
 | `components/library-toolbar.tsx` | Đầu trang: dự án, nhập/xuất, các bước chọn ảnh |
 | `components/library-filters.tsx` | Hàng lọc (cờ kèm số ảnh, sao, nhãn, điểm AI, nhóm, thư mục, bộ sưu tập), nút Danh sách khách gửi và cỡ ô lưới |
-| `components/client-list-dialog.tsx` | Hộp thoại lọc ảnh theo danh sách mã khách gửi, lưu thành bộ sưu tập |
+| `components/client-list-dialog.tsx` | Hộp thoại tìm ảnh khách chọn: hai tab theo mã và theo ảnh, phần lưu vào bộ sưu tập |
+| `components/client-codes-panel.tsx` | Tab theo mã: ô dán tin nhắn và kết quả |
+| `components/client-photos-panel.tsx` | Tab theo ảnh: vùng thả ảnh, tiến độ, ảnh khách đặt cạnh ảnh gốc |
+| `components/match-results.tsx` | Nhóm kết quả và dãy ảnh bấm để chọn, dùng chung cho hai tab |
 | `components/camera-clock-dialog.tsx` | Hộp thoại chỉnh giờ máy ảnh, gõ tay hoặc tính từ hai ảnh chụp cùng lúc |
 | `components/selection-bar.tsx` | Thanh thao tác nổi cho ảnh đang chọn, gồm thêm/bỏ khỏi bộ sưu tập và nút Chỉnh da mở hộp thoại của `skin-batch` |
 | `components/photo-marks.tsx` | Cụm nút giữ/loại, sao, nhãn màu dùng chung |
@@ -46,7 +51,7 @@ Khi đã có ảnh phân tích, thanh **lọc tự động** (module `culling`) 
 | `components/sidecar-restore-banner.tsx` | Dải nhắc khôi phục recipe từ `.pa.json` sau khi nhập |
 | `components/photo-loupe.tsx` | Màn xem lớn preview 2048 px kèm EXIF, nút gắn cờ/sao/nhãn, mở nhóm và Chỉnh màu |
 
-Nút **Danh sách khách gửi** mở hộp thoại dán tin nhắn chứa mã ảnh (`0123, DSC_0789, 120-125`). Rust so theo tên file; mã trùng nhiều ảnh hoặc chỉ gần giống tên thì người dùng tự chọn. Kết quả lưu thành **bộ sưu tập** (tách khỏi cờ Giữ của AI), lọc được ở hàng lọc, thêm bớt ảnh được ở thanh thao tác. Bấm Xuất khi đang xem một bộ sưu tập thì hộp thoại Xuất chọn sẵn bộ đó.
+Nút **Danh sách khách gửi** mở hộp thoại có hai cách tìm. *Theo mã*: dán tin nhắn chứa mã ảnh (`0123, DSC_0789, 120-125`), Rust so theo tên file; mã trùng nhiều ảnh hoặc chỉ gần giống tên thì người dùng tự chọn. *Theo ảnh khách gửi*: thả ảnh đã nén, đổi màu, cắt hay chụp màn hình, app tìm ảnh gốc theo nội dung trong các ảnh đã Phân tích AI và chia ba nhóm chắc chắn, cần xem lại, không thấy. Chỉ ảnh chắc chắn được chọn sẵn, và không ảnh nào được lưu trước khi người dùng bấm Lưu. Kết quả lưu thành **bộ sưu tập** (tách khỏi cờ Giữ của AI), lọc được ở hàng lọc, thêm bớt ảnh được ở thanh thao tác. Bấm Xuất khi đang xem một bộ sưu tập thì hộp thoại Xuất chọn sẵn bộ đó.
 
 Dự án có từ hai máy ảnh thì hàng lọc có nút **Giờ máy ảnh**. Cách nhanh nhất là chọn hai ảnh chụp cùng một lúc bằng hai máy rồi bấm **Khớp giờ** ở thanh thao tác: người dùng chỉ ra máy nào đúng giờ, app tính độ lệch của máy kia. Độ lệch nằm trong catalog và được cộng vào giờ chụp của ảnh xuất JPEG/TIFF; file gốc không đổi.
 

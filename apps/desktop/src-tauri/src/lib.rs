@@ -17,6 +17,7 @@ mod delivery_tone;
 mod develop;
 mod engine;
 mod export;
+mod find_by_image;
 mod frame_server;
 mod import;
 mod job_groups;
@@ -89,6 +90,9 @@ pub fn run() {
             commands::library_set_rating,
             commands::library_set_color_label,
             commands::library_match_codes,
+            commands::library_pick_client_photos,
+            commands::library_client_files,
+            commands::library_find_by_image,
             commands::library_cameras,
             commands::library_set_camera_clocks,
             commands::library_collections,

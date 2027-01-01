@@ -197,7 +197,7 @@ export function LibraryFilters({ sources, hasScores }: LibraryFiltersProps) {
         <Button
           variant="ghost"
           icon="list"
-          title="Dán mã ảnh khách chọn để lọc ra đúng những ảnh đó"
+          title="Dán mã ảnh hoặc thả ảnh khách gửi để tìm ra đúng những ảnh đó"
           onClick={() => setListOpen(true)}
         >
           Danh sách khách gửi
