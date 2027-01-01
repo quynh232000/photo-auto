@@ -17,6 +17,8 @@ Mục **Làm nét đầu ra** chọn nơi xem (Tắt / Màn hình / Giấy bóng
 
 Định dạng **File gốc (RAW)** (preset dựng sẵn "File RAW gốc") chép nguyên file gốc của nhóm ảnh đang chọn, ví dụ "Ảnh giữ" sau khi AI lọc. Không áp chỉnh sửa nào nên form ẩn Kích thước, Làm nét và Thông tin ảnh; mẫu tên và cách xử lý trùng tên vẫn dùng. JPEG chụp kèm RAW không được chép theo. Rust từ chối thư mục đang chứa ảnh gốc của dự án.
 
+**Chia thư mục theo phần lễ** (mục Vị trí lưu, mặc định tắt): mỗi phần đặt ở màn Cảnh thành một thư mục con, vd. `Nhà gái - Vu quy`; ảnh chưa đặt vào `Chưa đặt phần lễ`. Form hiện trước các thư mục và số ảnh. `{seq}` đánh số liên tục cả lô, không bắt đầu lại ở mỗi thư mục. Đây là thiết lập chung, không thuộc preset. Với file gốc, Rust kiểm từng thư mục con chứ không chỉ thư mục đích.
+
 ## Tệp
 
 | Đường dẫn | Vai trò |
@@ -28,10 +30,11 @@ Mục **Làm nét đầu ra** chọn nơi xem (Tắt / Màn hình / Giấy bóng
 | `api/use-export-batches.ts` | Hook theo dõi các lô xuất (đọc từ `catalog.db`), làm mới theo sự kiện `jobs:event` (gộp 250 ms) |
 | `store/export.store.ts` | Zustand: hộp thoại mở/đóng + ngữ cảnh, cấu hình đang soạn (gồm metadata, làm nét), preset dựng sẵn/người dùng, `SHARPEN_MEDIUM_LABELS`, `toExportProfile`, `describeOutput`, `resolveDestDir` |
 | `components/export-form.tsx` | Form chính (preset + các mục cấu hình + tên file ví dụ + chân tóm tắt), dùng chung cho hộp thoại và trang |
+| `components/ceremony-folders.tsx` | Xem trước các thư mục con khi chia theo phần lễ, nhắc khi còn ảnh chưa đặt |
 | `components/export-dialog.tsx` | Modal bọc form; `Esc`/bấm nền để đóng, chặn phím tắt của màn bên dưới khi đang mở |
 | `components/export-progress-dock.tsx` | Khung tiến độ nổi, một thẻ cho mỗi lô: tạm dừng/tiếp tục, huỷ, thời gian còn lại, xem lỗi, thử lại ảnh lỗi, mở thư mục, thu nhỏ |
 | `components/export-workspace.tsx` | Trang `/export` đặt form trong khung giữa trang |
 
 ## Phụ thuộc
 
-`@/core/ipc` (lệnh và sự kiện Tauri), React Query, Zustand. Lệnh Rust ở `apps/desktop/src-tauri/src/commands.rs` (`export_start_batch`, `export_pause`, `export_resume`, `export_cancel`, `export_retry_failed`, `export_batches`, `export_clear_finished`, `pick_folder`, `reveal_folder`).
+`@/core/ipc` (lệnh và sự kiện Tauri), React Query, Zustand. Lệnh Rust ở `apps/desktop/src-tauri/src/commands.rs` (`export_start_batch`, `export_ceremony_folders`, `export_pause`, `export_resume`, `export_cancel`, `export_retry_failed`, `export_batches`, `export_clear_finished`, `pick_folder`, `reveal_folder`).

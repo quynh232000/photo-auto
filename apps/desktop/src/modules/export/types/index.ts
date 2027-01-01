@@ -63,6 +63,16 @@ export interface ExportCollection {
   name: string;
 }
 
+/** Một thư mục con sẽ có khi xuất chia theo phần lễ (khớp `CeremonyFolder` ở `pa-desktop`). */
+export interface CeremonyFolder {
+  /** Tên thư mục, vd. "Nhà gái - Vu quy". */
+  name: string;
+  /** Số ảnh sẽ vào thư mục này. */
+  photos: number;
+  /** `true` với thư mục của ảnh chưa đặt phần lễ. */
+  unassigned: boolean;
+}
+
 /** Lỗi của một ảnh trong lô xuất. */
 export interface ExportPhotoError {
   /** Ảnh lỗi (`null` nếu không đọc được payload). */

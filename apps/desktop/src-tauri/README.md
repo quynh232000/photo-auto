@@ -10,7 +10,7 @@ Rust shell của app desktop (crate `pa-desktop`, thuộc Cargo workspace gốc)
 | `src/lib.rs`                | `run()`: dựng `tauri::Builder`, đăng ký `AppState`, `pa://`, lệnh và đóng dự án khi thoát   |
 | `src/state.rs`              | `AppState`: quản lý dự án đang mở (`Catalog` + `JobRunner`) và phát event `jobs:event`      |
 | `src/import.rs`             | job nhập thư mục nguồn (`import_source`): quét RAW/JPEG, đọc EXIF, sinh thumb/preview cache |
-| `src/export.rs`             | lô xuất = nhóm job `export`, mỗi ảnh một job `export.photo` (tối đa 3 ảnh cùng lúc) bằng `pa-render` (kèm LUT sáng tạo, bản đồ da và các vật đã xoá; không dựng được thì ảnh đó báo lỗi chứ không xuất thiếu), hoặc chép nguyên file RAW gốc (không cho chép vào thư mục đang chứa ảnh gốc); tên file lập trước cho cả lô; tạm dừng/tiếp tục/huỷ/thử lại ảnh lỗi theo lô; báo cáo đọc từ DB |
+| `src/export.rs`             | lô xuất = nhóm job `export`, mỗi ảnh một job `export.photo` (tối đa 3 ảnh cùng lúc) bằng `pa-render` (kèm LUT sáng tạo, bản đồ da và các vật đã xoá; không dựng được thì ảnh đó báo lỗi chứ không xuất thiếu), hoặc chép nguyên file RAW gốc (không cho chép vào thư mục đang chứa ảnh gốc); tên file lập trước cho cả lô, tuỳ chọn chia thư mục con theo phần lễ; tạm dừng/tiếp tục/huỷ/thử lại ảnh lỗi theo lô; báo cáo đọc từ DB |
 | `src/ai.rs`                 | `AiService` (một worker AI cho cả app, khởi động lười, lưu GPU bị chặn) và job `analyze_photo` (tối đa 2 ảnh cùng lúc) ghi mặt/embedding/độ nét vào catalog |
 | `src/culling.rs`            | lọc tự động: đọc kết quả phân tích, chạy `pa-culling`, ghi nhóm/điểm và áp cờ đề xuất; nhớ độ nghiêm theo dự án |
 | `src/job_groups.rs`         | theo dõi các lượt job cùng loại nhóm (phân tích AI, đo ảnh): số ảnh chờ, số lỗi, huỷ mọi lượt đang chờ |
@@ -20,7 +20,7 @@ Rust shell của app desktop (crate `pa-desktop`, thuộc Cargo workspace gốc)
 | `src/baseline.rs`           | nền phơi sáng của từng ảnh: đo từ JPEG của máy một lần, lưu vào bảng `analysis`, mọi nơi đọc cùng một số |
 | `src/engine.rs`             | đếm ảnh còn dùng engine màu cũ; chuyển cả dự án sang engine mới trong một giao dịch |
 | `src/normalize.rs`          | cân theo cảnh (05 §5): chạy `pa-normalize`, ghi cảnh và `recipe.normalize`; chỉnh, khoá, tách, gộp cảnh; đổi mục tiêu; lấy một ảnh làm màu da chuẩn; áp phần chỉnh của một ảnh cho cả cảnh |
-| `src/ceremony.rs`           | phần lễ của cảnh (Vu quy, Rước dâu…): danh sách phần theo dự án, đặt phần cho cả cảnh (nhãn lưu theo ảnh), đếm ảnh và báo phần còn ít |
+| `src/ceremony.rs`           | phần lễ của cảnh (Vu quy, Rước dâu…): danh sách phần theo dự án, đặt phần cho cả cảnh (nhãn lưu theo ảnh), đếm ảnh và báo phần còn ít; tên thư mục của từng phần khi xuất |
 | `src/normalize_report.rs`   | chỉ biên dịch khi test: đo độ đều trong cảnh, và độ khớp với ảnh màu da chuẩn, trên một dự án thật (xem dưới) |
 | `src/develop.rs`            | tạo & cache đĩa `WorkingImage` (RGBA16F Rec.2020, đã khôi phục vùng cháy) từ `pa-raw` + `pa-color`; dựng mask Highlights / Shadows. Cache tối đa 20 GB và không quá nửa chỗ còn dành được (`fs4` đọc dung lượng trống), đầy thì bỏ ảnh lâu không mở nhất |
 | `src/skin.rs`               | làm mịn da: dựng bản đồ da của một ảnh khi cần (tìm da qua AI + `pa-retouch`), lưu `cache/skin/`; preview và bản xuất dùng chung. Test `skin_report` đo và xuất thử trên ảnh thật |

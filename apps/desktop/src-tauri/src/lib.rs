@@ -118,6 +118,7 @@ pub fn run() {
             commands::presets_apply_batch,
             commands::presets_import_xmp,
             commands::export_start_batch,
+            commands::export_ceremony_folders,
             commands::export_pause,
             commands::export_resume,
             commands::export_cancel,

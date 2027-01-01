@@ -5,7 +5,7 @@
 
 use crate::ai::{self, AiStatus, AnalysisProgress, AnalysisStarted, PhotoAnalysisView};
 use crate::baseline;
-use crate::ceremony::{self, Ceremony, CeremonyOverview};
+use crate::ceremony::{self, Ceremony, CeremonyFolder, CeremonyOverview};
 use crate::culling::{self, BurstView, CullingOverview, CullingSummary};
 use crate::delivery::{self, DeliveryReport, IgnoredFinding};
 use crate::develop;
@@ -843,6 +843,7 @@ pub async fn presets_import_xmp(
 }
 
 /// Xếp một lô xuất ảnh hàng loạt (mỗi ảnh một job `pa-render` trên `pa-jobs`). Trả id lô.
+/// `by_ceremony`: chia ảnh vào thư mục con theo phần lễ.
 /// Điền `profile.metadata.software` = tên + phiên bản app (từ `package_info`, ADR-11).
 #[tauri::command]
 pub async fn export_start_batch(
@@ -851,6 +852,7 @@ pub async fn export_start_batch(
     photo_ids: Vec<PhotoId>,
     dest_dir: String,
     mut profile: ExportProfile,
+    by_ceremony: bool,
 ) -> Result<i64, String> {
     // Thẻ EXIF `Software`: tên sản phẩm lấy từ cấu hình thương hiệu (ADR-11), không viết cứng.
     let info = app.package_info();
@@ -862,8 +864,18 @@ pub async fn export_start_batch(
         return Err("Chưa chọn thư mục xuất".to_string());
     }
     let (catalog, runner) = state.catalog_and_runner().await?;
-    let group = export::enqueue_export_batch(&runner, &catalog, photo_ids, dest_dir, profile).await?;
+    let group = export::enqueue_export_batch(&runner, &catalog, photo_ids, dest_dir, profile, by_ceremony).await?;
     Ok(group.0)
+}
+
+/// Các thư mục con sẽ có khi xuất `photo_ids` chia theo phần lễ, kèm số ảnh. Chỉ đọc, không tạo thư mục nào.
+#[tauri::command]
+pub async fn export_ceremony_folders(
+    state: State<'_, AppState>,
+    photo_ids: Vec<PhotoId>,
+) -> Result<Vec<CeremonyFolder>, String> {
+    let catalog = state.catalog().await?;
+    ceremony::folder_preview(&catalog, &photo_ids).await
 }
 
 /// Soát bộ ảnh khớp `filter` trước khi giao: ảnh lệch cảnh, ảnh gần trùng, và (khi `check_collections`) ảnh khách

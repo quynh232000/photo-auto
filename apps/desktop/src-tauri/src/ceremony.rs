@@ -3,6 +3,8 @@
 //!
 //! Người dùng đặt tên theo cảnh, nhưng nhãn lưu ở **từng ảnh**: cân lại, tách hay gộp cảnh đều không làm mất nhãn. Danh
 //! sách phần thuộc về dự án (thiết lập [`SETTING`]), sửa được vì phong tục mỗi miền một khác.
+//!
+//! Khi xuất, mỗi phần có thể thành một thư mục con ([`photo_folders`]).
 
 use pa_catalog::{Catalog, Flag, PhotoFilter, PhotoId, Scene};
 use serde::{Deserialize, Serialize};
@@ -15,6 +17,8 @@ const DEFAULT_MIN: u32 = 5;
 /// Số phần tối đa trong danh sách, và số ký tự tối đa của tên phần hay tên nhóm.
 const MAX_ITEMS: usize = 60;
 const MAX_NAME: usize = 60;
+/// Thư mục xuất của ảnh chưa đặt phần lễ.
+const UNASSIGNED_FOLDER: &str = "Chưa đặt phần lễ";
 
 /// Bộ phần mặc định `(id, nhóm, tên)`, theo bộ section mẫu của Framory (framory-design §2.5). Id không được đổi: nhãn
 /// của ảnh trỏ tới nó.
@@ -88,6 +92,18 @@ pub struct CeremonyOverview {
     pub by_picks: bool,
 }
 
+/// Một thư mục con sẽ có khi xuất chia theo phần lễ.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CeremonyFolder {
+    /// Tên thư mục, vd. "Nhà gái - Vu quy".
+    pub name: String,
+    /// Số ảnh sẽ vào thư mục này.
+    pub photos: usize,
+    /// `true` với thư mục của ảnh chưa đặt phần lễ.
+    pub unassigned: bool,
+}
+
 /// Danh sách phần của dự án; bộ mặc định khi chưa sửa lần nào.
 async fn list(catalog: &Catalog) -> Result<Vec<Ceremony>, String> {
     let saved = catalog.setting(SETTING).await.map_err(|e| e.to_string())?;
@@ -101,6 +117,67 @@ async fn list(catalog: &Catalog) -> Result<Vec<Ceremony>, String> {
             })
             .into()
     }))
+}
+
+/// Tên thư mục xuất của từng phần, theo thứ tự danh sách: `<nhóm> - <tên>`, chỉ `<tên>` khi phần không có nhóm.
+///
+/// Hai phần khác nhau không bao giờ chung thư mục (không phân biệt hoa thường): phần sau được thêm ` (2)`, ` (3)`…
+fn folder_names(items: &[Ceremony]) -> Vec<String> {
+    let mut used = HashSet::from([UNASSIGNED_FOLDER.to_lowercase()]);
+    let name = |c: &Ceremony| {
+        let full = match c.group.is_empty() {
+            true => c.name.clone(),
+            false => format!("{} - {}", c.group, c.name),
+        };
+        let base = pa_render::folder_name(&full).unwrap_or_else(|| "Phần lễ".to_string());
+        let mut folder = base.clone();
+        let mut n = 2;
+        while !used.insert(folder.to_lowercase()) {
+            folder = format!("{base} ({n})");
+            n += 1;
+        }
+        folder
+    };
+    items.iter().map(name).collect()
+}
+
+/// Thư mục con của từng ảnh khi xuất chia theo phần lễ, cùng thứ tự với `ids`. Ảnh chưa đặt, hoặc thuộc phần đã xoá
+/// khỏi danh sách, vào thư mục [`UNASSIGNED_FOLDER`].
+///
+/// # Errors
+/// Lỗi catalog.
+pub async fn photo_folders(catalog: &Catalog, ids: &[PhotoId]) -> Result<Vec<String>, String> {
+    let items = list(catalog).await?;
+    let labels = catalog.photo_ceremonies().await.map_err(|e| e.to_string())?;
+    let by_id: HashMap<&str, String> = items.iter().map(|c| c.id.as_str()).zip(folder_names(&items)).collect();
+    let folder = |id: &PhotoId| {
+        let assigned = labels.get(id).and_then(|label| by_id.get(label.as_str()));
+        assigned.map_or(UNASSIGNED_FOLDER, String::as_str).to_string()
+    };
+    Ok(ids.iter().map(folder).collect())
+}
+
+/// Các thư mục sẽ có khi xuất `ids` chia theo phần lễ, theo thứ tự danh sách phần; ảnh chưa đặt ở cuối.
+///
+/// # Errors
+/// Lỗi catalog.
+pub async fn folder_preview(catalog: &Catalog, ids: &[PhotoId]) -> Result<Vec<CeremonyFolder>, String> {
+    let mut counts: HashMap<String, usize> = HashMap::new();
+    for folder in photo_folders(catalog, ids).await? {
+        *counts.entry(folder).or_default() += 1;
+    }
+    let mut names = folder_names(&list(catalog).await?);
+    names.push(UNASSIGNED_FOLDER.to_string());
+    let folder = |name: String| {
+        let photos = *counts.get(&name)?;
+        let unassigned = name == UNASSIGNED_FOLDER;
+        Some(CeremonyFolder {
+            name,
+            photos,
+            unassigned,
+        })
+    };
+    Ok(names.into_iter().filter_map(folder).collect())
 }
 
 /// Phần lễ chiếm nhiều ảnh nhất của một cảnh; hoà thì lấy phần gặp trước trong cảnh.
@@ -288,6 +365,57 @@ mod tests {
         let o = overview(&p.cat).await.expect("đọc");
         let labels: Vec<_> = o.scenes.iter().map(|s| s.ceremony_id.as_deref()).collect();
         assert_eq!(labels, [Some("nha-gai-vu-quy"), Some("nha-trai-ruoc-dau")]);
+    }
+
+    /// Mỗi phần một thư mục, không phần nào trùng thư mục với phần khác hay với ảnh chưa đặt.
+    #[test]
+    fn every_part_gets_its_own_folder() {
+        let part = |group: &str, name: &str| Ceremony {
+            id: String::new(),
+            group: group.into(),
+            name: name.into(),
+            min: 0,
+        };
+        let items = [
+            part("Nhà gái", "Vu quy"),
+            part("Lễ đường", "Nhà thờ / Chùa"),
+            part("Lễ đường", "nhà thờ - chùa"),
+            part("", "Chưa đặt phần lễ"),
+            part("", "..."),
+        ];
+        assert_eq!(
+            folder_names(&items),
+            [
+                "Nhà gái - Vu quy",
+                "Lễ đường - Nhà thờ - Chùa",
+                "Lễ đường - nhà thờ - chùa (2)",
+                "Chưa đặt phần lễ (2)",
+                "Phần lễ",
+            ]
+        );
+    }
+
+    /// Xem trước đếm đúng ảnh được xuất, và ảnh của phần đã xoá coi như chưa đặt.
+    #[tokio::test]
+    async fn folder_preview_counts_the_exported_photos() {
+        let p = project().await;
+        let set = |ids, label| p.cat.set_photo_ceremony(ids, Some(label));
+        set(&p.ids[..3], "nha-trai-ruoc-dau").await.expect("đặt");
+        set(&p.ids[3..5], "nha-gai-vu-quy").await.expect("đặt");
+        set(&p.ids[5..6], "da-xoa").await.expect("đặt");
+        let preview = folder_preview(&p.cat, &p.ids[1..8]).await.expect("xem trước");
+        let rows: Vec<_> = preview
+            .iter()
+            .map(|f| (f.name.as_str(), f.photos, f.unassigned))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("Nhà gái - Vu quy", 2, false),
+                ("Nhà trai - Rước dâu", 2, false),
+                ("Chưa đặt phần lễ", 3, true),
+            ]
+        );
     }
 
     /// Phần mới có id riêng, phần bị xoá trả ảnh về chưa đặt và id của nó không được dùng lại.
