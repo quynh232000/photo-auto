@@ -11,6 +11,7 @@ use crate::delivery::{self, DeliveryReport, IgnoredFinding};
 use crate::develop;
 use crate::engine::{self, EngineStatus};
 use crate::export::{self, ExportBatchReport};
+use crate::find_by_image::{self, ClientFiles, ImageMatch};
 use crate::frame_server::{ArrayLink, FrameLinks};
 use crate::import;
 use crate::job_groups;
@@ -267,6 +268,37 @@ pub async fn library_match_codes(state: State<'_, AppState>, text: String) -> Re
         .await
         .map_err(|e| e.to_string())?;
     Ok(photo_codes::match_codes(&text, &photos))
+}
+
+/// Mở hộp thoại chọn các ảnh khách gửi; danh sách rỗng khi người dùng bấm Huỷ.
+#[tauri::command]
+pub async fn library_pick_client_photos(app: AppHandle) -> Result<Vec<String>, String> {
+    tokio::task::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .set_title("Chọn ảnh khách gửi")
+            .add_filter("Ảnh", &find_by_image::EXTENSIONS)
+            .blocking_pick_files()
+            .map(|files| files.into_iter().map(|f| f.to_string()).collect())
+            .unwrap_or_default()
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// Tách các file và thư mục người dùng thả vào cửa sổ thành ảnh đọc được và file bỏ qua.
+#[tauri::command]
+pub async fn library_client_files(paths: Vec<String>) -> Result<ClientFiles, String> {
+    tokio::task::spawn_blocking(move || find_by_image::client_files(&paths))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Tìm ảnh gốc của ảnh khách gửi ở `path` theo nội dung. Nặng CPU: UI gọi lần lượt từng ảnh.
+#[tauri::command]
+pub async fn library_find_by_image(state: State<'_, AppState>, path: String) -> Result<ImageMatch, String> {
+    let catalog = state.catalog().await?;
+    find_by_image::find(&catalog, state.ai(), path).await
 }
 
 /// Độ lệch giờ cần đặt cho một thân máy.

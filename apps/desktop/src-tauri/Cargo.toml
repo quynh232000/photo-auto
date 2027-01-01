@@ -16,14 +16,16 @@ crate-type = ["rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+base64 = "0.22"
 fs4 = { version = "1.1", default-features = false }
 half = "2.7"
-image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 pa-ai = { path = "../../../crates/pa-ai" }
 pa-catalog = { path = "../../../crates/pa-catalog" }
 pa-color = { path = "../../../crates/pa-color" }
 pa-culling = { path = "../../../crates/pa-culling" }
 pa-jobs = { path = "../../../crates/pa-jobs" }
+pa-match = { path = "../../../crates/pa-match" }
 pa-normalize = { path = "../../../crates/pa-normalize" }
 pa-raw = { path = "../../../crates/pa-raw" }
 pa-render = { path = "../../../crates/pa-render" }

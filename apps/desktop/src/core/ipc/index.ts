@@ -4,6 +4,7 @@
  *
  * - `command(name, args)`: gọi `#[tauri::command]` có kiểu, lỗi luôn là `IpcError`.
  * - `subscribe(event, handler)`: đăng ký nhận Tauri event từ Rust.
+ * - `onFileDrop(handler)`: nhận file người dùng kéo từ ngoài vào cửa sổ.
  * - `paAssetUrl(bucket, fileHash)`: dựng URL `pa://` cho ảnh nhỏ (thumbnail/preview).
  * - `setWindowTitle(title)`: đặt tiêu đề cửa sổ chính.
  *
@@ -13,6 +14,7 @@
  */
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 /**
@@ -63,6 +65,29 @@ export async function subscribe<T>(
     return await listen<T>(event, (ev) => handler(ev.payload));
   } catch {
     // Chạy trong trình duyệt thường (không có Tauri runtime) thì bỏ qua.
+    return () => {};
+  }
+}
+
+/** Việc kéo file vào cửa sổ: đang ở trên cửa sổ, đã rời đi, hoặc đã thả kèm đường dẫn tuyệt đối. */
+export type FileDropEvent =
+  | { type: "over" }
+  | { type: "leave" }
+  | { type: "drop"; paths: string[] };
+
+/**
+ * Nhận file, thư mục người dùng kéo từ ngoài vào cửa sổ. Webview không cho JS biết đường dẫn thật, nên phải qua
+ * Tauri. Áp cho cả cửa sổ, không theo từng phần tử.
+ * @param handler hàm xử lý
+ * @returns hàm huỷ đăng ký (no-op nếu đang chạy ngoài Tauri)
+ */
+export async function onFileDrop(handler: (event: FileDropEvent) => void): Promise<() => void> {
+  try {
+    return await getCurrentWebview().onDragDropEvent(({ payload }) => {
+      if (payload.type === "drop") handler({ type: "drop", paths: payload.paths });
+      else handler({ type: payload.type === "leave" ? "leave" : "over" });
+    });
+  } catch {
     return () => {};
   }
 }

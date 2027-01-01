@@ -145,7 +145,7 @@ export interface Collection {
   photoCount: number;
 }
 
-/** Mức chắc chắn của một mã: chắc chắn, cần người dùng chọn, không có ảnh. */
+/** Mức chắc chắn của một mã hoặc một ảnh khách gửi: chắc chắn, cần người dùng chọn, không có ảnh. */
 export type MatchStatus = "found" | "review" | "missing";
 
 /** Kết quả tìm của một mã trong danh sách khách gửi (khớp `CodeMatch` ở Rust). */
@@ -166,6 +166,32 @@ export interface CodeReport {
   matches: CodeMatch[];
   /** Các chữ không phải mã ảnh, bị bỏ qua. */
   ignored: string[];
+}
+
+/** Các file khách gửi đã tách ra ảnh đọc được (khớp `ClientFiles` ở Rust). */
+export interface ClientFiles {
+  /** Đường dẫn ảnh đọc được; thư mục đã được mở ra. */
+  photos: string[];
+  /** Tên các file bị bỏ qua (HEIC, video…). */
+  skipped: string[];
+}
+
+/** Kết quả tìm ảnh gốc của một ảnh khách gửi (khớp `ImageMatch` ở Rust). */
+export interface ImageMatch {
+  /** Đường dẫn ảnh khách gửi. */
+  path: string;
+  /** Ảnh nhỏ của ảnh khách gửi (URL `data:`), rỗng khi không đọc được. */
+  thumb: string;
+  /** Mức chắc chắn. */
+  status: MatchStatus;
+  /** Một ảnh khi chắc chắn, hoặc các ảnh để chọn, giống nhất trước. */
+  photos: Photo[];
+  /** Lý do riêng ảnh này không tìm được. */
+  error: string | null;
+  /** Số ảnh của dự án đã Phân tích AI nên tìm được. */
+  searchable: number;
+  /** Tổng số ảnh của dự án. */
+  total: number;
 }
 
 /** Một trang ảnh kèm tổng số ảnh khớp bộ lọc. */

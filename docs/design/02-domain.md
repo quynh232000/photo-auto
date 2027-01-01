@@ -182,7 +182,8 @@ Jobs: dùng chung cho mọi context      Licensing: cấp Entitlement cho UI/Job
 ### W6b. Khách chốt ảnh
 1. Dán tin nhắn của khách (`0123, DSC_0789, 120-125`). App so theo tên file.
 2. Mã khớp chắc chắn được chọn sẵn. Mã trùng nhiều ảnh hoặc chỉ gần giống tên thì người dùng chọn. Mã không có ảnh được liệt kê để hỏi lại khách.
-3. Lưu thành Collection mới hoặc thêm vào bộ đã có → chỉnh hoặc xuất riêng bộ đó.
+3. Hoặc thả chính ảnh khách gửi (đã nén, đổi màu, cắt, chụp màn hình). App tìm ảnh gốc theo nội dung trong các ảnh đã Phân tích AI và đặt ảnh khách cạnh ảnh tìm được. Ảnh chắc chắn được chọn sẵn, ảnh cần xem lại thì người dùng chọn, ảnh không thấy được liệt kê.
+4. Lưu thành Collection mới hoặc thêm vào bộ đã có → chỉnh hoặc xuất riêng bộ đó.
 
 ### W6c. Soát lỗi trước khi giao
 1. Chọn bộ sắp giao: ảnh giữ, ảnh có sao, hoặc một Collection.

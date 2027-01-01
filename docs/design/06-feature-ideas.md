@@ -32,7 +32,7 @@ Công sức là đánh giá tương đối, chưa ước lượng theo tuần. C
 
 **Vấn đề:** khách chốt ảnh qua Zalo bằng danh sách mã số, ảnh đã nén hoặc ảnh chụp màn hình. Studio phải dò lại từng file RAW.
 
-**Trạng thái:** bước 1 (dán danh sách mã) đã làm 2026-12-27, kết quả lưu thành bộ sưu tập ([02 W6b](./02-domain.md#w6b-khách-chốt-ảnh)). Bước 2 chưa làm.
+**Trạng thái:** bước 1 (dán danh sách mã) đã làm 2026-12-27, kết quả lưu thành bộ sưu tập ([02 W6b](./02-domain.md#w6b-khách-chốt-ảnh)). Bước 2 (thả ảnh khách gửi) đã viết vào app 2027-01-01 (`pa-match`, `find_by_image.rs`), **mới thử bằng ảnh giả lập** ([kết quả](../../spikes/find-by-image/results/find-by-image-2027-01-01-i5-10300H.md)).
 
 **App làm gì:**
 1. *Dán danh sách mã* (vd. `0123, 456, DSC_0789`): app so với phần số trong tên file. Hai máy có thể trùng số, khi đó hiện cả hai để người dùng chọn.
@@ -42,7 +42,17 @@ Công sức là đánh giá tương đối, chưa ước lượng theo tuần. C
 **Đối thủ và công cụ hiện có:** studio Việt đang dùng công cụ rời, chỉ so theo tên file ([Hoàng Phúc Photo](https://hoangphucphoto.com/tools/loc-anh-theo-danh-sach/), [AlbumSE](https://albumse.online/phanmem/locanhtheoten.html)). Excire [tìm được theo ảnh ngoài catalog](https://excire.com/en/tutorials/excire-search-2024/beispielsuche/), nhưng trang hướng dẫn chỉ nói tới một ảnh mỗi lần. Changelog của Aftershoot không nhắc tới việc này.
 
 **Đã có:** embedding từng ảnh trong bảng `analysis`, preview 2048 px, tên file trong `source_path`.
-**Còn thiếu:** tìm theo tên file (`PhotoFilter` chưa có trường này), bước căn khớp ảnh, cắt bỏ viền ảnh chụp màn hình, giao diện.
+**Còn thiếu:** thử với ảnh Zalo thật và job khoảng 3.000 ảnh để chỉnh ngưỡng; đọc ảnh HEIC của iPhone.
+
+### Đo lại bằng MobileNetV3 (2027-01-01)
+
+Một đám cưới 349 ảnh, ảnh khách gửi giả lập bằng cách dựng lại từ RAW với màu khác ([spike](../../spikes/find-by-image/)). Máy dev, Python:
+
+- Ảnh đúng nằm trong 16 ứng viên đầu ở 9/11 kiểu; ảnh cắt mạnh cần tới 64.
+- Căn khớp bằng **dò lưới + ECC** (không cần SIFT, dễ viết bằng Rust) chọn đúng 874/880, SIFT 878/880.
+- Với ngưỡng 0,86, 96,1% vào nhóm "chắc chắn", không tấm gần giống nào bị nhận bừa khi ảnh đúng không có trong thư viện. Chỉ từ 88 ảnh gốc của một đám cưới, nên chưa chứng minh được tỉ lệ nhầm thật.
+- Bản Rust trong app dùng ngưỡng **0,90**, vì ở 0,86 một cặp tấm gần y hệt bị nhận nhầm khi ảnh đúng không có trong dự án. Ở 0,90: 84/88 chắc chắn, không nhầm.
+- Ảnh chụp lại màn hình bằng máy khác xếp đúng 87/88 nhưng điểm thấp, nên vào nhóm "cần xem lại".
 
 ### Phép thử khả thi (2026-12-22)
 
@@ -66,7 +76,7 @@ Thời gian trung vị 0,75–0,97 giây mỗi ảnh khi chạy 4 ảnh cùng l�
 - Ảnh giả lập tạo từ chính preview trong thư viện, và chỉ đổi màu đồng đều trên cả ảnh. File studio gửi khách được render từ RAW bằng phần mềm khác.
 - Thư viện chỉ có 89 ảnh. Job 3.000 ảnh sẽ cần lấy nhiều hơn 8 ứng viên.
 - Chưa thử trường hợp ảnh **không** có trong thư viện, nên chưa có ngưỡng cho nhóm "không thấy".
-- Đo bằng CLIP, model đã được thay bằng MobileNetV3 (2026-12-24). Phải đo lại trước khi làm.
+- Đo bằng CLIP, model đã được thay bằng MobileNetV3 (2026-12-24); số đo mới ở mục trên.
 
 **Rủi ro:** app không dùng OpenCV ([ADR-06](./01-architecture.md#adr-06--vai-trò-của-libraw-libvips-opencv)), nên bước căn khớp phải viết bằng Rust. Phần lớn ảnh khách gửi chỉ bị co giãn và cắt, có thể đủ với cách đơn giản hơn SIFT.
 
@@ -153,7 +163,7 @@ Bộ RAW mẫu (Canon, Nikon, Sony, Fujifilm, Panasonic, OM, Pentax, Leica) đ�
 ## 7. Khi quay lại làm
 
 1. **Kiểm lại đối thủ.** Aftershoot ra bản mới liên tục, bảng ở §1 có thể đã cũ.
-2. **Bắt đầu với tính năng 1.** Cần một job thật ≥ 3.000 ảnh kèm ảnh khách gửi qua Zalo, rồi chạy lại phép thử ở §3 bằng model embedding mới.
+2. **Bắt đầu với tính năng 1.** Cần một job thật ≥ 3.000 ảnh kèm ảnh khách gửi qua Zalo, để đo lại các ngưỡng ở §3 (đã đo với ảnh giả lập 2027-01-01).
 3. ~~Lưu serial thân máy sớm (tính năng 2).~~ → đã làm 2026-12-28; dự án cũ tự đọc bổ sung khi mở.
 4. **Đưa vào [kế hoạch](./03-planning.md)** sau khi chốt thứ tự. Kế hoạch có nguyên tắc không thêm tính năng giữa phase.
 

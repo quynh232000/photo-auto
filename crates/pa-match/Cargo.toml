@@ -1,0 +1,17 @@
+# Tìm ảnh gốc từ ảnh khách gửi: cắt viền, căn khớp, chấm điểm giống (06-feature-ideas §3). Tính toán thuần, không I/O.
+[package]
+name = "pa-match"
+version = "0.1.0"
+description = "Alignment and similarity scoring of client photos against library photos for photo-auto"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+fast_image_resize = { version = "6.2.0", default-features = false, features = ["std", "image"] }
+image = { version = "0.25", default-features = false }
+rayon = "1.11"
+
+[lints]
+workspace = true
