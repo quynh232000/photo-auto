@@ -16,3 +16,4 @@ Quy ước:
 | [ort-ep](./ort-ep/) (D4) | ONNX (YuNet + CLIP) trên DirectML / CUDA / CPU, mỗi EP một tiến trình con | **xong trên Windows** → bổ sung ADR-02 (CUDA hoãn; CoreML ở D5) |
 | [body-reshape](./body-reshape/) (Phase 7) | bóp eo: bao nhiêu người tự động tìm được eo, cách bóp không làm cong nền | **xong** → sửa 05 §7 |
 | [face-identity](./face-identity/) (Phase 6) | nhận ra cùng một người giữa các ảnh: model được dùng thương mại, độ chính xác trên ảnh cưới | **xong** → chọn AuraFace 16-bit ở 05 §8 |
+| [find-by-image](./find-by-image/) (06 §3) | tìm file gốc từ ảnh khách gửi: embedding mới, căn khớp không cần SIFT, ảnh không có trong thư viện | **xong trên ảnh giả lập** → cập nhật 06 §3 (còn thiếu ảnh Zalo thật) |
