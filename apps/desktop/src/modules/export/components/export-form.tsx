@@ -17,6 +17,7 @@ import {
   getOpenProject,
   listExportCollections,
   pickExportFolder,
+  previewCeremonyFolders,
   startExportBatch,
 } from "../api/export.api";
 import { exportKeys } from "../api/export.keys";
@@ -31,6 +32,7 @@ import {
   useExportStore,
 } from "../store/export.store";
 import type { ConflictPolicy, ExportFormat, SharpenAmount, SharpenMedium } from "../types";
+import { CeremonyFolders } from "./ceremony-folders";
 
 /** Thuộc tính của {@link ExportForm}. */
 export interface ExportFormProps {
@@ -120,6 +122,20 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
     enabled: collectionId !== null,
   });
 
+  const scopeIds: Record<ExportScope, number[]> = {
+    current: context.currentPhotoId ? [context.currentPhotoId] : [],
+    pick: pickQuery.data ?? [],
+    rated: ratedQuery.data ?? [],
+    collection: collectionQuery.data ?? [],
+    all: allQuery.data ?? [],
+  };
+  const targetIds = scopeIds[scope];
+  const foldersQuery = useQuery({
+    queryKey: exportKeys.ceremonyFolders(targetIds),
+    queryFn: () => previewCeremonyFolders(targetIds),
+    enabled: hasProject && settings.byCeremony && targetIds.length > 0,
+  });
+
   if (projectQuery.isPending) {
     return <div className="p-8 text-center text-[13px] text-neutral-500">Đang kiểm tra dự án…</div>;
   }
@@ -131,14 +147,6 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
     );
   }
 
-  const scopeIds: Record<ExportScope, number[]> = {
-    current: context.currentPhotoId ? [context.currentPhotoId] : [],
-    pick: pickQuery.data ?? [],
-    rated: ratedQuery.data ?? [],
-    collection: collectionQuery.data ?? [],
-    all: allQuery.data ?? [],
-  };
-  const targetIds = scopeIds[scope];
   const destDir = resolveDestDir({
     ...settings,
     subfolder: useSubfolder ? settings.subfolder : "",
@@ -174,7 +182,7 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
     setError(null);
     setSubmitting(true);
     try {
-      await startExportBatch(targetIds, destDir, toExportProfile(settings));
+      await startExportBatch(targetIds, destDir, toExportProfile(settings), settings.byCeremony);
       await qc.invalidateQueries({ queryKey: exportKeys.batches() });
       onStarted?.();
     } catch (e) {
@@ -343,6 +351,17 @@ export function ExportForm({ context, onStarted, onCancel }: ExportFormProps) {
                 className="bg-well ml-1 min-w-0 flex-1 rounded border border-neutral-700/70 px-2 py-1 text-[13px] text-neutral-200 outline-none focus:border-neutral-500 disabled:opacity-40"
               />
             </label>
+            <label className="mt-2 flex items-center gap-2 text-[13px] text-neutral-300">
+              <input
+                type="checkbox"
+                checked={settings.byCeremony}
+                onChange={(e) => patch({ byCeremony: e.target.checked })}
+              />
+              Chia thư mục theo phần lễ
+            </label>
+            {settings.byCeremony && targetIds.length > 0 ? (
+              <CeremonyFolders folders={foldersQuery.data} error={foldersQuery.error} />
+            ) : null}
           </Section>
 
           <Section title="Đặt tên file">

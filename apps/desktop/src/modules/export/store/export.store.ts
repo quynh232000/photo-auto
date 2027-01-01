@@ -24,6 +24,8 @@ export interface ExportSettings {
   destDir: string;
   /** Thư mục con bên trong `destDir` (rỗng = lưu thẳng vào `destDir`). */
   subfolder: string;
+  /** Chia ảnh vào các thư mục con theo phần lễ. */
+  byCeremony: boolean;
   /** Định dạng file; `"original"` chép nguyên file RAW nên bỏ qua kích thước, làm nét, metadata. */
   format: ExportFormat["kind"];
   /** Chất lượng JPEG (1–100). */
@@ -49,12 +51,13 @@ export interface ExportSettings {
 }
 
 /**
- * Trường thiết lập chung của người dùng, không thuộc preset xuất: thư mục đích và metadata
- * (tác giả, bản quyền giữ nguyên khi đổi preset).
+ * Trường thiết lập chung của người dùng, không thuộc preset xuất: thư mục đích, chia
+ * thư mục theo phần lễ và metadata (tác giả, bản quyền giữ nguyên khi đổi preset).
  */
 const NON_PRESET_KEYS = [
   "destDir",
   "subfolder",
+  "byCeremony",
   "writeCameraInfo",
   "artist",
   "copyright",
@@ -181,6 +184,7 @@ const PRESETS_KEY = "pa.export.presets.v1";
 const DEFAULT_SETTINGS: ExportSettings = {
   destDir: "",
   subfolder: "",
+  byCeremony: false,
   writeCameraInfo: true,
   artist: "",
   copyright: "",
@@ -330,6 +334,7 @@ export const useExportStore = create<ExportState>((set, get) => ({
     const {
       destDir: _d,
       subfolder: _s,
+      byCeremony: _b,
       writeCameraInfo: _c,
       artist: _a,
       copyright: _r,

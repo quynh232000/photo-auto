@@ -6,6 +6,8 @@
 //! - **Tên file lập trước:** khi xếp lô, [`pa_render::plan_output_paths`] chốt đường dẫn đích
 //!   của từng ảnh; job chỉ ghi đúng đường dẫn đó (ghi nguyên tử `.tmp` → rename). Nhờ vậy các job
 //!   song song không tranh tên, và chạy lại sau crash ghi đè đúng file của mình thay vì sinh `_1`.
+//! - **Chia thư mục theo phần lễ** (tuỳ chọn): mỗi phần một thư mục con ([`crate::ceremony::photo_folders`]), chốt
+//!   cùng lúc với tên file nên đổi phần lễ sau khi xếp lô không làm ảnh chạy sang thư mục khác.
 //! - **Tạm dừng / chạy tiếp / huỷ / thử lại ảnh lỗi** theo từng lô; trạng thái lưu trong
 //!   `catalog.db` nên mở lại app thì lô chạy tiếp từ ảnh còn dở.
 //! - **Báo cáo** ([`ExportBatchReport`]) đọc thẳng từ DB: số ảnh theo trạng thái, lỗi từng ảnh.
@@ -20,6 +22,7 @@
 
 use crate::ai::{self, AiService};
 use crate::baseline;
+use crate::ceremony;
 use crate::develop::source_error;
 use crate::luts::LutCache;
 use crate::retouch::{self, Retouched};
@@ -28,8 +31,8 @@ use pa_catalog::{Catalog, DecodeSupport, JobGroup, JobGroupId, JobStatus, Photo,
 use pa_color::{EditRecipe, Lut3D, NOMINAL_BASELINE_EV, RetouchOp, SkinMap};
 use pa_jobs::{JobContext, JobError, JobRunner, NewJob, ResourceClass};
 use pa_render::{
-    ConflictPolicy, ExportFormat, ExportProfile, PhotoLayers, PlannedOutput, copy_original, plan_output_paths,
-    render_jpeg_to_file, render_raw_to_file,
+    ConflictPolicy, ExportFormat, ExportProfile, OutputSource, PhotoLayers, PlannedOutput, copy_original,
+    plan_output_paths, render_jpeg_to_file, render_raw_to_file,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -121,6 +124,7 @@ pub struct ExportBatchReport {
 ///
 /// - `photo_ids`: ảnh cần xuất, theo thứ tự (quyết định `{seq}` trong mẫu tên).
 /// - `dest_dir`: thư mục đích (tạo nếu chưa có).
+/// - `by_ceremony`: chia ảnh vào các thư mục con theo phần lễ.
 ///
 /// # Errors
 /// Không tạo được thư mục đích, chép file gốc vào thư mục đang chứa ảnh gốc, ảnh không có trong catalog, mẫu tên không hợp lệ, lỗi catalog.
@@ -130,6 +134,7 @@ pub async fn enqueue_export_batch(
     photo_ids: Vec<PhotoId>,
     dest_dir: String,
     profile: ExportProfile,
+    by_ceremony: bool,
 ) -> Result<JobGroupId, String> {
     let dest = PathBuf::from(&dest_dir);
     std::fs::create_dir_all(&dest).map_err(|e| format!("Không tạo được thư mục đích {dest_dir}: {e}"))?;
@@ -139,21 +144,34 @@ pub async fn enqueue_export_batch(
         let photo = catalog.photo(id).await.map_err(|e| format!("Ảnh #{}: {e}", id.0))?;
         sources.push(PathBuf::from(photo.source_path));
     }
-    let copies_originals = profile.format == ExportFormat::Original;
-    if copies_originals {
-        reject_source_folder(catalog, &dest).await?;
-    }
+    let folders = match by_ceremony {
+        true => Some(ceremony::photo_folders(catalog, &photo_ids).await?),
+        false => None,
+    };
     // Lập kế hoạch có kiểm tra file tồn tại trên đĩa (hàng nghìn lần `exists`): chạy ngoài luồng async.
     let planned = {
         let profile = profile.clone();
         tokio::task::spawn_blocking(move || {
-            let refs: Vec<(&Path, usize)> = sources.iter().enumerate().map(|(i, p)| (p.as_path(), i + 1)).collect();
+            let folder = |i: usize| folders.as_ref().map(|f| f[i].as_str());
+            let refs: Vec<OutputSource<'_>> = sources
+                .iter()
+                .enumerate()
+                .map(|(i, path)| OutputSource {
+                    path,
+                    seq: i + 1,
+                    folder: folder(i),
+                })
+                .collect();
             plan_output_paths(&dest, &refs, &profile)
         })
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?
     };
+    let copies_originals = profile.format == ExportFormat::Original;
+    if copies_originals {
+        reject_source_folders(catalog, &planned).await?;
+    }
 
     let jobs: Vec<NewJob> = photo_ids
         .iter()
@@ -186,26 +204,39 @@ pub async fn enqueue_export_batch(
     Ok(group)
 }
 
-/// Báo lỗi nếu `dest` (đã tồn tại) là thư mục đang chứa ảnh gốc của bất kỳ ảnh nào trong dự án, kể cả ảnh
+/// Báo lỗi nếu có file trong `planned` sẽ nằm ở thư mục đang chứa ảnh gốc của bất kỳ ảnh nào trong dự án, kể cả ảnh
 /// không nằm trong lô. So đường dẫn thật, nên khác hoa thường hay đi qua liên kết vẫn nhận ra.
-async fn reject_source_folder(catalog: &Catalog, dest: &Path) -> Result<(), String> {
+async fn reject_source_folders(catalog: &Catalog, planned: &[PlannedOutput]) -> Result<(), String> {
     let photos = catalog
         .photos(&PhotoFilter::default())
         .await
         .map_err(|e| e.to_string())?;
-    let dest = dest.to_path_buf();
+    let dests: HashSet<PathBuf> = planned
+        .iter()
+        .filter_map(|o| match o {
+            PlannedOutput::Write(path) | PlannedOutput::Skip(path) => path.parent().map(Path::to_path_buf),
+        })
+        .collect();
     let holds_originals = tokio::task::spawn_blocking(move || {
         let folders: HashSet<&Path> = photos
             .iter()
             .filter_map(|p| Path::new(&p.source_path).parent())
             .collect();
-        let dest = std::fs::canonicalize(&dest)?;
+        // Thư mục con chưa có trên đĩa thì chưa thể chứa ảnh gốc.
+        let mut real = HashSet::with_capacity(dests.len());
+        for dest in dests {
+            match std::fs::canonicalize(&dest) {
+                Ok(path) => drop(real.insert(path)),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e),
+            }
+        }
         // Thư mục nguồn không còn (ổ rời đã rút) thì không thể trùng thư mục đích đang có.
         Ok::<_, std::io::Error>(
             folders
                 .into_iter()
                 .filter_map(|f| std::fs::canonicalize(f).ok())
-                .any(|f| f == dest),
+                .any(|f| real.contains(&f)),
         )
     })
     .await
@@ -502,7 +533,7 @@ mod tests {
         };
         let out = card.join("Đã lọc");
         let dest = |p: &Path| p.to_string_lossy().into_owned();
-        enqueue_export_batch(&runner, &catalog, picked.clone(), dest(&out), profile.clone())
+        enqueue_export_batch(&runner, &catalog, picked.clone(), dest(&out), profile.clone(), false)
             .await
             .expect("xếp lô");
         runner.wait_idle().await.expect("chạy xong");
@@ -518,12 +549,77 @@ mod tests {
         assert_eq!(std::fs::read(out.join("IMG_2.ARW")).expect("đọc"), b"raw 2");
 
         // Mẫu tên có thể biến ảnh này thành tên của ảnh khác, nên cả thư mục bị từ chối.
-        let refused = enqueue_export_batch(&runner, &catalog, picked, dest(&card), profile).await;
+        let refused = enqueue_export_batch(&runner, &catalog, picked, dest(&card), profile, false).await;
         assert!(refused.expect_err("phải từ chối").contains("ảnh gốc"));
         for i in 0..3 {
             let kept = std::fs::read(card.join(format!("IMG_{i}.ARW"))).expect("đọc");
             assert_eq!(kept, format!("raw {i}").into_bytes());
         }
+    }
+
+    /// Chia theo phần lễ: mỗi phần một thư mục con, kể cả ngay trong thư mục ảnh gốc; nhưng thư mục con đang chứa ảnh
+    /// gốc thì bị từ chối.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn splits_originals_into_ceremony_folders() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let catalog = Catalog::create(&dir.path().join("Dự án"), "p").await.expect("dự án");
+        let card = dir.path().join("Ảnh gốc");
+        let source = catalog.add_source(&card).await.expect("nguồn");
+        // Hai thẻ nhớ có ảnh trùng tên.
+        let photos: Vec<NewPhoto> = ["Thẻ 1/A.ARW", "Thẻ 2/A.ARW", "Thẻ 2/B.ARW"]
+            .map(|name| {
+                let path = card.join(name);
+                std::fs::create_dir_all(path.parent().expect("cha")).expect("thư mục");
+                std::fs::write(&path, name).expect("ghi");
+                NewPhoto {
+                    source_path: path.to_string_lossy().into_owned(),
+                    file_hash: name.into(),
+                    orientation: 1,
+                    ..NewPhoto::default()
+                }
+            })
+            .into();
+        let ids = catalog.upsert_photos(source, &photos).await.expect("ảnh");
+        let set = |ids, label| catalog.set_photo_ceremony(ids, Some(label));
+        set(&ids[..1], "nha-gai-vu-quy").await.expect("đặt");
+        set(&ids[1..2], "le-duong").await.expect("đặt");
+
+        let ai = Arc::new(AiService::new(AiConfig::default()));
+        let runner = start_runner(catalog.clone(), ai).await.expect("hàng đợi");
+        let profile = ExportProfile {
+            format: ExportFormat::Original,
+            conflict: ConflictPolicy::Overwrite,
+            ..ExportProfile::default()
+        };
+        let start = |dest: &Path| {
+            let dest = dest.to_string_lossy().into_owned();
+            enqueue_export_batch(&runner, &catalog, ids.clone(), dest, profile.clone(), true)
+        };
+        start(&card).await.expect("xếp lô");
+        runner.wait_idle().await.expect("chạy xong");
+        let report = list_export_batches(&catalog, 1).await.expect("báo cáo").remove(0);
+        assert_eq!((report.succeeded, report.failed), (3, 0));
+        for (out, original) in [
+            ("Nhà gái - Vu quy/A.ARW", "Thẻ 1/A.ARW"),
+            ("Lễ đường - Nhà thờ - Chùa/A.ARW", "Thẻ 2/A.ARW"),
+            ("Chưa đặt phần lễ/B.ARW", "Thẻ 2/B.ARW"),
+        ] {
+            assert_eq!(std::fs::read_to_string(card.join(out)).expect(out), original);
+        }
+
+        // Ảnh gốc nằm sẵn trong thư mục trùng tên phần lễ.
+        let taken = dir.path().join("Khác");
+        let original = taken.join("Nhà gái - Vu quy").join("C.ARW");
+        std::fs::create_dir_all(original.parent().expect("cha")).expect("thư mục");
+        std::fs::write(&original, "C").expect("ghi");
+        let photo = NewPhoto {
+            source_path: original.to_string_lossy().into_owned(),
+            file_hash: "C".into(),
+            orientation: 1,
+            ..NewPhoto::default()
+        };
+        catalog.upsert_photos(source, &[photo]).await.expect("ảnh");
+        assert!(start(&taken).await.expect_err("phải từ chối").contains("ảnh gốc"));
     }
 
     /// Giờ chụp (`YYYY:MM:DD HH:MM:SS`) trong EXIF của file JPEG, đổi ra giây trong ngày.
@@ -581,6 +677,7 @@ mod tests {
                 ids.clone(),
                 out.to_string_lossy().into_owned(),
                 profile,
+                false,
             )
             .await
             .expect("xếp lô");

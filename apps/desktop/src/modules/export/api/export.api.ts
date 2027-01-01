@@ -3,7 +3,7 @@
  * Lệnh IPC phục vụ màn hình Xuất ảnh hàng loạt.
  */
 import { command } from "@/core/ipc";
-import type { ExportBatchReport, ExportCollection, ExportProfile } from "../types";
+import type { CeremonyFolder, ExportBatchReport, ExportCollection, ExportProfile } from "../types";
 
 /** Mở hộp thoại chọn thư mục đích. */
 export const pickExportFolder = () =>
@@ -43,10 +43,22 @@ export const getOpenProject = () =>
 
 /**
  * Xếp một lô xuất hàng loạt (mỗi ảnh một job trên `pa-jobs`, tên file chốt ngay lúc xếp).
+ * @param byCeremony chia ảnh vào thư mục con theo phần lễ
  * @returns id lô (`batchId`)
  */
-export const startExportBatch = (photoIds: number[], destDir: string, profile: ExportProfile) =>
-  command<number>("export_start_batch", { photoIds, destDir, profile });
+export const startExportBatch = (
+  photoIds: number[],
+  destDir: string,
+  profile: ExportProfile,
+  byCeremony: boolean,
+) => command<number>("export_start_batch", { photoIds, destDir, profile, byCeremony });
+
+/**
+ * Các thư mục con sẽ có khi xuất `photoIds` chia theo phần lễ, kèm số ảnh. Không tạo thư mục nào.
+ * @param photoIds ảnh sẽ xuất
+ */
+export const previewCeremonyFolders = (photoIds: number[]) =>
+  command<CeremonyFolder[]>("export_ceremony_folders", { photoIds });
 
 /**
  * Tạm dừng một lô xuất: ảnh đang render chạy nốt, ảnh còn lại chờ (bền qua lần mở app).

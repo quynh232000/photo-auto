@@ -94,6 +94,42 @@ pub enum PlannedOutput {
     Skip(PathBuf),
 }
 
+/// Một ảnh cần lập tên file đích ([`plan_output_paths`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OutputSource<'a> {
+    /// Đường dẫn ảnh gốc, cho `{name}` và phần mở rộng khi chép file gốc.
+    pub path: &'a Path,
+    /// Số thứ tự trong lô, từ 1, cho `{seq}`.
+    pub seq: usize,
+    /// Thư mục con của thư mục đích; `None` = ghi thẳng vào thư mục đích. Tên phải đã qua [`folder_name`].
+    pub folder: Option<&'a str>,
+}
+
+/// Ký tự cấm trong tên file và thư mục của Windows.
+fn is_forbidden(c: char) -> bool {
+    matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') || c.is_control()
+}
+
+/// Đổi `name` thành tên thư mục hợp lệ trên Windows và macOS, vd. `Nhà thờ / Chùa` → `Nhà thờ - Chùa`.
+///
+/// Ký tự cấm thành `-`, bỏ dấu chấm và khoảng trắng ở hai đầu, tên thiết bị của Windows (`CON`, `NUL`…) được thêm
+/// `_`. Trả `None` khi không còn gì để đặt tên.
+pub fn folder_name(name: &str) -> Option<String> {
+    let safe: String = name.chars().map(|c| if is_forbidden(c) { '-' } else { c }).collect();
+    let safe = safe.trim_matches(|c: char| c == '.' || c.is_whitespace());
+    let device = safe.split('.').next().unwrap_or_default().trim_end().to_uppercase();
+    let numbered = |prefix: &str| {
+        let digit = device.strip_prefix(prefix);
+        digit.is_some_and(|d| d.len() == 1 && d.chars().all(|c| c.is_ascii_digit()))
+    };
+    let reserved = matches!(device.as_str(), "CON" | "PRN" | "AUX" | "NUL") || numbered("COM") || numbered("LPT");
+    match (safe.is_empty(), reserved) {
+        (true, _) => None,
+        (false, true) => Some(format!("_{safe}")),
+        (false, false) => Some(safe.to_string()),
+    }
+}
+
 /// Tên file đích `<stem>.<ext>`; bỏ dấu chấm khi `ext` rỗng (file gốc không có phần mở rộng).
 fn file_name(stem: &str, ext: &str) -> String {
     if ext.is_empty() {
@@ -118,10 +154,7 @@ fn render_stem(source_path: &Path, seq: usize, profile: &ExportProfile) -> Resul
     // Loại các ký tự cấm trong tên file Windows/POSIX.
     let safe_stem: String = rendered
         .chars()
-        .map(|c| match c {
-            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '_',
-            _ => c,
-        })
+        .map(|c| if is_forbidden(c) { '_' } else { c })
         .collect();
     if safe_stem.trim().is_empty() {
         return Err(RenderError::InvalidConfig(
@@ -135,23 +168,30 @@ fn render_stem(source_path: &Path, seq: usize, profile: &ExportProfile) -> Resul
 /// đúng đường dẫn đã lập, nên không tranh nhau tên và chạy lại sau crash không sinh `_1`).
 ///
 /// - `dest_dir`: thư mục đích.
-/// - `sources`: `(đường dẫn ảnh gốc, số thứ tự từ 1)` theo thứ tự xuất.
+/// - `sources`: các ảnh theo thứ tự xuất, mỗi ảnh có thể vào một thư mục con riêng.
 /// - `profile`: định dạng, mẫu tên, chính sách trùng tên.
 ///
 /// Chính sách trùng tên chỉ áp với file **đã có trên đĩa**. Hai ảnh trong cùng lô ra trùng tên
 /// (vd. `IMG_0001` từ hai thẻ nhớ) thì ảnh sau luôn được thêm hậu tố `_1`, `_2`… để không ảnh
-/// nào bị mất. So sánh tên không phân biệt hoa thường (Windows, macOS mặc định).
+/// nào bị mất. So sánh tên không phân biệt hoa thường (Windows, macOS mặc định). Hai thư mục con khác nhau thì
+/// không tranh tên nhau.
 ///
 /// # Errors
 /// Mẫu tên ra rỗng, hoặc quá 9999 file trùng một tên.
 pub fn plan_output_paths(
     dest_dir: &Path,
-    sources: &[(&Path, usize)],
+    sources: &[OutputSource<'_>],
     profile: &ExportProfile,
 ) -> Result<Vec<PlannedOutput>> {
     let mut reserved: HashSet<String> = HashSet::with_capacity(sources.len());
     let mut out = Vec::with_capacity(sources.len());
-    for &(source, seq) in sources {
+    for &OutputSource {
+        path: source,
+        seq,
+        folder,
+    } in sources
+    {
+        let dest_dir = folder.map_or_else(|| dest_dir.to_path_buf(), |f| dest_dir.join(f));
         let stem = render_stem(source, seq, profile)?;
         let source_ext = || source.extension().and_then(|e| e.to_str()).unwrap_or_default();
         let ext = profile.format.extension().unwrap_or_else(source_ext);
@@ -196,6 +236,16 @@ mod tests {
     use super::*;
     use tempfile::tempdir;
 
+    /// Các ảnh ghi thẳng vào thư mục đích, đánh số từ `first`.
+    fn flat<'a>(paths: &[&'a Path], first: usize) -> Vec<OutputSource<'a>> {
+        let source = |(i, path): (usize, &&'a Path)| OutputSource {
+            path,
+            seq: first + i,
+            folder: None,
+        };
+        paths.iter().enumerate().map(source).collect()
+    }
+
     #[test]
     fn plans_template_conflicts_and_in_batch_duplicates() {
         let dir = tempdir().expect("tempdir");
@@ -209,7 +259,7 @@ mod tests {
                 conflict,
                 ..ExportProfile::default()
             };
-            plan_output_paths(dir.path(), &[(a, 1), (b, 2), (c, 3)], &profile).expect("plan")
+            plan_output_paths(dir.path(), &flat(&[a, b, c], 1), &profile).expect("plan")
         };
         let name = |o: &PlannedOutput| match o {
             PlannedOutput::Write(p) => format!("w:{}", p.file_name().unwrap().to_string_lossy()),
@@ -228,7 +278,7 @@ mod tests {
             name_template: "Cưới_{seq}".to_string(),
             ..ExportProfile::default()
         };
-        let p = plan_output_paths(dir.path(), &[(a, 7)], &tpl).expect("plan");
+        let p = plan_output_paths(dir.path(), &flat(&[a], 7), &tpl).expect("plan");
         assert_eq!(name(&p[0]), "w:Cưới_0007.jpg");
     }
 
@@ -241,14 +291,46 @@ mod tests {
             Path::new("D:/Thẻ 2/IMG_0001.arw"),
             Path::new("D:/Thẻ 2/IMG_0001.CR3"),
         ];
-        let refs: Vec<_> = sources.iter().enumerate().map(|(i, p)| (*p, i + 1)).collect();
         let profile = ExportProfile {
             format: ExportFormat::Original,
             ..ExportProfile::default()
         };
-        let planned = plan_output_paths(dir.path(), &refs, &profile).expect("plan");
+        let planned = plan_output_paths(dir.path(), &flat(&sources, 1), &profile).expect("plan");
         let expected =
             ["IMG_0001.ARW", "IMG_0001_1.arw", "IMG_0001.CR3"].map(|n| PlannedOutput::Write(dir.path().join(n)));
         assert_eq!(planned, expected);
+    }
+
+    /// Hai ảnh trùng tên ở hai thư mục con giữ nguyên tên; cùng thư mục con thì vẫn thêm hậu tố.
+    #[test]
+    fn folders_do_not_compete_for_names() {
+        let dir = tempdir().expect("tempdir");
+        let path = Path::new("D:/Thẻ 1/IMG_0001.ARW");
+        let sources =
+            [Some("Vu quy"), Some("Tiệc"), Some("Vu quy"), None].map(|folder| OutputSource { path, seq: 1, folder });
+        let planned = plan_output_paths(dir.path(), &sources, &ExportProfile::default()).expect("plan");
+        let expected = [
+            "Vu quy/IMG_0001.jpg",
+            "Tiệc/IMG_0001.jpg",
+            "Vu quy/IMG_0001_1.jpg",
+            "IMG_0001.jpg",
+        ]
+        .map(|n| PlannedOutput::Write(dir.path().join(n)));
+        assert_eq!(planned, expected);
+    }
+
+    #[test]
+    fn folder_names_are_valid_on_windows() {
+        let name = |s: &str| folder_name(s);
+        assert_eq!(
+            name("Lễ đường - Nhà thờ / Chùa").as_deref(),
+            Some("Lễ đường - Nhà thờ - Chùa")
+        );
+        assert_eq!(name(" Tiệc... ").as_deref(), Some("Tiệc"));
+        assert_eq!(name("..\\..").as_deref(), Some("-"));
+        assert_eq!(name("Con").as_deref(), Some("_Con"));
+        assert_eq!(name("com1.x").as_deref(), Some("_com1.x"));
+        assert_eq!(name("Con gái").as_deref(), Some("Con gái"));
+        assert_eq!(name(" .. "), None);
     }
 }

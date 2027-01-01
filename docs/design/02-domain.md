@@ -158,7 +158,7 @@ Jobs: dùng chung cho mọi context      Licensing: cấp Entitlement cho UI/Job
 1. Ở màn Cảnh, người dùng chọn phần lễ cho từng cảnh từ danh sách có sẵn (sửa được theo dự án).
 2. App đếm ảnh Giữ của từng phần; dự án chưa giữ ảnh nào thì đếm mọi ảnh không bị loại.
 3. Phần có ảnh nhưng ít hơn mức tối thiểu được báo. Phần chưa có ảnh nào chỉ hiện "Chưa có", vì đám cưới có thể không có phần đó.
-- **Kết quả:** biết phần nào còn thiếu ảnh trước khi giao.
+- **Kết quả:** biết phần nào còn thiếu ảnh trước khi giao, và xuất được mỗi phần ra một thư mục (W6).
 
 ### W4. Tinh chỉnh & đồng bộ
 1. Người dùng mở ảnh trong Develop, kéo thanh trượt, preview cập nhật real-time.
@@ -173,7 +173,7 @@ Jobs: dùng chung cho mọi context      Licensing: cấp Entitlement cho UI/Job
 5. Người dùng duyệt nhanh trước/sau, tắt từng ảnh nếu cần.
 
 ### W6. Xuất hàng loạt
-1. Chọn ảnh + ExportProfile.
+1. Chọn ảnh + ExportProfile. Có thể chia thư mục con theo phần lễ: `<nhóm> - <tên phần>`, ảnh chưa đặt vào `Chưa đặt phần lễ`. Thư mục chốt lúc xếp lô.
 2. Tạo ExportBatch → một job render cho mỗi ảnh (lớp tài nguyên CPU/GPU).
 3. Render tất định → ghi file tạm → rename. Xử lý trùng tên theo `conflict_policy`. Với định dạng file gốc thì chép nguyên file thay vì render, và không cho chép vào thư mục đang chứa ảnh gốc của dự án (rule 1).
 4. Báo cáo: số thành công, số lỗi, mở thư mục.
