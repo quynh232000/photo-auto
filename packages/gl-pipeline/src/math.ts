@@ -253,6 +253,59 @@ export function computeWbExposureMat3ColMajor(
   ]);
 }
 
+/** Giới hạn của thanh Nhiệt độ (K) và phần chỉnh tay của thanh Ngả màu. */
+const TEMP_RANGE = [2000, 25_000] as const;
+const TINT_LIMIT = 100;
+
+/**
+ * Phần chỉnh tay cân bằng trắng để một màu thành trung tính (phép ngược của ma trận WB ở
+ * {@link computeWbExposureMat3ColMajor}).
+ * @param recipe công thức đang có, để trừ phần đã cân theo cảnh
+ * @param rgb màu Rec.2020 tuyến tính của chỗ phải trắng hoặc xám, trước cân bằng trắng; cả ba kênh > 0
+ * @returns `temp_offset` (K, tròn 10) và `tint_offset` (-100..100), đã kẹp vào khoảng của thanh trượt
+ */
+export function neutralOffsets(
+  recipe: EditRecipe,
+  rgb: [number, number, number],
+): { temp_offset: number; tint_offset: number } {
+  const lmsOf = (c: [number, number, number]) => mulVec(BRADFORD, mulVec(REC2020_TO_XYZ, c));
+  const pixel = lmsOf(rgb);
+  const white = lmsOf([1, 1, 1]);
+  const target = mulVec(BRADFORD, tempTintToXyz(6500, 0));
+  // Nguồn sáng làm màu này ra đúng trắng Rec.2020.
+  const [x, y, z] = mulVec(BRADFORD_INV, [
+    (pixel[0] * target[0]) / white[0],
+    (pixel[1] * target[1]) / white[1],
+    (pixel[2] * target[2]) / white[2],
+  ]);
+  const [u, v] = xyToUv(x / (x + y + z), y / (x + y + z));
+  const locus = (log2Temp: number) => xyToUv(...planckXy(2 ** log2Temp));
+  const distance = (log2Temp: number) => {
+    const [lu, lv] = locus(log2Temp);
+    return Math.hypot(u - lu, v - lv);
+  };
+  // Khoảng cách tới quỹ tích chỉ có một đáy trong khoảng này.
+  let lo = Math.log2(TEMP_RANGE[0]);
+  let hi = Math.log2(TEMP_RANGE[1]);
+  for (let i = 0; i < 60; i++) {
+    const a = lo + (hi - lo) / 3;
+    const b = hi - (hi - lo) / 3;
+    if (distance(a) < distance(b)) hi = b;
+    else lo = a;
+  }
+  const temp = 2 ** lo;
+  // Hướng pháp tuyến lấy như `tempTintToXyz`: dương là phía tint âm.
+  const [u0, v0] = locus(lo);
+  const [u1, v1] = xyToUv(...planckXy(temp + Math.max(1, temp * 0.005)));
+  const len = Math.max(1e-12, Math.hypot(u1 - u0, v1 - v0));
+  const duv = ((u - u0) * -(v1 - v0) + (v - v0) * (u1 - u0)) / len;
+  const tint = -duv * 3000 - recipe.normalize.tint * recipe.normalize.strength;
+  return {
+    temp_offset: Math.round(temp / 10) * 10 - Math.round(normalizedTemp(recipe)),
+    tint_offset: Math.round(Math.max(-TINT_LIMIT, Math.min(TINT_LIMIT, tint))),
+  };
+}
+
 function clamp01(v: number): number {
   return Math.max(0, Math.min(1, v));
 }

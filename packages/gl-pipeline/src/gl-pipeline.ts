@@ -16,6 +16,7 @@
  * nhỏ như tóc, ren không bị răng cưa, và GPU vẽ ít điểm hơn nhiều lần.
  */
 
+import type { ScenePixels } from "./auto";
 import { cropUvMatrix } from "./crop";
 import {
   BAKED_LUT_SIZE,
@@ -814,6 +815,31 @@ export class GlColorPipeline {
     }
 
     return { bins, r, g, b, luma };
+  }
+
+  /**
+   * Đọc về điểm ảnh tuyến tính của một ảnh, đã thu nhỏ và **chưa** qua bước chỉnh màu nào. Luồng chính phải chờ GPU,
+   * nên chỉ gọi khi người dùng bấm, không gọi trong lúc kéo thanh trượt.
+   * @param image ảnh `RGBA16F` do pipeline này tạo
+   * @param maxEdge cạnh dài tối đa của kết quả (px)
+   * @returns `null` khi mất ngữ cảnh đồ hoạ hoặc ảnh không đọc được (`RGB9E5`)
+   */
+  readScene(image: GpuImage, maxEdge: number): ScenePixels | null {
+    const { gl } = this;
+    const shrink = Math.max(image.width, image.height) / maxEdge;
+    const level = Math.max(0, Math.ceil(Math.log2(shrink)));
+    const width = Math.max(1, image.width >> level);
+    const height = Math.max(1, image.height >> level);
+    const fbo = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    const { texture, baselineEv } = image;
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, level);
+    const ready = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    const data = new Float32Array(width * height * 4);
+    if (ready) gl.readPixels(0, 0, width, height, gl.RGBA, gl.FLOAT, data);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.deleteFramebuffer(fbo);
+    return ready ? { width, height, data, baselineEv } : null;
   }
 
   /** Giải phóng tài nguyên GPU của pipeline (gọi khi unmount canvas). Các ảnh đã tạo thì người gọi tự

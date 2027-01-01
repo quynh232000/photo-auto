@@ -21,7 +21,7 @@
  * `Z` Vừa khung ↔ 100%, `Ctrl+Z`/`Ctrl+Y`,
  * `Ctrl+Shift+C`/`V` sao chép/dán chỉnh sửa, `Ctrl+Shift+R` đặt lại, `Ctrl+Shift+E` xuất, `Tab` ẩn/hiện hai panel,
  * `F6` filmstrip, `F7` panel trái, `F8` panel phải, `Esc` về màn trước, `R` công cụ Cắt & Xoay,
- * `Q` công cụ Xoá vật thể.
+ * `Q` công cụ Xoá vật thể, `A` tự động chỉnh sáng, `I` ống hút cân bằng trắng.
  * Khi đang mở công cụ Cắt, `Esc`, mũi tên và `\` thuộc về công cụ Cắt (xem `hooks/use-crop-keys`);
  * công cụ Xoá vật thể chỉ giữ `Esc` và phím cọ (xem `hooks/use-retouch-keys`).
  */
@@ -67,6 +67,7 @@ import {
 import { developKeys } from "../api/develop.keys";
 import { useCreativeLutSync } from "../hooks/use-creative-lut-sync";
 import { usePhotoSources } from "../hooks/use-photo-sources";
+import { applyAutoTone } from "../lib/auto-edit";
 import { uprightSize } from "../lib/photo-source";
 import { pasteLevel } from "../lib/skin-people";
 import { useDevelopStore } from "../store/develop.store";
@@ -322,6 +323,7 @@ export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
     if (store.cropMode) store.finishCrop();
     if (store.retouchMode) store.finishRetouch();
     if (store.waistMode) store.finishWaist();
+    if (store.whiteMode) store.finishWhite();
     try {
       await flush();
       open();
@@ -375,6 +377,13 @@ export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
     showToast("Đã sao chép chỉnh sửa");
   }, [showToast]);
 
+  const autoTone = useCallback(() => {
+    const result = applyAutoTone();
+    if (result === "changed") showToast("Đã tự động chỉnh sáng, Ctrl+Z để bỏ");
+    else if (result === "fine") showToast("Ánh sáng đã ổn, không cần chỉnh");
+    else showToast("Chờ ảnh mở xong rồi thử lại");
+  }, [showToast]);
+
   const pasteEdits = useCallback(() => {
     const copied = getCopiedRecipe();
     if (!copied) return;
@@ -426,6 +435,9 @@ export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
         // Các tổ hợp khác để hệ thống xử lý.
       } else if (store.cropMode) {
         // Công cụ Cắt tự xử lý phím của nó (hooks/use-crop-keys, pha capture).
+      } else if (key === "a") {
+        e.preventDefault();
+        autoTone();
       } else if (e.key === "\\") {
         e.preventDefault();
         store.toggleBeforeMode();
@@ -456,7 +468,7 @@ export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [navigate, back.path, copyEdits, pasteEdits, stepPhoto, togglePanel, openExport]);
+  }, [navigate, back.path, copyEdits, pasteEdits, autoTone, stepPhoto, togglePanel, openExport]);
 
   // Bấm nút bằng chuột xong thì nhả focus: phím tắt tiếp theo không làm hiện viền quanh nút cũ, và `Enter` hay
   // phím cách không bấm lại nó. Bấm bằng bàn phím (`detail` = 0) thì giữ focus như thường.
@@ -540,6 +552,7 @@ export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
           <DevelopControls
             size={size}
             sourceSize={sourceSize}
+            onAutoTone={autoTone}
             onApplyToScene={() => void applyEditsToScene()}
             onApplySkin={() => void openSkinBatch()}
             onApplyPersonSkin={(face, skin) => void openPersonSkin(face, skin)}

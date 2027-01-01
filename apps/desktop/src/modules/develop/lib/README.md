@@ -1,11 +1,12 @@
 # modules/develop/lib
 
-Phần không dùng React hay store của module Develop.
+Phần không dùng React của module Develop. Chỉ `auto-edit.ts` dùng store.
 
 ## Tệp
 
 | Đường dẫn | Vai trò |
 | --- | --- |
+| `auto-edit.ts` | Nút Tự động (`applyAutoTone`) và Lấy màu trắng (`pickWhite`): đọc ảnh đang mở qua `readScene` của store, tính bằng `@photo-auto/gl-pipeline`, ghi vào recipe thành một bước hoàn tác |
 | `crop-geometry.ts` | Hình học vùng cắt: `CropRect` (chuẩn hoá 0..1, cùng quy ước với `@photo-auto/gl-pipeline` `crop.ts` và `pa-render/src/crop.rs`) ↔ khung theo pixel trong hệ toạ độ ảnh đã xoay; ràng buộc khung nằm trong ảnh, resize theo tay nắm (khoá tỉ lệ, đối xứng), di chuyển, căn thẳng, xoay 90°, khung xem toàn ảnh xoay (`viewCrop`), danh sách tỉ lệ (`ASPECTS`) |
 | `retouch-geometry.ts` | Hình học cọ xoá vật thể: cỡ cọ, làm gọn nét (Ramer–Douglas–Peucker), nhận ra nét khoanh kín, đường SVG, đổi giữa ảnh và khung đang hiện |
 | `waist-geometry.ts` | Hình học đường eo của công cụ Bóp eo: đổi giữa recipe và ảnh, dời đường, vẽ vùng ảnh hưởng |
@@ -18,7 +19,7 @@ Phần không dùng React hay store của module Develop.
 
 ## Phụ thuộc
 
-- `@photo-auto/gl-pipeline` (`CropRect`, `FULL_CROP`, `GlColorPipeline`, `engineOf`).
+- `@photo-auto/gl-pipeline` (`CropRect`, `FULL_CROP`, `GlColorPipeline`, `engineOf`, `autoTone`, `averageAt`, `neutralOffsets`).
 
 ## Chạy
 

@@ -129,7 +129,7 @@ export function ToneCurveEditor({ curve, luma, onChange }: ToneCurveEditorProps)
     e.currentTarget.setPointerCapture(e.pointerId);
     if (hit !== null) {
       setDragIdx(hit);
-      onChange(movePoint(hit, x, y), true, "Kéo điểm Tone Curve");
+      onChange(movePoint(hit, x, y), true, "Kéo điểm đường cong");
       return;
     }
     // Thêm điểm mới nằm trên đường cong hiện tại tại vị trí x đã nhấp.
@@ -142,7 +142,7 @@ export function ToneCurveEditor({ curve, luma, onChange }: ToneCurveEditorProps)
     const next = [...points];
     next.splice(insertAt, 0, [x, clamp01(onCurve)]);
     setDragIdx(insertAt);
-    onChange(next, true, "Thêm điểm Tone Curve");
+    onChange(next, true, "Thêm điểm đường cong");
   };
 
   const handlePointerMove = (e: PointerEvent<SVGSVGElement>) => {
@@ -151,7 +151,7 @@ export function ToneCurveEditor({ curve, luma, onChange }: ToneCurveEditorProps)
       setHoverIdx(hitTest(x, y));
       return;
     }
-    onChange(movePoint(dragIdx, x, y), false, "Kéo điểm Tone Curve");
+    onChange(movePoint(dragIdx, x, y), false, "Kéo điểm đường cong");
   };
 
   const handlePointerUp = (e: PointerEvent<SVGSVGElement>) => {
@@ -171,7 +171,7 @@ export function ToneCurveEditor({ curve, luma, onChange }: ToneCurveEditorProps)
     onChange(
       points.filter((_, i) => i !== hit),
       true,
-      "Xoá điểm Tone Curve",
+      "Xoá điểm đường cong",
     );
   };
 
@@ -191,7 +191,7 @@ export function ToneCurveEditor({ curve, luma, onChange }: ToneCurveEditorProps)
               : "cursor-crosshair"
         }`}
         role="img"
-        aria-label="Tone Curve"
+        aria-label="Đường cong sáng tối"
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}

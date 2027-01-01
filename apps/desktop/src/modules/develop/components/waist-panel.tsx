@@ -1,25 +1,23 @@
 /**
  * @module modules/develop/components/waist-panel
- * Mục "Bóp eo" ở panel phải: mở công cụ (`W`), mức bóp và tầm ảnh hưởng của đường đang chọn. Kẻ và chọn đường eo làm
- * thẳng trên ảnh ({@link WaistOverlay}).
+ * Tuỳ chọn của công cụ Bóp eo khi đang mở: mức bóp và tầm ảnh hưởng của đường đang chọn. Mở công cụ bằng nút ở
+ * {@link ToolStrip} hoặc phím `W`; kẻ và chọn đường eo làm thẳng trên ảnh ({@link WaistOverlay}).
  */
 import { retouchOf, type WaistOp } from "@photo-auto/gl-pipeline";
 import { useMemo, useRef, useState } from "react";
-import { Button, Icon, Kbd, PERCENT, SliderRow } from "@/core/ui";
+import { Button, PERCENT, SliderRow } from "@/core/ui";
 import { DEFAULT_AMOUNT, DEFAULT_REACH, REACH_RANGE } from "../lib/waist-geometry";
 import { useDevelopStore } from "../store/develop.store";
 import { CollapsibleSection } from "./collapsible-section";
 import { Working } from "./retouch-panel";
 
-/** Mục Bóp eo. `ready`: đã có ảnh để kẻ. */
-export function WaistPanel({ ready }: { ready: boolean }) {
+/** Mục Bóp eo; chỉ gắn vào cây khi công cụ đang mở. */
+export function WaistPanel() {
   const all = useDevelopStore((s) => retouchOf(s.recipe));
   const ops = useMemo(() => all.filter((op) => op.kind === "waist"), [all]);
-  const active = useDevelopStore((s) => s.waistMode);
   const selected = useDevelopStore((s) => s.retouchSelected);
   const busy = useDevelopStore((s) => s.waistMode && s.retouchStatus.busy);
   const updateRecipe = useDevelopStore((s) => s.updateRecipe);
-  const enterWaist = useDevelopStore((s) => s.enterWaist);
   const finishWaist = useDevelopStore((s) => s.finishWaist);
   const op = ops.find((op) => op.id === selected);
 
@@ -36,40 +34,22 @@ export function WaistPanel({ ready }: { ready: boolean }) {
         )
       }
     >
-      {active ? (
-        <div className="flex flex-col gap-3">
-          {op ? (
-            <Sliders op={op} />
-          ) : (
-            <p className="text-[12px] leading-4 text-neutral-400">
-              Kéo một đường ngang chỗ eo, từ mép người bên này sang mép bên kia. Ảnh nhiều người thì
-              kẻ cho từng người.
-            </p>
-          )}
-          <div className="flex items-center justify-between">
-            <Count count={ops.length} />
-            <Button variant="primary" onClick={finishWaist} title="Đóng công cụ (Enter)">
-              Xong
-            </Button>
-          </div>
+      <div className="flex flex-col gap-3">
+        {op ? (
+          <Sliders op={op} />
+        ) : (
+          <p className="text-[12px] leading-4 text-neutral-400">
+            Kéo một đường ngang chỗ eo, từ mép người bên này sang mép bên kia. Ảnh nhiều người thì
+            kẻ cho từng người.
+          </p>
+        )}
+        <div className="flex items-center justify-between">
+          <Count count={ops.length} />
+          <Button variant="primary" onClick={finishWaist} title="Đóng công cụ (Enter)">
+            Xong
+          </Button>
         </div>
-      ) : (
-        <div className="flex flex-col gap-2">
-          <button
-            type="button"
-            disabled={!ready}
-            onClick={enterWaist}
-            className="flex items-center justify-center gap-2 rounded-md border border-neutral-700/70 bg-neutral-800/70 py-1.5 text-[13px] text-neutral-200 transition-colors hover:border-neutral-600 hover:bg-neutral-700/70 disabled:opacity-40"
-          >
-            <Icon name="waist" className="h-3.5 w-3.5" />
-            Bóp eo
-            <Kbd>W</Kbd>
-          </button>
-          <div className="text-center">
-            <Count count={ops.length} />
-          </div>
-        </div>
-      )}
+      </div>
     </CollapsibleSection>
   );
 }

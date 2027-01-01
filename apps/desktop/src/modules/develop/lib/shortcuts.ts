@@ -25,6 +25,8 @@ export const DEVELOP_SHORTCUTS: ShortcutScreen = {
         { keys: [["Ctrl", "Shift", "C"]], label: "Sao chép chỉnh sửa" },
         { keys: [["Ctrl", "Shift", "V"]], label: "Dán chỉnh sửa" },
         { keys: [["Ctrl", "Shift", "R"]], label: "Đặt lại tất cả" },
+        { keys: [["A"]], label: "Tự động chỉnh sáng" },
+        { keys: [["I"]], label: "Hút màu trắng để cân bằng trắng" },
         { keys: [["R"]], label: "Mở công cụ Cắt và xoay" },
         { keys: [["Q"]], label: "Mở công cụ Xoá vật thể" },
         { keys: [["W"]], label: "Mở công cụ Bóp eo" },

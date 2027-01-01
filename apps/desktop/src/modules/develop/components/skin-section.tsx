@@ -100,6 +100,7 @@ export function SkinSection({
 
   return (
     <CollapsibleSection
+      id="skin"
       title="Da"
       modified={hasSkinRetouch(recipe) || personal > 0}
       trailing={

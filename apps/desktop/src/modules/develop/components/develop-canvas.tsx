@@ -57,6 +57,7 @@ import { RetouchActions, RetouchOverlay } from "./retouch-overlay";
 import { SkinOverlay } from "./skin-overlay";
 import { ViewBar } from "./view-bar";
 import { WaistActions, WaistOverlay } from "./waist-overlay";
+import { WhitePicker } from "./white-picker";
 
 /** Thuộc tính của {@link DevelopCanvas}. */
 export interface DevelopCanvasProps {
@@ -122,6 +123,11 @@ export function DevelopCanvas({ sources, sourceSize, problem }: DevelopCanvasPro
   const enterRetouch = useDevelopStore((s) => s.enterRetouch);
   const waistMode = useDevelopStore((s) => s.waistMode);
   const enterWaist = useDevelopStore((s) => s.enterWaist);
+  const whiteMode = useDevelopStore((s) => s.whiteMode);
+  const enterWhite = useDevelopStore((s) => s.enterWhite);
+  const setReadScene = useDevelopStore((s) => s.setReadScene);
+  /** Khung ngoài của vùng xem, nơi đặt dòng hướng dẫn của ống hút. */
+  const [hintHost, setHintHost] = useState<HTMLDivElement | null>(null);
   /** Công cụ vẽ lên ảnh đang mở, không kể Cắt. */
   const tool = retouchMode ? "retouch" : waistMode ? "waist" : null;
 
@@ -208,6 +214,13 @@ export function DevelopCanvas({ sources, sourceSize, problem }: DevelopCanvasPro
     }
   }, [live, recipePhoto, width, height, baselineEv, setFrame]);
 
+  // Nút Tự động và ống hút cân bằng trắng đọc điểm ảnh của đúng ảnh đang hiện.
+  useEffect(() => {
+    if (!gpu || !live || !picture) return;
+    setReadScene((maxEdge) => gpu.pipeline.readScene(picture, maxEdge));
+    return () => setReadScene(null);
+  }, [gpu, live, picture, setReadScene]);
+
   // ── Vật thể đã xoá ──
   const ops = retouchOf(recipe);
   const erased = useMemo(() => ops.filter((op) => op.kind === "inpaint"), [ops]);
@@ -270,6 +283,7 @@ export function DevelopCanvas({ sources, sourceSize, problem }: DevelopCanvasPro
   const picking =
     skinByPerson &&
     !cropMode &&
+    !whiteMode &&
     tool === null &&
     !beforeMode &&
     !split &&
@@ -291,6 +305,7 @@ export function DevelopCanvas({ sources, sourceSize, problem }: DevelopCanvasPro
       r: live ? enterCrop : undefined,
       q: live ? enterRetouch : undefined,
       w: live ? enterWaist : undefined,
+      i: live ? enterWhite : undefined,
     }[e.key.toLowerCase()];
     if (!action) return;
     e.preventDefault();
@@ -322,7 +337,7 @@ export function DevelopCanvas({ sources, sourceSize, problem }: DevelopCanvasPro
       data-shortcuts={cropMode ? "crop" : (tool ?? undefined)}
       className="bg-canvas relative flex min-w-0 flex-1 flex-col overflow-hidden"
     >
-      <div className="relative min-h-0 flex-1">
+      <div ref={setHintHost} className="relative min-h-0 flex-1">
         <div
           ref={viewportRef}
           className={`absolute inset-0 ${
@@ -398,6 +413,14 @@ export function DevelopCanvas({ sources, sourceSize, problem }: DevelopCanvasPro
                   brush={brush}
                   panning={panning}
                   pinsHidden={pinsHidden}
+                />
+              ) : null}
+              {whiteMode && live && !beforeMode && view ? (
+                <WhitePicker
+                  size={view.size}
+                  crop={view.crop}
+                  content={view.content}
+                  hintHost={hintHost}
                 />
               ) : null}
               {pulling && view ? (

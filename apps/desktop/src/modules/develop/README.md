@@ -1,12 +1,20 @@
 # modules/develop
 
-Module Develop (chỉnh màu không phá huỷ real-time, Phase 1): tải ảnh làm việc `RGBA16F` từ `FrameServer` (ADR-09), render qua `@photo-auto/gl-pipeline` (WebGL2 + LUT 65³ nướng trên GPU), cung cấp thanh trượt Basic (gồm Vùng sáng, Vùng tối, Điểm trắng, Điểm đen) / Tone Curve / HSL 8 kênh / Creative `.cube` LUT, cắt & xoay (`R`), xoá vật thể (`Q`), so sánh Trước/Sau (`\`), hoàn tác (`Ctrl+Z`) và lưu lịch sử vào `pa-catalog`.
+Module Develop (chỉnh màu không phá huỷ real-time, Phase 1): tải ảnh làm việc `RGBA16F` từ `FrameServer` (ADR-09), render qua `@photo-auto/gl-pipeline` (WebGL2 + LUT 65³ nướng trên GPU), cung cấp thanh trượt Ánh sáng và Màu sắc, nút Tự động (`A`), lấy màu trắng (`I`), Đường cong sáng tối, Từng màu (HSL 8 kênh), bộ màu `.cube`, cắt & xoay (`R`), xoá vật thể (`Q`), bóp eo (`W`), so sánh Trước/Sau (`\`), hoàn tác (`Ctrl+Z`) và lưu lịch sử vào `pa-catalog`.
 
 ## Bố cục
 
-Theo các app chỉnh ảnh chuyên nghiệp: Toolbar trên cùng; panel trái (Preset, Lịch sử, Sao chép/Dán); vùng ảnh ở giữa với thanh Trước/Sau và zoom; panel phải (Histogram + thông số chụp, Cắt & Xoay, Xoá vật thể, Cân theo cảnh, Cơ bản, Da, Tone Curve, HSL, LUT); filmstrip dưới cùng là nơi duy nhất để chuyển ảnh.
+Theo các app chỉnh ảnh chuyên nghiệp: Toolbar trên cùng; panel trái (Preset, Lịch sử, Sao chép/Dán); vùng ảnh ở giữa với thanh Trước/Sau và zoom; panel phải; filmstrip dưới cùng là nơi duy nhất để chuyển ảnh.
 
-Phím tắt: `←`/`→` ảnh trước/sau, `\` Trước/Sau toàn ảnh, `Y` bật/tắt thanh quét Trước/Sau, `Z` Vừa khung ↔ 100%, `Ctrl+Z`/`Ctrl+Y`, `Ctrl+Shift+C`/`V` sao chép/dán chỉnh sửa, `Ctrl+Shift+R` đặt lại, `Ctrl+Shift+E` mở hộp thoại Xuất, `Tab` ẩn/hiện hai panel, `F6` filmstrip, `F7` panel trái, `F8` panel phải, `Esc` về màn đã mở nó (Thư viện hoặc Cảnh), `R` mở công cụ Cắt & Xoay, `Q` mở công cụ Xoá vật thể. Zoom: `Ctrl` + lăn chuột quanh con trỏ (12,5–800%).
+Panel phải xếp theo thứ tự hay dùng:
+
+1. Luôn hiện ở trên: Histogram, thông số chụp và hàng nút **Cắt**, **Xoá vật**, **Bóp eo**. Bấm nút nào thì mục của công cụ đó hiện ra ngay bên dưới, xong thì mất.
+2. **Ánh sáng** (nút Tự động), **Màu sắc** (nút Lấy màu trắng), **Da**, **Cân theo cảnh**.
+3. Thu gọn sẵn: **Đường cong sáng tối** (Tone Curve), **Từng màu** (HSL), **Bộ màu có sẵn** (LUT `.cube`).
+
+Mục nào đang mở hay đóng được nhớ trên máy (localStorage `pa.develop.sections.v1`). Rê chuột vào tên thanh trượt để xem nó làm gì.
+
+Phím tắt: `A` Tự động, `I` lấy màu trắng, `←`/`→` ảnh trước/sau, `\` Trước/Sau toàn ảnh, `Y` bật/tắt thanh quét Trước/Sau, `Z` Vừa khung ↔ 100%, `Ctrl+Z`/`Ctrl+Y`, `Ctrl+Shift+C`/`V` sao chép/dán chỉnh sửa, `Ctrl+Shift+R` đặt lại, `Ctrl+Shift+E` mở hộp thoại Xuất, `Tab` ẩn/hiện hai panel, `F6` filmstrip, `F7` panel trái, `F8` panel phải, `Esc` về màn đã mở nó (Thư viện hoặc Cảnh), `R` mở công cụ Cắt & Xoay, `Q` mở công cụ Xoá vật thể. Zoom: `Ctrl` + lăn chuột quanh con trỏ (12,5–800%).
 
 Công cụ Cắt & Xoay: kéo cạnh/góc để đổi khung (`Shift` giữ tỉ lệ đang có, `Alt` đối xứng quanh tâm), kéo trong khung để di chuyển, kéo ngoài khung để căn thẳng (`Shift` bắt theo độ nguyên), nhấp đúp trong khung hoặc `Enter`/`R` để xong, `Esc` huỷ, `X` đảo dọc/ngang, `O` đổi lưới (1/3, tỉ lệ vàng, lưới, đường chéo), mũi tên dịch khung (`Shift` ×10). Khung luôn nằm trong ảnh khi xoay; vùng cắt lưu trong `recipe.crop` và áp khi xuất (`pa-render/src/crop.rs`).
 
@@ -18,6 +26,12 @@ Công cụ Cắt & Xoay: kéo cạnh/góc để đổi khung (`Shift` giữ tỉ
 - **Thanh trượt:** kéo, gõ số, hoặc nhấp đúp để đặt lại (`core/ui` `SliderRow`). Thả chuột là nhả focus, nên mũi tên sau đó chuyển ảnh.
 
 Đo trên bản release, máy dev (i5-10300H, Intel UHD, cửa sổ 1400×844): RAW 24 MP mở lần đầu ~1 s; bấm qua 8 ảnh chưa có cache và kéo Phơi sáng đều không có khung hình nào quá 17 ms; giữ phím → lướt 51 ảnh trong 4 s, khung trễ nhất 50 ms.
+
+## Tự động và Lấy màu trắng
+
+- **Tự động** (`A`) đặt Phơi sáng, Vùng sáng, Vùng tối, Điểm trắng, Điểm đen theo độ sáng của ảnh; không đụng tới Tương phản và màu. Ảnh đã ổn thì gần như giữ nguyên, ảnh tối được nâng tối đa 1,75 EV, ảnh sáng hạ tối đa 0,7 EV. Hoàn tác được như mọi chỉnh sửa.
+- **Lấy màu trắng** (`I`): bấm vào chỗ phải là trắng hoặc xám (váy cưới, áo sơ mi). Nhiệt độ và Ngả màu được đặt để chỗ đó hết ám màu. Chỗ quá tối hoặc cháy sáng thì báo lý do và không đổi gì. `Esc` hoặc `I` để thôi.
+- Cả hai chỉ tính ra giá trị cho các thanh trượt có sẵn, pipeline màu không đổi nên ảnh cũ giữ nguyên màu. Cách tính ở `packages/gl-pipeline/src/auto.ts` và `neutralOffsets` trong `math.ts`.
 
 ## Làm mịn da
 
@@ -46,7 +60,7 @@ Công cụ Cắt & Xoay: kéo cạnh/góc để đổi khung (`Shift` giữ tỉ
 
 Ảnh đã cân ở màn Cảnh có thêm lớp `recipe.normalize`, cộng vào phần chỉnh tay `basic`:
 
-- mục **Cân theo cảnh** cho biết ảnh đang được bù bao nhiêu, đặt được độ mạnh riêng cho ảnh này; nút "Áp phơi sáng và màu cho cả cảnh" đưa Phơi sáng, Nhiệt độ và Tint chỉnh tay thành chỉnh chung của cảnh (`normalize_apply_from_photo`);
+- mục **Cân theo cảnh** cho biết ảnh đang được bù bao nhiêu, đặt được độ mạnh riêng cho ảnh này; nút "Áp phơi sáng và màu cho cả cảnh" đưa Phơi sáng, Nhiệt độ và Ngả màu chỉnh tay thành chỉnh chung của cảnh (`normalize_apply_from_photo`);
 - thanh **Nhiệt độ** hiện Kelvin cuối cùng: kết quả cân cộng phần chỉnh tay. Mốc 6500 K là cân bằng trắng lúc chụp. Đặt lại thì về kết quả cân, không phải về 6500 K;
 - "Đặt lại tất cả", áp preset và dán chỉnh sửa đều giữ nguyên `normalize` của ảnh đang mở.
 
@@ -60,7 +74,8 @@ Module này import `engine` (dải nhắc chuyển nền màu) và `skin-batch` 
 | `types/index.ts` | Kiểu DTO từ Rust (`FrameDescriptor`, `RetouchReply`, `StoredRecipe`, `HistoryEntry`, `LoadedCubeLut`, `PresetItem`) |
 | `api/develop.keys.ts` | Khoá React Query của module `develop` |
 | `api/develop.api.ts` | Hàm gọi lệnh Tauri (`develop_*`, gồm `prepareSkinMap`, `retouch`) qua `@/core/ipc` |
-| `store/develop.store.ts` | State UI cục bộ (Zustand): `recipe` đang chỉnh, `beforeMode`, LUT đang nạp (+ lỗi nạp LUT), ngăn xếp Undo/Redo, trạng thái bản đồ da của ảnh đang mở, trạng thái công cụ Cắt (`cropMode`, tỉ lệ khoá, lưới, vùng cắt lúc mở để Huỷ) và công cụ Xoá vật thể (`retouchMode`, cỡ cọ, vùng đang chọn) |
+| `store/develop.store.ts` | State UI cục bộ (Zustand): `recipe` đang chỉnh, `beforeMode`, LUT đang nạp (+ lỗi nạp LUT), ngăn xếp Undo/Redo, trạng thái bản đồ da của ảnh đang mở, trạng thái công cụ Cắt (`cropMode`, tỉ lệ khoá, lưới, vùng cắt lúc mở để Huỷ), công cụ Xoá vật thể (`retouchMode`, cỡ cọ, vùng đang chọn) và Lấy màu trắng (`whiteMode`, `readScene` do canvas cung cấp) |
+| `lib/auto-edit.ts` | Nút Tự động và Lấy màu trắng: đọc ảnh đang mở, tính giá trị, ghi vào recipe |
 | `lib/retouch-geometry.ts` | Hình học cọ xoá: cỡ cọ, làm gọn nét, nhận ra nét khoanh kín, đổi giữa ảnh và khung đang hiện |
 | `lib/waist-geometry.ts` | Hình học đường eo: đổi giữa recipe và ảnh, dời đường, vẽ vùng ảnh hưởng |
 | `lib/crop-geometry.ts` | Hình học vùng cắt thuần (không React): đổi `CropRect` ↔ khung theo pixel, ràng buộc khung trong ảnh xoay, resize/di chuyển/xoay, tỉ lệ khung, nhãn kích thước |
@@ -85,18 +100,20 @@ Module này import `engine` (dải nhắc chuyển nền màu) và `skin-batch` 
 | `components/view-bar.tsx` | Thanh dưới vùng ảnh: Trước/Sau, thanh quét, mức phóng, kích thước file xuất; gợi ý phím khi đang mở một công cụ |
 | `components/base-info.tsx` | Nền phơi sáng của ảnh, hoặc lý do không có |
 | `components/crop-overlay.tsx` | Lớp SVG của công cụ Cắt chồng lên canvas: phủ tối ngoài khung, 8 tay nắm, lưới hướng dẫn, kéo để resize/di chuyển/xoay, nhãn kích thước/góc |
-| `components/crop-panel.tsx` | Mục "Cắt & Xoay" ở panel phải: tỉ lệ khung, đảo hướng, thanh Căn thẳng ±45°, xoay 90°, lưới, Đặt lại/Huỷ/Xong |
+| `components/crop-panel.tsx` | Mục "Cắt & Xoay" ở panel phải, chỉ hiện khi công cụ đang mở: tỉ lệ khung, đảo hướng, thanh Căn thẳng ±45°, xoay 90°, lưới, Đặt lại/Huỷ/Xong |
 | `components/retouch-overlay.tsx` | Lớp phủ của công cụ Xoá vật thể: đầu cọ, nét đang tô, vùng đang dựng, ghim; các nút của vùng đang chọn |
-| `components/retouch-panel.tsx` | Mục "Xoá vật thể" ở panel phải: mở công cụ, cỡ cọ, số vùng đã xoá |
+| `components/retouch-panel.tsx` | Mục "Xoá vật thể" ở panel phải, chỉ hiện khi công cụ đang mở: cỡ cọ, số vùng đã xoá |
 | `components/waist-overlay.tsx` | Lớp phủ của công cụ Bóp eo: đường eo, ghim, báo đang tính; nút của đường đang chọn |
-| `components/waist-panel.tsx` | Mục "Bóp eo" ở panel phải: mở công cụ, mức bóp, tầm ảnh hưởng |
-| `components/develop-controls.tsx` | Panel phải: Histogram + thông số chụp, Cắt & Xoay, Xoá vật thể, Cân theo cảnh, Cơ bản, Da, Tone Curve (điểm/tham số), HSL 8 kênh, LUT `.cube`, Đặt lại tất cả |
+| `components/waist-panel.tsx` | Mục "Bóp eo" ở panel phải, chỉ hiện khi công cụ đang mở: mức bóp, tầm ảnh hưởng |
+| `components/develop-controls.tsx` | Panel phải: ghép các mục theo thứ tự ở phần Bố cục, và nút Đặt lại tất cả |
+| `components/tool-strip.tsx` | Hàng nút Cắt, Xoá vật, Bóp eo |
+| `components/white-picker.tsx` | Lớp phủ khi đang lấy màu trắng: lời nhắc, nhận cú bấm trên ảnh |
 | `components/compare-split.tsx` | Thanh quét Trước/Sau chồng lên ảnh: kéo tay hoặc tự động quét qua lại, ảnh "Trước" chụp sẵn một lần mỗi ảnh |
 | `components/tone-curve-editor.tsx` | Trình sửa Tone Curve dạng điểm (SVG): thêm/kéo/xoá điểm, vẽ đường cong bằng `sampleToneCurve1024` |
 | `components/scene-section.tsx` | Mục "Cân theo cảnh": mức đang bù, độ mạnh riêng, áp cho cả cảnh; ẩn khi ảnh không thuộc cảnh nào |
 | `components/skin-people-picker.tsx` | Hàng ảnh đại diện để chọn người cần chỉnh da |
 | `components/skin-overlay.tsx` | Vòng quanh từng khuôn mặt trên ảnh, bấm để chọn người |
 | `components/skin-section.tsx` | Mục "Da": hai thanh Làm mịn và Đều màu; tìm vùng da khi rê chuột vào mục hoặc khi recipe cần, báo đang tìm / không có mặt / lỗi kèm nút thử lại; chỉnh chung hoặc từng người; nút áp cho nhiều ảnh |
-| `components/collapsible-section.tsx` | Mục thu gọn dùng chung cho hai panel, có nút đặt lại mục |
+| `components/collapsible-section.tsx` | Mục thu gọn dùng chung cho hai panel, có nút đặt lại mục; có `id` thì nhớ đang mở hay đóng |
 | `components/histogram-chart.tsx` | Biểu đồ Histogram RGB + Luma (SVG) cập nhật trực tiếp từ WebGL2 |
 | `components/develop-filmstrip.tsx` | Filmstrip dưới, ảo hoá nên giữ được cả dự án, lăn chuột để cuộn: ← →, vị trí, thumbnail (cờ, sao, nhãn màu), lọc Tất cả / Giữ / Có sao |

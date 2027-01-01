@@ -2,6 +2,7 @@
  * @module gl-pipeline
  * Public API của `@photo-auto/gl-pipeline`: pipeline màu WebGL2 khớp 1-1 với `pa-color`.
  */
+export { type AutoTone, autoTone, averageAt, type ScenePixels } from "./auto";
 export { cropOutputSize, cropUvMatrix, FULL_CROP, isIdentityCrop } from "./crop";
 export { GlColorPipeline, type GpuImage, type HistogramData } from "./gl-pipeline";
 export {
@@ -11,6 +12,7 @@ export {
   type Engine,
   engineOf,
   NOMINAL_BASELINE_EV,
+  neutralOffsets,
   normalizedTemp,
   sampleToneCurve1024,
 } from "./math";

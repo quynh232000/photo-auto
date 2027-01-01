@@ -1,12 +1,26 @@
 /**
  * @module modules/develop/components/collapsible-section
  * Khung mục thu gọn dùng chung cho hai panel của Develop: tiêu đề có chevron, nút phụ
- * bên phải (tuỳ chọn), nút "đặt lại mục" hiện khi rê chuột (tuỳ chọn).
+ * bên phải (tuỳ chọn), nút "đặt lại mục" hiện khi rê chuột (tuỳ chọn). Mục có `id` thì app nhớ đang mở hay đóng.
  */
 import { type ReactNode, useState } from "react";
 
+/** Nơi nhớ mục nào đang mở, theo `id`. */
+const STORAGE_KEY = "pa.develop.sections.v1";
+
+/** Trạng thái đã nhớ; rỗng khi chưa có hoặc không đọc được. */
+function savedStates(): Record<string, boolean> {
+  try {
+    return JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") ?? {};
+  } catch {
+    return {};
+  }
+}
+
 /** Thuộc tính của {@link CollapsibleSection}. */
 export interface CollapsibleSectionProps {
+  /** Khoá để nhớ trạng thái mở, đóng giữa các lần dùng app; thiếu thì không nhớ. */
+  id?: string;
   /** Tiêu đề hiển thị trên thanh tiêu đề. */
   title: string;
   /** Mở ra mặc định hay thu gọn (mặc định mở). */
@@ -23,6 +37,7 @@ export interface CollapsibleSectionProps {
 
 /** Mục thu gọn được trong panel trái/phải của Develop. */
 export function CollapsibleSection({
+  id,
   title,
   defaultOpen = true,
   children,
@@ -30,14 +45,24 @@ export function CollapsibleSection({
   onReset,
   modified = false,
 }: CollapsibleSectionProps) {
-  const [open, setOpen] = useState(defaultOpen);
+  const [open, setOpen] = useState(() => (id ? savedStates()[id] : undefined) ?? defaultOpen);
+  const toggle = () => {
+    setOpen(!open);
+    if (!id) return;
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...savedStates(), [id]: !open }));
+    } catch {
+      // Không ghi được thì lần sau về mặc định.
+    }
+  };
 
   return (
     <section className="group/section border-b border-neutral-800/70">
       <div className="flex items-center pr-2">
         <button
           type="button"
-          onClick={() => setOpen((v) => !v)}
+          aria-expanded={open}
+          onClick={toggle}
           className="flex flex-1 items-center gap-2 py-2.5 pl-3 text-left text-[12.5px] font-semibold transition-colors hover:text-neutral-100"
         >
           <svg
