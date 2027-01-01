@@ -3,7 +3,7 @@
  * State UI cục bộ của màn hình Develop (Zustand): recipe đang kéo trực tiếp ở 60 fps,
  * chế độ so sánh Trước/Sau, LUT 3D đang nạp trên GPU, ngăn xếp Undo/Redo cục bộ và trạng thái
  * hai công cụ vẽ thẳng lên ảnh: Cắt & Xoay (đang mở, tỉ lệ khoá, lưới hướng dẫn) và Xoá vật thể (đang mở, cỡ cọ,
- * vùng đang chọn); cùng công cụ Bóp eo. Mỗi lúc chỉ mở một công cụ.
+ * vùng đang chọn); cùng công cụ Bóp eo và ống hút cân bằng trắng. Mỗi lúc chỉ mở một công cụ.
  *
  * `photoId` cho biết `recipe` là của ảnh nào. Lúc vừa chuyển ảnh, recipe của ảnh mới còn đang đọc thì store vẫn
  * giữ ảnh cũ: chỗ nào vẽ hoặc lưu đều theo `photoId` này, không theo đường dẫn đang mở.
@@ -19,6 +19,7 @@ import {
   type Lut3DData,
   type RetouchOp,
   retouchOf,
+  type ScenePixels,
   type WaistOp,
 } from "@photo-auto/gl-pipeline";
 import { create } from "zustand";
@@ -109,6 +110,13 @@ export interface DevelopState {
   brushRadius: number;
   /** Đang mở công cụ Bóp eo; giữ nguyên khi sang ảnh khác. */
   waistMode: boolean;
+  /** Đang chờ người dùng bấm vào chỗ trắng để cân màu; tắt khi sang ảnh khác. */
+  whiteMode: boolean;
+  /**
+   * Đọc ảnh đang hiện, tuyến tính và chưa chỉnh màu, thu về cạnh dài tối đa (px); `null` khi chưa có ảnh. Do vùng
+   * xem đặt, vì chỉ nó giữ hình trên GPU.
+   */
+  readScene: ((maxEdge: number) => ScenePixels | null) | null;
   /** Phép sửa đang chọn trong công cụ đang mở (`RetouchOp.id`). */
   retouchSelected: string | null;
   /** Việc dựng các vùng xoá của ảnh đang hiện; do vùng xem ghi vào. */
@@ -172,6 +180,12 @@ export interface DevelopState {
   enterWaist: () => void;
   /** Đóng công cụ Bóp eo; các chỗ đã bóp giữ nguyên. */
   finishWaist: () => void;
+  /** Mở ống hút cân bằng trắng (đóng các công cụ khác, tắt chế độ xem Trước). */
+  enterWhite: () => void;
+  /** Đóng ống hút cân bằng trắng. */
+  finishWhite: () => void;
+  /** Vùng xem báo cách đọc ảnh đang hiện, `null` = hết đọc được. */
+  setReadScene: (readScene: DevelopState["readScene"]) => void;
   /** Sửa một lần bóp eo; `commitUndo` ghi một mốc Undo. */
   updateWaist: (
     id: string,
@@ -206,6 +220,7 @@ const untouched = () => ({
   future: [],
   cropMode: false,
   cropStart: null,
+  whiteMode: false,
   skinRequests: 0,
   skinByPerson: false,
   skinFace: 0,
@@ -248,6 +263,7 @@ export const useDevelopStore = create<DevelopState>((set) => ({
   brushRadius: DEFAULT_BRUSH,
   retouchStatus: RETOUCH_IDLE,
   retouchRetries: 0,
+  readScene: null,
   ...untouched(),
 
   hydrate: (photoId, recipe) => set({ photoId, recipe, ...untouched() }),
@@ -328,6 +344,7 @@ export const useDevelopStore = create<DevelopState>((set) => ({
       beforeMode: false,
       retouchMode: false,
       waistMode: false,
+      whiteMode: false,
       retouchSelected: null,
     })),
 
@@ -368,6 +385,7 @@ export const useDevelopStore = create<DevelopState>((set) => ({
       ...closeCrop(s),
       retouchMode: true,
       waistMode: false,
+      whiteMode: false,
       retouchSelected: null,
       beforeMode: false,
     })),
@@ -377,11 +395,23 @@ export const useDevelopStore = create<DevelopState>((set) => ({
       ...closeCrop(s),
       retouchMode: false,
       waistMode: true,
+      whiteMode: false,
       // Đã có chỗ bóp thì chọn sẵn, để thanh trượt dùng được ngay.
       retouchSelected: retouchOf(s.recipe).find((op) => op.kind === "waist")?.id ?? null,
       beforeMode: false,
     })),
   finishWaist: () => set({ waistMode: false, retouchSelected: null }),
+  enterWhite: () =>
+    set((s) => ({
+      ...closeCrop(s),
+      retouchMode: false,
+      waistMode: false,
+      whiteMode: true,
+      retouchSelected: null,
+      beforeMode: false,
+    })),
+  finishWhite: () => set({ whiteMode: false }),
+  setReadScene: (readScene) => set({ readScene }),
   updateWaist: (id, change, label, commitUndo = false) =>
     set((s) => {
       const ops = retouchOf(s.recipe).map((op) =>

@@ -1,8 +1,9 @@
 /**
  * @module modules/develop/components/develop-controls
- * Panel phải của Develop (bảng công cụ chỉnh màu): Histogram + thông số chụp ở đầu (cố định),
- * rồi các mục thu gọn Cắt & Xoay, Xoá vật thể ({@link RetouchPanel}), Bóp eo ({@link WaistPanel}), Cơ bản (cân bằng trắng / tông / sắc thái), Da ({@link SkinSection}),
- * Tone Curve (điểm + tham số), HSL 8 kênh và LUT sáng tạo `.cube`. Chân panel có nút đặt lại toàn bộ.
+ * Panel phải của Develop (bảng công cụ chỉnh màu). Đứng yên ở trên: histogram, thông số chụp và hàng nút công cụ
+ * ({@link ToolStrip}). Phần cuộn: tuỳ chọn của công cụ đang mở, rồi những gì hay dùng nhất trước: Ánh sáng (kèm nút Tự
+ * động), Màu sắc (kèm ống hút cân bằng trắng), Da ({@link SkinSection}), Cân theo cảnh. Ba mục nâng cao (Đường cong sáng
+ * tối, Từng màu, Bộ màu `.cube`) đóng sẵn. Chân panel có nút đặt lại toàn bộ.
  * Preset và Lịch sử nằm ở panel trái ({@link DevelopLeftPanel}).
  */
 import {
@@ -16,9 +17,9 @@ import {
   type SkinFace,
   type SkinLevel,
 } from "@photo-auto/gl-pipeline";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { deepEqual } from "@/core/lib/deep-equal";
-import { SliderRow } from "@/core/ui";
+import { Icon, type IconName, SliderRow } from "@/core/ui";
 import { pickCubeLut } from "../api/develop.api";
 import { toActiveLut, useSeedLutCache } from "../hooks/use-creative-lut-sync";
 import type { Size } from "../lib/crop-geometry";
@@ -33,6 +34,7 @@ import { RetouchPanel } from "./retouch-panel";
 import { SceneSection } from "./scene-section";
 import { SkinSection } from "./skin-section";
 import { ToneCurveEditor, type ToneCurveEditorProps } from "./tone-curve-editor";
+import { ToolStrip } from "./tool-strip";
 import { WaistPanel } from "./waist-panel";
 
 /** Thuộc tính của {@link DevelopControls}. */
@@ -43,6 +45,8 @@ export interface DevelopControlsProps {
   size: Size | null;
   /** Kích thước ảnh gốc cùng hướng (px), để hiện kích thước file xuất khi cắt. */
   sourceSize: Size | null;
+  /** Tự động chỉnh sáng ảnh này. */
+  onAutoTone: () => void;
   /** Chuyển phơi sáng và cân bằng trắng của ảnh này thành chỉnh chung cho cả cảnh. */
   onApplyToScene: () => void;
   /** Mở hộp thoại áp mức da của ảnh này cho nhiều ảnh. */
@@ -102,15 +106,33 @@ function formatShutter(s: number | null): string | null {
 
 const DEFAULTS = defaultRecipe();
 
+/** Các thanh của mục Ánh sáng. */
+const LIGHT_KEYS = ["exposure", "contrast", "highlights", "shadows", "whites", "blacks"] as const;
+/** Các thanh của mục Màu sắc. */
+const COLOR_KEYS = ["temp_offset", "tint_offset", "vibrance", "saturation"] as const;
+
 /** Panel phải chứa toàn bộ công cụ chỉnh màu của màn hình Develop. */
 export function DevelopControls({
   photo,
   size,
   sourceSize,
+  onAutoTone,
   onApplyToScene,
   onApplySkin,
   onApplyPersonSkin,
 }: DevelopControlsProps) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const cropMode = useDevelopStore((s) => s.cropMode);
+  const retouchMode = useDevelopStore((s) => s.retouchMode);
+  const waistMode = useDevelopStore((s) => s.waistMode);
+  const whiteMode = useDevelopStore((s) => s.whiteMode);
+  const enterWhite = useDevelopStore((s) => s.enterWhite);
+  const finishWhite = useDevelopStore((s) => s.finishWhite);
+  const tool = cropMode ? "crop" : retouchMode ? "retouch" : waistMode ? "waist" : null;
+  // Tuỳ chọn của công cụ nằm ở đầu phần cuộn: mở công cụ thì đưa nó vào tầm mắt.
+  useEffect(() => {
+    if (tool !== null) scrollRef.current?.scrollTo({ top: 0 });
+  }, [tool]);
   const [hslField, setHslField] = useState<HslField>("h");
   const [curveMode, setCurveMode] = useState<CurveMode>("point");
   const [lutError, setLutError] = useState<string | null>(null);
@@ -167,7 +189,7 @@ export function DevelopControls({
             input_space: "rec709_g24",
           },
         }),
-        `Áp LUT ${loaded.name}`,
+        `Áp bộ màu ${loaded.name}`,
         true,
       );
     } catch (e) {
@@ -177,17 +199,27 @@ export function DevelopControls({
 
   const handleClearLut = () => {
     setCreativeLut(null);
-    updateRecipe((prev) => ({ ...prev, lut_ref: null }), "Bỏ LUT", true);
+    updateRecipe((prev) => ({ ...prev, lut_ref: null }), "Bỏ bộ màu", true);
   };
 
   /** Nhiệt độ màu trước khi chỉnh tay: 6500 K, hoặc kết quả cân theo cảnh. */
   const baseTemp = Math.round(normalizedTemp(recipe));
   const temp = TEMPERATURE_SCALE.clamp(baseTemp + recipe.basic.temp_offset);
-  const basicModified = !deepEqual(recipe.basic, DEFAULTS.basic);
+  const changed = (keys: readonly (keyof BasicAdjust)[]) =>
+    keys.some((key) => recipe.basic[key] !== DEFAULTS.basic[key]);
+  const resetBasic = (keys: readonly (keyof BasicAdjust)[], label: string) => {
+    const defaults = Object.fromEntries(keys.map((key) => [key, DEFAULTS.basic[key]]));
+    updateRecipe((p) => ({ ...p, basic: { ...p.basic, ...defaults } }), label, true);
+  };
+  const lightModified = changed(LIGHT_KEYS);
+  const colorModified = changed(COLOR_KEYS);
   const curveModified = !deepEqual(recipe.tone_curve, DEFAULTS.tone_curve);
+  const hslLabel = HSL_TABS.find((t) => t.field === hslField)?.label.toLowerCase();
   const hslModified = !deepEqual(recipe.hsl, DEFAULTS.hsl);
   const anyModified =
-    basicModified ||
+    lightModified ||
+    colorModified ||
+    recipe.crop !== null ||
     curveModified ||
     hslModified ||
     recipe.lut_ref !== null ||
@@ -198,35 +230,104 @@ export function DevelopControls({
     <aside className="bg-panel flex w-[300px] shrink-0 flex-col border-l border-black/40">
       <PhotoSummary photo={photo} />
 
-      <div className="flex-1 overflow-y-auto">
-        {/* ── Cắt & Xoay ── */}
-        <CropPanel size={size} sourceSize={sourceSize} />
+      <ToolStrip ready={size !== null} />
 
-        {/* ── Xoá vật thể ── */}
-        <RetouchPanel ready={size !== null} />
-        <WaistPanel ready={size !== null} />
+      <div ref={scrollRef} className="flex-1 overflow-y-auto">
+        {tool === "crop" ? <CropPanel size={size} sourceSize={sourceSize} /> : null}
+        {tool === "retouch" ? <RetouchPanel /> : null}
+        {tool === "waist" ? <WaistPanel /> : null}
 
-        {/* ── Cân theo cảnh (chỉ khi ảnh thuộc một cảnh) ── */}
-        <SceneSection
-          recipe={recipe}
-          onCommitStart={startEdit}
-          onEdit={applyEdit}
-          onApplyToScene={onApplyToScene}
-        />
-
-        {/* ── Cơ bản ── */}
+        {/* ── Ánh sáng ── */}
         <CollapsibleSection
-          title="Cơ bản"
-          modified={basicModified}
-          onReset={() =>
-            updateRecipe((p) => ({ ...p, basic: { ...DEFAULTS.basic } }), "Đặt lại Cơ bản", true)
+          id="light"
+          title="Ánh sáng"
+          modified={lightModified}
+          onReset={() => resetBasic(LIGHT_KEYS, "Đặt lại Ánh sáng")}
+          trailing={
+            <QuickButton
+              icon="sparkle"
+              disabled={size === null}
+              title="Tự chỉnh Phơi sáng, Vùng sáng, Vùng tối, Điểm trắng, Điểm đen cho ảnh này (A)"
+              onClick={onAutoTone}
+            >
+              Tự động
+            </QuickButton>
           }
         >
-          <GroupLabel>Cân bằng trắng</GroupLabel>
+          <div className="flex flex-col gap-1.5">
+            <SliderRow
+              {...basicSlider("exposure", "Phơi sáng")}
+              hint="Cả ảnh sáng lên hoặc tối đi"
+              min={-4}
+              max={4}
+              step={0.05}
+              display={`${recipe.basic.exposure > 0 ? "+" : ""}${recipe.basic.exposure.toFixed(2)}`}
+              onChange={(v) =>
+                applyEdit(
+                  (p) => ({ ...p, basic: { ...p.basic, exposure: v } }),
+                  `Phơi sáng ${v.toFixed(2)} EV`,
+                )
+              }
+            />
+            <SliderRow
+              {...basicSlider("contrast", "Tương phản")}
+              hint="Chênh lệch giữa chỗ sáng và chỗ tối"
+              min={-100}
+              max={100}
+            />
+            <SliderRow
+              {...basicSlider("highlights", "Vùng sáng")}
+              hint="Kéo sang trái để lấy lại chi tiết ở trời, váy trắng, ánh đèn"
+              min={-100}
+              max={100}
+            />
+            <SliderRow
+              {...basicSlider("shadows", "Vùng tối")}
+              hint="Kéo sang phải để thấy rõ chỗ khuất sáng, tóc, vest đen"
+              min={-100}
+              max={100}
+            />
+            <SliderRow
+              {...basicSlider("whites", "Điểm trắng")}
+              hint="Chỗ sáng nhất của ảnh trắng tới đâu"
+              min={-100}
+              max={100}
+            />
+            <SliderRow
+              {...basicSlider("blacks", "Điểm đen")}
+              hint="Chỗ tối nhất của ảnh đen tới đâu"
+              min={-100}
+              max={100}
+            />
+          </div>
+          <div className="mt-2 flex justify-end text-[11px]">
+            <BaseInfo photo={photo} />
+          </div>
+        </CollapsibleSection>
+
+        {/* ── Màu sắc ── */}
+        <CollapsibleSection
+          id="color"
+          title="Màu sắc"
+          modified={colorModified}
+          onReset={() => resetBasic(COLOR_KEYS, "Đặt lại Màu sắc")}
+          trailing={
+            <QuickButton
+              icon="pipette"
+              active={whiteMode}
+              disabled={size === null}
+              title="Bấm vào chỗ phải là màu trắng trên ảnh để hết ám vàng, ám xanh (I)"
+              onClick={whiteMode ? finishWhite : enterWhite}
+            >
+              Lấy màu trắng
+            </QuickButton>
+          }
+        >
           <div className="flex flex-col gap-1.5">
             <SliderRow
               {...basicSlider("temp_offset", "Nhiệt độ")}
               {...TEMPERATURE_SCALE.slider}
+              hint="Trái là lạnh hơn (xanh), phải là ấm hơn (vàng)"
               value={TEMPERATURE_SCALE.toPosition(temp)}
               origin={TEMPERATURE_SCALE.toPosition(baseTemp)}
               display={`${temp} K`}
@@ -240,45 +341,22 @@ export function DevelopControls({
               }}
             />
             <SliderRow
-              {...basicSlider("tint_offset", "Sắc độ (Tint)")}
+              {...basicSlider("tint_offset", "Ngả màu")}
+              hint="Trái là ngả lục, phải là ngả hồng (Tint)"
               min={-100}
               max={100}
               track="linear-gradient(to right, #3aa84a, #d9d9d9, #c447b8)"
             />
-          </div>
-
-          <GroupLabel trailing={<BaseInfo photo={photo} />}>Tông</GroupLabel>
-          <div className="flex flex-col gap-1.5">
-            <SliderRow
-              {...basicSlider("exposure", "Phơi sáng")}
-              min={-4}
-              max={4}
-              step={0.05}
-              display={`${recipe.basic.exposure > 0 ? "+" : ""}${recipe.basic.exposure.toFixed(2)}`}
-              onChange={(v) =>
-                applyEdit(
-                  (p) => ({ ...p, basic: { ...p.basic, exposure: v } }),
-                  `Phơi sáng ${v.toFixed(2)} EV`,
-                )
-              }
-            />
-            <SliderRow {...basicSlider("contrast", "Tương phản")} min={-100} max={100} />
-            <SliderRow {...basicSlider("highlights", "Vùng sáng")} min={-100} max={100} />
-            <SliderRow {...basicSlider("shadows", "Vùng tối")} min={-100} max={100} />
-            <SliderRow {...basicSlider("whites", "Điểm trắng")} min={-100} max={100} />
-            <SliderRow {...basicSlider("blacks", "Điểm đen")} min={-100} max={100} />
-          </div>
-
-          <GroupLabel>Sắc thái</GroupLabel>
-          <div className="flex flex-col gap-1.5">
             <SliderRow
               {...basicSlider("vibrance", "Độ rực")}
+              hint="Làm tươi màu nhạt, giữ màu da tự nhiên"
               min={-100}
               max={100}
               track="linear-gradient(to right, #8a8a8a, #5fb6d9)"
             />
             <SliderRow
               {...basicSlider("saturation", "Bão hoà")}
+              hint="Mọi màu đậm lên hoặc nhạt đi như nhau; -100 là đen trắng"
               min={-100}
               max={100}
               track="linear-gradient(to right, #8a8a8a, #e0573f)"
@@ -296,14 +374,24 @@ export function DevelopControls({
           onApplyToPerson={onApplyPersonSkin}
         />
 
-        {/* ── Tone Curve ── */}
+        {/* ── Cân theo cảnh (chỉ khi ảnh thuộc một cảnh) ── */}
+        <SceneSection
+          recipe={recipe}
+          onCommitStart={startEdit}
+          onEdit={applyEdit}
+          onApplyToScene={onApplyToScene}
+        />
+
+        {/* ── Đường cong sáng tối ── */}
         <CollapsibleSection
-          title="Tone Curve"
+          id="curve"
+          defaultOpen={false}
+          title="Đường cong sáng tối"
           modified={curveModified}
           onReset={() =>
             updateRecipe(
               (p) => ({ ...p, tone_curve: structuredClone(DEFAULTS.tone_curve) }),
-              "Đặt lại Tone Curve",
+              "Đặt lại Đường cong",
               true,
             )
           }
@@ -312,8 +400,8 @@ export function DevelopControls({
             value={curveMode}
             onChange={setCurveMode}
             options={[
-              { value: "point", label: "Điểm" },
-              { value: "parametric", label: "Tham số" },
+              { value: "point", label: "Kéo điểm" },
+              { value: "parametric", label: "Thanh trượt" },
             ]}
           />
           <div className="mt-2">
@@ -351,7 +439,7 @@ export function DevelopControls({
                           parametric: { ...p.tone_curve.parametric, [key]: v },
                         },
                       }),
-                      `Curve ${label} ${v}`,
+                      `Đường cong: ${label} ${v}`,
                     )
                   }
                   onReset={() =>
@@ -363,7 +451,7 @@ export function DevelopControls({
                           parametric: { ...p.tone_curve.parametric, [key]: 0 },
                         },
                       }),
-                      `Đặt lại Curve ${label}`,
+                      `Đặt lại Đường cong: ${label}`,
                       true,
                     )
                   }
@@ -375,10 +463,16 @@ export function DevelopControls({
 
         {/* ── HSL ── */}
         <CollapsibleSection
-          title="HSL / Màu"
+          id="hsl"
+          defaultOpen={false}
+          title="Từng màu"
           modified={hslModified}
           onReset={() =>
-            updateRecipe((p) => ({ ...p, hsl: structuredClone(DEFAULTS.hsl) }), "Đặt lại HSL", true)
+            updateRecipe(
+              (p) => ({ ...p, hsl: structuredClone(DEFAULTS.hsl) }),
+              "Đặt lại Từng màu",
+              true,
+            )
           }
         >
           <SegmentedTabs
@@ -402,7 +496,7 @@ export function DevelopControls({
                       ...p,
                       hsl: { ...p.hsl, [ch.key]: { ...p.hsl[ch.key], [hslField]: v } },
                     }),
-                    `HSL ${ch.label} ${hslField.toUpperCase()} ${v}`,
+                    `Màu ${ch.label}: ${hslLabel} ${v}`,
                   )
                 }
                 onReset={() =>
@@ -411,7 +505,7 @@ export function DevelopControls({
                       ...p,
                       hsl: { ...p.hsl, [ch.key]: { ...p.hsl[ch.key], [hslField]: 0 } },
                     }),
-                    `Đặt lại HSL ${ch.label}`,
+                    `Đặt lại màu ${ch.label}`,
                     true,
                   )
                 }
@@ -422,7 +516,9 @@ export function DevelopControls({
 
         {/* ── LUT sáng tạo ── */}
         <CollapsibleSection
-          title="LUT sáng tạo"
+          id="lut"
+          defaultOpen={false}
+          title="Bộ màu có sẵn (.cube)"
           modified={recipe.lut_ref !== null}
           onReset={handleClearLut}
         >
@@ -439,7 +535,7 @@ export function DevelopControls({
               {creativeLut && (
                 <button
                   type="button"
-                  title="Bỏ LUT"
+                  title="Bỏ bộ màu"
                   onClick={handleClearLut}
                   className="rounded-md border border-neutral-700/60 px-2 py-1.5 text-[12.5px] text-neutral-500 transition-colors hover:border-red-800 hover:text-red-400"
                 >
@@ -449,8 +545,8 @@ export function DevelopControls({
             </div>
             {recipe.lut_ref && creativeLutError?.hash === recipe.lut_ref.hash && (
               <p className="text-[11px] text-amber-400/80">
-                Không nạp được LUT "{recipe.lut_ref.name}": {creativeLutError.message}. Ảnh xuất sẽ
-                báo lỗi cho tới khi chọn lại file .cube.
+                Không nạp được bộ màu "{recipe.lut_ref.name}": {creativeLutError.message}. Ảnh xuất
+                sẽ báo lỗi cho tới khi chọn lại file .cube.
               </p>
             )}
             {recipe.lut_ref && (
@@ -468,13 +564,13 @@ export function DevelopControls({
                       ...p,
                       lut_ref: p.lut_ref ? { ...p.lut_ref, strength: v / 100 } : null,
                     }),
-                    `LUT ${v}%`,
+                    `Độ mạnh bộ màu ${v}%`,
                   )
                 }
                 onReset={() =>
                   updateRecipe(
                     (p) => ({ ...p, lut_ref: p.lut_ref ? { ...p.lut_ref, strength: 1 } : null }),
-                    "Đặt lại độ mạnh LUT",
+                    "Đặt lại độ mạnh bộ màu",
                     true,
                   )
                 }
@@ -531,13 +627,38 @@ function LiveToneCurve(props: Omit<ToneCurveEditorProps, "luma">) {
   return <ToneCurveEditor {...props} luma={luma} />;
 }
 
-/** Nhãn nhóm nhỏ bên trong một mục (ví dụ "Cân bằng trắng"), có thể kèm thông tin ở mép phải. */
-function GroupLabel({ children, trailing }: { children: ReactNode; trailing?: ReactNode }) {
+/** Nút nhỏ trên thanh tiêu đề của một mục, cho cách chỉnh nhanh. */
+function QuickButton({
+  icon,
+  active = false,
+  disabled,
+  title,
+  onClick,
+  children,
+}: {
+  icon: IconName;
+  active?: boolean;
+  disabled: boolean;
+  title: string;
+  onClick: () => void;
+  children: ReactNode;
+}) {
   return (
-    <div className="mt-2 mb-0.5 flex items-baseline justify-between gap-2 text-[11px] text-neutral-500 first:mt-0">
-      <span className="font-medium">{children}</span>
-      {trailing}
-    </div>
+    <button
+      type="button"
+      aria-pressed={active}
+      disabled={disabled}
+      title={title}
+      onClick={onClick}
+      className={`flex items-center gap-1.5 rounded-md px-2 py-1 text-[12px] transition-colors disabled:opacity-40 ${
+        active
+          ? "bg-lamp-500/15 text-lamp-300"
+          : "bg-neutral-800/70 text-neutral-300 hover:bg-neutral-700/70 hover:text-neutral-100"
+      }`}
+    >
+      <Icon name={icon} className="h-3.5 w-3.5" />
+      {children}
+    </button>
   );
 }
 

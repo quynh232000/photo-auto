@@ -38,10 +38,10 @@ export function SceneSection({ recipe, onCommitStart, onEdit, onApplyToScene }: 
     );
 
   return (
-    <CollapsibleSection title="Cân theo cảnh">
+    <CollapsibleSection id="scene" title="Cân theo cảnh">
       <p className="text-[12.5px] leading-5 text-neutral-400 tabular-nums">
-        Đang bù {signed(normalize.ev * strength, 2)} EV, {Math.round(normalizedTemp(recipe))} K,
-        tint {signed(normalize.tint * strength, 0)}
+        Đang bù {signed(normalize.ev * strength, 2)} EV, {Math.round(normalizedTemp(recipe))} K, ngả
+        màu {signed(normalize.tint * strength, 0)}
       </p>
       <div className="mt-1.5">
         <SliderRow
@@ -63,7 +63,7 @@ export function SceneSection({ recipe, onCommitStart, onEdit, onApplyToScene }: 
       <Button
         className="mt-2 w-full"
         disabled={!manual || strength < MIN_STRENGTH}
-        title="Đưa Phơi sáng, Nhiệt độ và Tint bạn đã chỉnh ở ảnh này sang mọi ảnh trong cảnh"
+        title="Đưa Phơi sáng, Nhiệt độ và Ngả màu bạn đã chỉnh ở ảnh này sang mọi ảnh trong cảnh"
         onClick={onApplyToScene}
       >
         Áp phơi sáng và màu cho cả cảnh
