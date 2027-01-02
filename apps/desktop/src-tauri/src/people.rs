@@ -596,9 +596,8 @@ impl Library {
 
 /// Kích thước ảnh sau khi xoay theo EXIF (px).
 fn upright(photo: &Photo) -> (f32, f32) {
-    let (w, h) = (photo.width.max(1) as f32, photo.height.max(1) as f32);
-    // EXIF 5–8 xoay 90°.
-    if photo.orientation >= 5 { (h, w) } else { (w, h) }
+    let (w, h) = photo.upright_size();
+    (w.max(1) as f32, h.max(1) as f32)
 }
 
 /// Ảnh xem trước có cùng khung hình với file gốc không.

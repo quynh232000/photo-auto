@@ -5,10 +5,12 @@
  */
 export { Button, type ButtonProps, IconButton, type IconButtonProps } from "./button";
 export { EmptyState, type EmptyStateProps } from "./empty-state";
+export { FloatingCard, type FloatingCardProps, useCardInset } from "./floating-card";
 export { Icon, type IconName, type IconProps } from "./icon";
 export { Kbd } from "./kbd";
 export { Page, type PageProps } from "./page";
 export { PanelCard, type PanelCardProps } from "./panel-card";
+export { Popover, type PopoverProps } from "./popover";
 export { ProgressBar, type ProgressBarProps } from "./progress-bar";
 export { Segmented, type SegmentedProps } from "./segmented";
 export { PERCENT, SliderRow, type SliderRowProps, type SliderUnit } from "./slider-row";

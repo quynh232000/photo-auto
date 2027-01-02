@@ -1,10 +1,12 @@
 /**
  * @module modules/develop/components/develop-left-panel
  * Panel trái của Develop (bố cục quen thuộc của các app chỉnh ảnh): Preset (`preset-section`) và Lịch sử chỉnh sửa (nhấp để quay về một mốc).
- * Chân panel có Sao chép / Dán chỉnh sửa. Danh sách ảnh để chuyển ảnh nằm ở filmstrip dưới.
+ * Chân panel có Sao chép / Dán chỉnh sửa, kèm bảng chọn phần mang theo. Danh sách ảnh để chuyển ảnh nằm ở filmstrip dưới.
  */
 
 import { useKeyHints } from "@/core/hotkeys";
+import { Icon } from "@/core/ui";
+import { PartsMenu } from "@/modules/batch-edit";
 import { DEVELOP_COMMANDS } from "../lib/shortcuts";
 import type { HistoryEntry, PresetItem } from "../types";
 import { CollapsibleSection } from "./collapsible-section";
@@ -109,15 +111,31 @@ export function DevelopLeftPanel({
         >
           Sao chép
         </button>
-        <button
-          type="button"
-          onClick={onPaste}
-          disabled={!hasClipboard}
-          title={hint("Dán chỉnh sửa", DEVELOP_COMMANDS.paste)}
-          className="flex-1 rounded-md border border-neutral-700/70 py-1.5 text-[12.5px] text-neutral-300 transition-colors hover:border-neutral-500 hover:bg-neutral-800 hover:text-white disabled:opacity-35 disabled:hover:bg-transparent"
-        >
-          Dán
-        </button>
+        <div className="flex flex-1 rounded-md border border-neutral-700/70 transition-colors hover:border-neutral-500">
+          <button
+            type="button"
+            onClick={onPaste}
+            disabled={!hasClipboard}
+            title={hint("Dán chỉnh sửa", DEVELOP_COMMANDS.paste)}
+            className="flex-1 rounded-l-md py-1.5 pl-2 text-[12.5px] text-neutral-300 transition-colors hover:bg-neutral-800 hover:text-white disabled:opacity-35 disabled:hover:bg-transparent"
+          >
+            Dán
+          </button>
+          <PartsMenu
+            trigger={(toggle, open) => (
+              <button
+                type="button"
+                onClick={toggle}
+                title="Chọn phần mang theo khi dán"
+                aria-label="Chọn phần mang theo khi dán"
+                aria-expanded={open}
+                className="rounded-r-md px-1.5 text-neutral-500 transition-colors hover:bg-neutral-800 hover:text-white"
+              >
+                <Icon name={open ? "down" : "up"} className="h-3 w-3" />
+              </button>
+            )}
+          />
+        </div>
       </div>
     </aside>
   );

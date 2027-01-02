@@ -1,9 +1,10 @@
 //! Quản lý Preset (lưu JSON trong `<project>/presets/`, ghi nguyên tử `.tmp` → rename), áp
-//! preset hàng loạt theo đúng quy tắc 05-pipeline-spec §3 (`EditRecipe::apply_preset`), nhập
-//! preset Lightroom `.xmp`. Sidecar `.pa.json` nằm ở `crate::sidecar`.
+//! preset hàng loạt theo quy tắc 05-pipeline-spec §3, nhập preset Lightroom `.xmp`. Sidecar `.pa.json` nằm ở
+//! `crate::sidecar`.
 
+use crate::batch_edit::{self, BatchEditResult, EditSource};
 use pa_catalog::{Catalog, PhotoId};
-use pa_color::{EditRecipe, ParsedXmpPreset, SCHEMA_VERSION, XmpGap, builtin_looks, parse_xmp_file};
+use pa_color::{EditPart, EditRecipe, ParsedXmpPreset, PresetRef, XmpGap, builtin_looks, parse_xmp_file};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -165,31 +166,28 @@ pub fn delete_preset(project_root: &Path, id: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Áp một preset/recipe lên danh sách `photo_ids` theo đúng quy tắc merge 05-pipeline-spec §3:
-/// giữ nguyên `normalize`, `crop` và engine màu của từng ảnh, và chỉ ghi đè WB/Exposure khi
-/// `include_wb_exposure = true`.
-pub async fn apply_recipe_batch(
-    catalog: &Catalog,
-    photo_ids: &[PhotoId],
-    preset: &EditRecipe,
-    include_wb_exposure: bool,
-    label: &str,
-) -> Result<usize, String> {
-    let mut updated = 0usize;
-    for &id in photo_ids {
-        let mut current = match catalog.recipe(id).await.map_err(|e| e.to_string())? {
-            Some(stored) => serde_json::from_value::<EditRecipe>(stored.recipe).unwrap_or_default(),
-            None => EditRecipe::default(),
-        };
-        current.apply_preset(preset, include_wb_exposure);
-        let value = serde_json::to_value(&current).map_err(|e| e.to_string())?;
-        catalog
-            .save_recipe(id, i64::from(SCHEMA_VERSION), &current.engine_version, &value, label)
-            .await
-            .map_err(|e| e.to_string())?;
-        updated += 1;
-    }
-    Ok(updated)
+/// Áp preset `id` ở độ đậm đủ cho nhiều ảnh, theo quy tắc 05-pipeline-spec §3: những gì preset không quản thì giữ
+/// nguyên. Hoàn tác được như mọi lượt áp ([`batch_edit::undo`]).
+///
+/// # Errors
+/// Preset không còn, lỗi đọc đĩa hoặc lỗi catalog, dạng chuỗi; khi đó không ảnh nào bị đổi.
+pub async fn apply(catalog: &Catalog, photo_ids: &[PhotoId], id: &str) -> Result<BatchEditResult, String> {
+    let root = catalog.paths().root.clone();
+    let presets = tokio::task::spawn_blocking(move || list_presets(&root));
+    let presets = presets.await.map_err(|e| e.to_string())??;
+    let preset = presets.into_iter().find(|p| p.id == id).ok_or("Preset này không còn")?;
+    let parts = EditPart::of_preset(preset.include_wb_exposure);
+    let label = format!("Áp preset {}", preset.name);
+    let mut source = EditSource {
+        recipe: preset.recipe,
+        aspect: None,
+    };
+    // Ghi lại tên preset, để màn Chỉnh màu biết ảnh đang dùng preset nào mà giảm độ đậm.
+    source.recipe.preset_ref = Some(PresetRef {
+        id: preset.id,
+        strength: 1.0,
+    });
+    batch_edit::apply(catalog, photo_ids, &source, parts, &label).await
 }
 
 /// Kết quả một lượt nhập preset Lightroom.
@@ -306,7 +304,6 @@ pub fn import_xmp_paths(project_root: &Path, inputs: &[PathBuf]) -> Result<XmpIm
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pa_color::PresetRef;
 
     /// Preset của người dùng đứng trước preset có sẵn; đọc lại từ file không bao giờ thành preset có sẵn. Tạo từ ảnh
     /// đang dùng preset khác thì không mang theo tên preset đó.

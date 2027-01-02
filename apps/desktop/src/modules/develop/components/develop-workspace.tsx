@@ -9,44 +9,38 @@
  * │ Panel trái │     Ảnh (canvas)  │ Panel phải │
  * │ Preset     │                   │ Histogram  │
  * │ Lịch sử    ├─ Trước/Sau · zoom ┤ Công cụ    │
- * ├──────────────── Filmstrip ──────────────┤
+ * ├───────── Filmstrip · nhóm ảnh ──────────┤
  * ```
  *
- * Đồng bộ recipe với `pa-catalog`: tự lưu sau 800 ms ngừng chỉnh, và lưu ngay khi chuyển ảnh hoặc rời màn hình.
- * Bố cục giữ nguyên khi chuyển ảnh; hình của ảnh kề được tải sẵn (`hooks/use-photo-sources`).
+ * Recipe được đồng bộ với `pa-catalog` ở `hooks/use-recipe-sync`. Bố cục giữ nguyên khi chuyển ảnh; hình của ảnh kề được
+ * tải sẵn (`hooks/use-photo-sources`).
+ *
+ * Chọn nhiều ảnh ở filmstrip (`hooks/use-photo-group`) thì áp được chỉnh sửa của ảnh đang mở cho cả nhóm
+ * (`hooks/use-group-apply`), hoặc bật Chỉnh cùng lúc để kéo thanh trượt nào là cả nhóm đổi theo
+ * (`hooks/use-companions`).
  *
  * Component này không đọc `recipe` đang kéo, để kéo thanh trượt chỉ dựng lại vùng ảnh và panel phải.
  *
  * Phím tắt mặc định (khai báo ở `lib/shortcuts`, người dùng đổi được): `←`/`→` ảnh trước/sau, `\` Trước/Sau toàn ảnh, `Y` thanh quét Trước/Sau,
  * `Z` Vừa khung ↔ 100%, `Ctrl+Z`/`Ctrl+Y`,
  * `Ctrl+Shift+C`/`V` sao chép/dán chỉnh sửa, `Ctrl+Shift+R` đặt lại, `Ctrl+Shift+E` xuất, `Tab` ẩn/hiện hai panel,
- * `F6` filmstrip, `F7` panel trái, `F8` panel phải, `Esc` về màn trước, `R` công cụ Cắt & Xoay,
+ * `Ctrl+A` chọn mọi ảnh ở filmstrip, `Ctrl+Shift+S` áp cho nhóm, `Ctrl+Shift+A` Chỉnh cùng lúc,
+ * `F6` filmstrip, `F7` panel trái, `F8` panel phải, `Esc` bỏ nhóm rồi về màn trước, `R` công cụ Cắt & Xoay,
  * `Q` công cụ Xoá vật thể, `A` tự động chỉnh sáng, `I` ống hút cân bằng trắng.
  * Khi đang mở công cụ Cắt, `Esc`, mũi tên và `\` thuộc về công cụ Cắt (xem `hooks/use-crop-keys`);
  * công cụ Xoá vật thể chỉ giữ `Esc` và phím cọ (xem `hooks/use-retouch-keys`).
  */
-import {
-  defaultRecipe,
-  type EditRecipe,
-  mergeEffects,
-  retouchOf,
-  type SkinFace,
-  type SkinLevel,
-  skinOf,
-  withEffects,
-} from "@photo-auto/gl-pipeline";
+import { type SkinFace, type SkinLevel, skinOf } from "@photo-auto/gl-pipeline";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { hasModifier, isTyping, pressed, sliderOwns } from "@/core/hotkeys";
 import type { BackState, BackTarget } from "@/core/lib/back-target";
-import { deepEqual } from "@/core/lib/deep-equal";
-import {
-  copyRecipeToClipboard,
-  getCopiedRecipe,
-  subscribeRecipeClipboard,
-} from "@/core/lib/recipe-clipboard";
-import { EngineBanner, engineKeys } from "@/modules/engine";
+import { copyEdits, getCopiedEdits, subscribeCopiedEdits } from "@/core/lib/recipe-clipboard";
+import { recipesChanged } from "@/core/lib/recipe-sync";
+import { useCardInset } from "@/core/ui";
+import { partNames, usePartsStore } from "@/modules/batch-edit";
+import { EngineBanner } from "@/modules/engine";
 import {
   PersonSkinDialog,
   type PersonSkinDialogProps,
@@ -55,7 +49,6 @@ import {
 import {
   applyToScene,
   deletePreset,
-  getRecipe,
   importXmpPresets,
   listHistory,
   listPresets,
@@ -63,25 +56,29 @@ import {
   loadHistoryRecipe,
   onPresetUploaded,
   savePreset,
-  saveRecipe,
   writeSidecar,
 } from "../api/develop.api";
 import { developKeys } from "../api/develop.keys";
+import { useCompanions } from "../hooks/use-companions";
 import { useCreativeLutSync } from "../hooks/use-creative-lut-sync";
+import { useGroupApply } from "../hooks/use-group-apply";
+import { type PickMode, usePhotoGroup } from "../hooks/use-photo-group";
 import { usePhotoSources } from "../hooks/use-photo-sources";
+import { useRecipeSync } from "../hooks/use-recipe-sync";
 import { applyAutoTone } from "../lib/auto-edit";
-import { pasteAreas } from "../lib/local-geometry";
-import { uprightSize } from "../lib/photo-source";
+import { basename } from "../lib/basename";
+import { editedParts, sharesCrop, takeParts } from "../lib/parts";
+import { aspectOf, uprightSize } from "../lib/photo-source";
 import { DEVELOP_COMMANDS, WHILE_CROPPING } from "../lib/shortcuts";
-import { pasteLevel } from "../lib/skin-people";
 import { xmpReport } from "../lib/xmp-report";
-import { useDevelopStore, withLocal } from "../store/develop.store";
-import type { DevelopPhoto, StoredRecipe } from "../types";
+import { useDevelopStore } from "../store/develop.store";
+import type { DevelopPhoto } from "../types";
 import { DevelopCanvas } from "./develop-canvas";
 import { DevelopControls } from "./develop-controls";
 import { DevelopFilmstrip, type FilmstripFilter } from "./develop-filmstrip";
 import { DevelopLeftPanel } from "./develop-left-panel";
 import { DevelopToolbar, type PanelVisibility } from "./develop-toolbar";
+import { GroupBar, LiveBanner } from "./group-bar";
 
 /** Thuộc tính của {@link DevelopWorkspace}. */
 export interface DevelopWorkspaceProps {
@@ -97,35 +94,17 @@ export interface DevelopWorkspaceProps {
 
 /** Nơi quay về khi màn được mở mà không nói rõ từ đâu. */
 const LIBRARY: BackTarget = { path: "/library", label: "Thư viện" };
-/** Ngừng chỉnh chừng này thì tự lưu (ms). */
-const AUTOSAVE_MS = 800;
 /** Thông báo ngắn hiện ít nhất chừng này (ms); câu dài thì lâu hơn, đủ để đọc hết. */
 const TOAST_MS = 2400;
 const TOAST_MS_PER_CHAR = 80;
 
+/** Chỗ các panel quanh vùng ảnh chiếm (px), để thẻ nổi đứng trong vùng ảnh: panel phải, filmstrip, thanh xem ảnh. */
+const RIGHT_PANEL = 300;
+const FILMSTRIP = 112;
+const VIEW_BAR = 32;
+
 const NO_PHOTOS: DevelopPhoto[] = [];
-
-/** Trích tên file từ đường dẫn. */
-function basename(path: string): string {
-  const idx = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
-  return idx >= 0 ? path.slice(idx + 1) : path;
-}
-
-/** Một lần lưu recipe, gắn sẵn ảnh để kết quả không lẫn sang ảnh mở sau đó. */
-interface SaveRequest {
-  /** Ảnh được lưu. */
-  photoId: number;
-  /** Recipe lúc bấm lưu. */
-  recipe: EditRecipe;
-  /** Nhãn mục lịch sử. */
-  label: string;
-}
-
-/** Chỉnh sửa chưa lưu trong store; `null` khi không có gì để lưu. */
-function pendingSave(): SaveRequest | null {
-  const { photoId, recipe, dirty, lastLabel } = useDevelopStore.getState();
-  return dirty && photoId !== null ? { photoId, recipe, label: lastLabel } : null;
-}
+const NO_IDS: readonly number[] = [];
 
 /** Màn hình Develop chỉnh màu real-time cho một ảnh. */
 export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
@@ -134,13 +113,14 @@ export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
   const back = state?.from ?? LIBRARY;
   const qc = useQueryClient();
   useCreativeLutSync();
-  const [hasClipboard, setHasClipboard] = useState(() => getCopiedRecipe() !== null);
+  const [hasClipboard, setHasClipboard] = useState(() => getCopiedEdits() !== null);
   const [toast, setToast] = useState<string | null>(null);
   const [panels, setPanels] = useState<PanelVisibility>({
     left: true,
     right: true,
     filmstrip: true,
   });
+  useCardInset(panels.right ? RIGHT_PANEL : 0, VIEW_BAR + (panels.filmstrip ? FILMSTRIP : 0));
   const [filter, setFilter] = useState<FilmstripFilter>("all");
   /** Hộp thoại áp mức da cho nhiều ảnh đang mở, với mức của ảnh lúc bấm. */
   const [skinBatch, setSkinBatch] = useState<{ photoId: number; skin: SkinLevel } | null>(null);
@@ -154,11 +134,8 @@ export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
   const frame = useDevelopStore((s) => s.frame);
   const hydrate = useDevelopStore((s) => s.hydrate);
   const updateRecipe = useDevelopStore((s) => s.updateRecipe);
-  const markSaved = useDevelopStore((s) => s.markSaved);
-  const undo = useDevelopStore((s) => s.undo);
-  const redo = useDevelopStore((s) => s.redo);
 
-  useEffect(() => subscribeRecipeClipboard(() => setHasClipboard(getCopiedRecipe() !== null)), []);
+  useEffect(() => subscribeCopiedEdits(() => setHasClipboard(getCopiedEdits() !== null)), []);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -175,10 +152,7 @@ export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
   }, [showToast]);
 
   // ── Dữ liệu ──
-  const recipeQuery = useQuery({
-    queryKey: developKeys.recipe(photoId),
-    queryFn: () => getRecipe(photoId),
-  });
+  const { error: recipeError, saving, save, flush } = useRecipeSync(photoId, showToast);
   const historyQuery = useQuery({
     queryKey: developKeys.history(photoId),
     queryFn: () => listHistory(photoId),
@@ -203,60 +177,25 @@ export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
   const photo = useMemo(() => allPhotos.find((p) => p.id === photoId), [allPhotos, photoId]);
   const fileName = photo ? basename(photo.sourcePath) : `Ảnh #${photoId}`;
 
+  const group = usePhotoGroup(visiblePhotos, photoId);
+  const { photos: grouped, others, clear: clearGroup, pick: pickInGroup } = group;
+  const companions = useCompanions(photoId, group.live ? others : NO_IDS, flush);
+  const { apply, applying } = useGroupApply(flush, showToast);
+
+  /** Các ảnh đi qua được bằng `←` `→`: đang chọn nhóm thì chỉ trong nhóm. */
+  const path = grouped.length > 0 ? grouped : visiblePhotos;
   const nearby = useMemo(() => {
     if (!photo) return NO_PHOTOS;
-    const around = currentIndex < 0 ? [] : [currentIndex + direction, currentIndex - direction];
-    return [photo, ...around.flatMap((i) => visiblePhotos[i] ?? [])];
-  }, [photo, visiblePhotos, currentIndex, direction]);
+    const at = path.findIndex((p) => p.id === photo.id);
+    const around = at < 0 ? [] : [at + direction, at - direction];
+    return [photo, ...around.flatMap((i) => path[i] ?? [])];
+  }, [photo, path, direction]);
   const sources = usePhotoSources(nearby);
 
   const problem =
     photosQuery.error?.message ??
-    recipeQuery.error?.message ??
+    recipeError?.message ??
     (photosQuery.isSuccess && !photo ? "ảnh này không còn trong dự án" : null);
-
-  // ── Lưu ──
-  /** Đọc lại những gì phụ thuộc recipe của một ảnh, kể cả lưới của màn Cảnh nếu nó đang hiện. */
-  const refreshRecipe = (id: number) => {
-    void qc.invalidateQueries({ queryKey: developKeys.recipe(id) });
-    void qc.invalidateQueries({ queryKey: developKeys.history(id) });
-    void qc.invalidateQueries({ queryKey: ["normalize", "results"] });
-    void qc.invalidateQueries({ queryKey: engineKeys.all });
-  };
-  const {
-    mutate: mutateSave,
-    mutateAsync: saveNow,
-    isPending: saving,
-  } = useMutation({
-    // Các lần lưu chạy lần lượt, để bản cũ không về đích sau và đè lên bản mới.
-    scope: { id: "develop-save" },
-    mutationFn: (r: SaveRequest) => saveRecipe(r.photoId, r.recipe, r.label),
-    // Rời ảnh rồi quay lại ngay thì phải thấy bản vừa chỉnh, dù nó chưa ghi xong.
-    onMutate: async ({ photoId: id, recipe }) => {
-      await qc.cancelQueries({ queryKey: developKeys.recipe(id) });
-      qc.setQueryData<StoredRecipe | null>(developKeys.recipe(id), {
-        schemaVersion: recipe.schema_version,
-        engineVersion: recipe.engine_version,
-        recipe,
-        updatedAt: Date.now(),
-      });
-    },
-    onSuccess: (_seq, r) => {
-      // Người dùng kéo tiếp trong lúc đang ghi thì recipe mới vẫn chưa được lưu.
-      if (useDevelopStore.getState().recipe === r.recipe) markSaved();
-    },
-    onError: (e) => showToast(`Chưa lưu được chỉnh sửa: ${e.message}`),
-    onSettled: (_seq, _error, r) => refreshRecipe(r.photoId),
-  });
-  const save = useCallback(() => {
-    const pending = pendingSave();
-    if (pending) mutateSave(pending);
-  }, [mutateSave]);
-  /** Lưu chỉnh sửa đang chờ rồi mới làm tiếp; ném lỗi khi không lưu được. */
-  const flush = useCallback(async () => {
-    const pending = pendingSave();
-    if (pending) await saveNow(pending);
-  }, [saveNow]);
 
   const sidecarMut = useMutation({
     mutationFn: async () => {
@@ -267,43 +206,6 @@ export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
     onError: (err) => showToast(`Lỗi ghi sidecar: ${err.message}`),
   });
 
-  useEffect(() => {
-    if (!recipeQuery.isSuccess) return;
-    const stored = recipeQuery.data?.recipe ?? defaultRecipe();
-    const current = useDevelopStore.getState();
-    // Đọc lại recipe vừa tự lưu, hoặc đang chỉnh dở: giữ nguyên store để không mất Hoàn tác.
-    const upToDate = current.dirty || deepEqual(stored, current.recipe);
-    if (current.photoId === photoId && upToDate) return;
-    hydrate(photoId, stored);
-  }, [photoId, recipeQuery.isSuccess, recipeQuery.data, hydrate]);
-
-  useEffect(() => {
-    let timer = 0;
-    const unsubscribe = useDevelopStore.subscribe((now, before) => {
-      if (now.recipe === before.recipe && now.dirty === before.dirty) return;
-      window.clearTimeout(timer);
-      if (now.dirty) timer = window.setTimeout(save, AUTOSAVE_MS);
-    });
-    return () => {
-      window.clearTimeout(timer);
-      unsubscribe();
-    };
-  }, [save]);
-
-  // Chuyển ảnh hoặc rời màn hình: lưu ngay thay đổi đang chờ. Hàm dọn chạy trước khi recipe của ảnh mới được nạp
-  // vào store.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `photoId` đổi là lúc phải lưu
-  useEffect(
-    () => () => {
-      const pending = pendingSave();
-      if (!pending) return;
-      markSaved();
-      mutateSave(pending);
-    },
-    [photoId, mutateSave, markSaved],
-  );
-  useEffect(() => () => useDevelopStore.getState().release(), []);
-
   /** Đưa phơi sáng và cân bằng trắng chỉnh tay của ảnh này thành chỉnh chung cho cả cảnh. */
   const applyEditsToScene = async () => {
     try {
@@ -311,11 +213,7 @@ export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
       const applied = await applyToScene(photoId);
       if (useDevelopStore.getState().photoId === photoId) hydrate(photoId, applied);
       // Recipe của mọi ảnh trong cảnh vừa đổi.
-      for (const queryKey of [developKeys.recipes(), developKeys.histories()]) {
-        qc.removeQueries({ queryKey, type: "inactive" });
-        void qc.invalidateQueries({ queryKey });
-      }
-      refreshRecipe(photoId);
+      recipesChanged(qc);
       showToast("Đã áp cho cả cảnh");
     } catch (e) {
       showToast(e instanceof Error ? e.message : String(e));
@@ -356,26 +254,30 @@ export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
     await qc.invalidateQueries({ queryKey: ["library", "presets"] });
   };
 
-  /** Chuyển sang ảnh khác. */
+  /** Chuyển sang ảnh khác; ảnh ngoài nhóm đang chọn thì bỏ nhóm. */
   const goToPhoto = useCallback(
     (id: number) => {
       if (id === photoId) return;
+      if (!others.includes(id)) clearGroup();
       const index = visiblePhotos.findIndex((p) => p.id === id);
       if (index >= 0 && currentIndex >= 0) setDirection(index > currentIndex ? 1 : -1);
       void navigate(`/develop/${id}`, { state });
     },
-    [photoId, visiblePhotos, currentIndex, navigate, state],
+    [photoId, others, clearGroup, visiblePhotos, currentIndex, navigate, state],
+  );
+  const pickPhoto = useCallback(
+    (id: number, mode: PickMode) => (mode === "open" ? goToPhoto(id) : pickInGroup(id, mode)),
+    [goToPhoto, pickInGroup],
   );
 
   const stepPhoto = useCallback(
     (dir: -1 | 1) => {
-      if (visiblePhotos.length === 0) return;
-      const nextIndex =
-        currentIndex < 0 ? 0 : Math.min(visiblePhotos.length - 1, Math.max(0, currentIndex + dir));
-      const next = visiblePhotos[nextIndex];
+      const at = path.findIndex((p) => p.id === photoId);
+      const next = path[at < 0 ? 0 : at + dir];
       if (next) goToPhoto(next.id);
+      else if (path !== visiblePhotos) showToast("Hết nhóm đang chọn. Bấm Esc để bỏ chọn nhóm");
     },
-    [visiblePhotos, currentIndex, goToPhoto],
+    [path, photoId, visiblePhotos, goToPhoto, showToast],
   );
 
   /** Mở hộp thoại Xuất; lưu chỉnh sửa đang chờ trước để file xuất có recipe mới nhất. */
@@ -388,10 +290,11 @@ export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
     setPanels((p) => ({ ...p, [panel]: !p[panel] }));
   }, []);
 
-  const copyEdits = useCallback(() => {
-    copyRecipeToClipboard(useDevelopStore.getState().recipe);
+  const copy = useCallback(() => {
+    const { recipe } = useDevelopStore.getState();
+    copyEdits({ recipe, aspect: photo ? aspectOf(photo) : null });
     showToast("Đã sao chép chỉnh sửa");
-  }, [showToast]);
+  }, [photo, showToast]);
 
   const autoTone = useCallback(() => {
     const result = applyAutoTone();
@@ -400,78 +303,103 @@ export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
     else showToast("Chờ ảnh mở xong rồi thử lại");
   }, [showToast]);
 
-  const pasteEdits = useCallback(() => {
-    const copied = getCopiedRecipe();
+  const paste = useCallback(() => {
+    const copied = getCopiedEdits();
     if (!copied) return;
-    // Kết quả cân theo cảnh, nền màu, vật đã xoá, vùng tự vẽ và mức da từng người là của riêng từng ảnh: dán không
-    // được mang theo của ảnh nguồn.
-    updateRecipe(
-      (own) => ({
-        ...withEffects(withLocal(copied, pasteAreas(copied, own)), mergeEffects(copied, own)),
-        normalize: own.normalize,
-        engine_version: own.engine_version,
-        retouch_ops: [...retouchOf(own)],
-        skin: pasteLevel(copied, own),
-      }),
-      "Dán chỉnh sửa",
-      true,
-    );
-    showToast("Đã dán chỉnh sửa");
-  }, [updateRecipe, showToast]);
+    const { parts } = usePartsStore.getState();
+    if (parts.length === 0) return showToast("Chưa chọn phần nào để dán");
+    const { recipe: from, aspect } = copied;
+    const cropFits = from.crop === null || sharesCrop(aspect, photo ? aspectOf(photo) : null);
+    const fitting = parts.filter((part) => part !== "crop" || cropFits);
+    updateRecipe((own) => takeParts(own, from, fitting), "Dán chỉnh sửa", true);
+    const unpicked = editedParts(from).filter((part) => !parts.includes(part));
+    const left = [
+      ...(unpicked.length > 0 ? [partNames(unpicked).toLowerCase()] : []),
+      ...(fitting.length < parts.length ? ["khung cắt vì ảnh này khác chiều hoặc khác tỉ lệ"] : []),
+    ];
+    showToast(left.length > 0 ? `Đã dán, trừ ${left.join(" và ")}` : "Đã dán chỉnh sửa");
+  }, [photo, updateRecipe, showToast]);
+
+  // ── Nhóm ảnh ──
+  /** Hoàn tác hoặc làm lại; bước đó đổi cả ảnh không hiện trên màn thì báo số ảnh. */
+  const travel = useCallback(
+    (to: "undo" | "redo") => {
+      const photos = useDevelopStore.getState()[to]();
+      if (photos === 0) return;
+      showToast(`${to === "undo" ? "Đã hoàn tác" : "Đã làm lại"} ở ${photos} ảnh khác`);
+    },
+    [showToast],
+  );
+  const undo = useCallback(() => travel("undo"), [travel]);
+  const redo = useCallback(() => travel("redo"), [travel]);
+
+  /** Chạy một lệnh của nhóm, hoặc chỉ cách chọn nhóm khi chưa có. */
+  const withGroup = (run: () => void) => {
+    if (others.length > 0) run();
+    else showToast("Chọn nhiều ảnh trước: giữ Ctrl hoặc Shift rồi bấm ở dải ảnh");
+  };
+  const applyToGroup = () => {
+    if (photo && !applying) void apply(photo, fileName, others);
+  };
 
   // ── Phím tắt ──
+  const onKeyDown = useEffectEvent((e: KeyboardEvent) => {
+    if (isTyping(e.target)) return;
+    // Thanh trượt được chọn bằng phím Tab thì mũi tên chỉnh giá trị và Tab chuyển focus như bình thường.
+    if (sliderOwns(e)) return;
+    const store = useDevelopStore.getState();
+    // Công cụ Cắt tự xử lý phím của nó (hooks/use-crop-keys, pha capture), ở đây chỉ còn vài lệnh chung.
+    const command = pressed(e, store.cropMode ? WHILE_CROPPING : DEVELOP_COMMANDS);
+    if (command) {
+      const action: (() => void) | undefined = {
+        undo,
+        redo,
+        copy,
+        paste,
+        reset: store.resetRecipe,
+        selectAll: () => group.select(visiblePhotos.map((p) => p.id)),
+        apply: () => withGroup(applyToGroup),
+        live: () => withGroup(group.toggleLive),
+        export: openExport,
+        autoTone,
+        before: store.toggleBeforeMode,
+        panels: () =>
+          setPanels((p) => {
+            const show = !(p.left || p.right);
+            return { ...p, left: show, right: show };
+          }),
+        filmstrip: () => togglePanel("filmstrip"),
+        leftPanel: () => togglePanel("left"),
+        rightPanel: () => togglePanel("right"),
+        // Thuộc về vùng xem (`develop-canvas`).
+        white: undefined,
+        crop: undefined,
+        retouch: undefined,
+        waist: undefined,
+        local: undefined,
+        split: undefined,
+        zoom: undefined,
+      }[command];
+      if (!action) return;
+      e.preventDefault();
+      action();
+    } else if (store.cropMode || hasModifier(e)) {
+      // Để hệ thống xử lý.
+    } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      if (e.target instanceof HTMLInputElement) return;
+      e.preventDefault();
+      stepPhoto(e.key === "ArrowLeft" ? -1 : 1);
+    } else if (e.key === "Escape") {
+      if (store.skinByPerson) store.setSkinByPerson(false);
+      else if (others.length > 0) clearGroup();
+      else void navigate(back.path);
+    }
+  });
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (isTyping(e.target)) return;
-      // Thanh trượt được chọn bằng phím Tab thì mũi tên chỉnh giá trị và Tab chuyển focus như bình thường.
-      if (sliderOwns(e)) return;
-      const store = useDevelopStore.getState();
-      // Công cụ Cắt tự xử lý phím của nó (hooks/use-crop-keys, pha capture), ở đây chỉ còn vài lệnh chung.
-      const command = pressed(e, store.cropMode ? WHILE_CROPPING : DEVELOP_COMMANDS);
-      if (command) {
-        const action: (() => void) | undefined = {
-          undo: store.undo,
-          redo: store.redo,
-          copy: copyEdits,
-          paste: pasteEdits,
-          reset: store.resetRecipe,
-          export: openExport,
-          autoTone,
-          before: store.toggleBeforeMode,
-          panels: () =>
-            setPanels((p) => {
-              const show = !(p.left || p.right);
-              return { ...p, left: show, right: show };
-            }),
-          filmstrip: () => togglePanel("filmstrip"),
-          leftPanel: () => togglePanel("left"),
-          rightPanel: () => togglePanel("right"),
-          // Thuộc về vùng xem (`develop-canvas`).
-          white: undefined,
-          crop: undefined,
-          retouch: undefined,
-          waist: undefined,
-          local: undefined,
-          split: undefined,
-          zoom: undefined,
-        }[command];
-        if (!action) return;
-        e.preventDefault();
-        action();
-      } else if (store.cropMode || hasModifier(e)) {
-        // Để hệ thống xử lý.
-      } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-        if (e.target instanceof HTMLInputElement) return;
-        e.preventDefault();
-        stepPhoto(e.key === "ArrowLeft" ? -1 : 1);
-      } else if (e.key === "Escape") {
-        if (store.skinByPerson) store.setSkinByPerson(false);
-        else void navigate(back.path);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [navigate, back.path, copyEdits, pasteEdits, autoTone, stepPhoto, togglePanel, openExport]);
+    const listener = (e: KeyboardEvent) => onKeyDown(e);
+    window.addEventListener("keydown", listener);
+    return () => window.removeEventListener("keydown", listener);
+  }, []);
 
   // Bấm nút bằng chuột xong thì nhả focus: phím tắt tiếp theo không làm hiện viền quanh nút cũ, và `Enter` hay
   // phím cách không bấm lại nó. Bấm bằng bàn phím (`detail` = 0) thì giữ focus như thường.
@@ -492,7 +420,7 @@ export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
 
   const handleRestoreHistory = async (seq: number) => {
     const restored = await loadHistoryRecipe(photoId, seq);
-    updateRecipe(() => restored, `Quay về mốc #${seq}`, true);
+    updateRecipe(() => restored, `Quay về mốc #${seq}`, true, "none");
   };
 
   return (
@@ -546,8 +474,8 @@ export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
                 .then(refreshPresets)
                 .catch((e) => showToast(`Chưa xoá được preset: ${e.message ?? e}`));
             }}
-            onCopy={copyEdits}
-            onPaste={pasteEdits}
+            onCopy={copy}
+            onPaste={paste}
           />
         )}
 
@@ -562,6 +490,16 @@ export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
             onApplySkin={() => void openSkinBatch()}
             onApplyPersonSkin={(face, skin) => void openPersonSkin(face, skin)}
             photo={photo ?? null}
+            banner={
+              group.live ? (
+                <LiveBanner
+                  photos={others.length + 1}
+                  ready={companions.ready}
+                  error={companions.error?.message ?? null}
+                  onStop={group.toggleLive}
+                />
+              ) : null
+            }
           />
         )}
       </div>
@@ -570,10 +508,20 @@ export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
         <DevelopFilmstrip
           currentPhotoId={photoId}
           photos={visiblePhotos}
+          group={grouped}
+          groupBar={
+            <GroupBar
+              photoId={photoId}
+              strip={visiblePhotos}
+              group={group}
+              applying={applying}
+              onApply={applyToGroup}
+            />
+          }
           totalCount={allPhotos.length}
           filter={filter}
           onFilterChange={setFilter}
-          onSelectPhoto={goToPhoto}
+          onPick={pickPhoto}
           onStep={stepPhoto}
         />
       )}

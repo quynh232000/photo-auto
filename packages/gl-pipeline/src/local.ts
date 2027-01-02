@@ -19,6 +19,14 @@ export function localOf(recipe: Pick<EditRecipe, "local">): readonly LocalArea[]
   return recipe.local ?? NO_AREAS;
 }
 
+/** Recipe với các vùng chỉnh này. Hết vùng thì bỏ hẳn trường `local`, như Rust lưu, để bản đọc lại so ra vẫn bằng. */
+export function withLocal(
+  { local: _, ...rest }: EditRecipe,
+  local: readonly LocalArea[],
+): EditRecipe {
+  return local.length > 0 ? { ...rest, local: [...local] } : rest;
+}
+
 /** Vùng có làm đổi ảnh hay không. */
 export const isLocalActive = (a: LocalArea) =>
   a.exposure !== 0 || a.contrast !== 0 || a.warmth !== 0 || a.saturation !== 0;

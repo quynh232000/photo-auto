@@ -43,12 +43,12 @@ export function useCropKeys(active: boolean, size: Size, scale: number): void {
     else if (command === "guide") cycleCropGuide();
     else if (command === "swap") {
       const next = boxToCrop(swapOrientation(box, crop.angle, size), crop.angle, size);
-      updateRecipe((p) => ({ ...p, crop: next }), "Đảo hướng khung cắt", true);
+      updateRecipe((p) => ({ ...p, crop: next }), "Đảo hướng khung cắt", true, "none");
     } else if (arrow && !(e.target instanceof HTMLInputElement)) {
       const step = (e.shiftKey ? 10 : 1) / Math.max(scale, 1e-3);
       const moved = moveBox(box, arrow.x * step, arrow.y * step, crop.angle, size);
       const next = boxToCrop(moved, crop.angle, size);
-      updateRecipe((p) => ({ ...p, crop: next }), "Dịch vùng cắt", !e.repeat);
+      updateRecipe((p) => ({ ...p, crop: next }), "Dịch vùng cắt", !e.repeat, "none");
     } else return;
     e.preventDefault();
     e.stopImmediatePropagation();

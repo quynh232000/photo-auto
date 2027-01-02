@@ -43,7 +43,7 @@ Khi đã có ảnh phân tích, thanh **lọc tự động** (module `culling`) 
 | `components/client-photos-panel.tsx` | Tab theo ảnh: vùng thả ảnh, tiến độ, ảnh khách đặt cạnh ảnh gốc |
 | `components/match-results.tsx` | Nhóm kết quả và dãy ảnh bấm để chọn, dùng chung cho hai tab |
 | `components/camera-clock-dialog.tsx` | Hộp thoại chỉnh giờ máy ảnh, gõ tay hoặc tính từ hai ảnh chụp cùng lúc |
-| `components/selection-bar.tsx` | Thanh thao tác nổi cho ảnh đang chọn, gồm thêm/bỏ khỏi bộ sưu tập và nút Chỉnh da mở hộp thoại của `skin-batch` |
+| `components/selection-bar.tsx` | Thanh thao tác nổi cho ảnh đang chọn: dán chỉnh sửa (chọn được phần mang theo) và áp preset qua module `batch-edit`, thêm/bỏ khỏi bộ sưu tập, nút Chỉnh da mở hộp thoại của `skin-batch` |
 | `components/photo-marks.tsx` | Cụm nút giữ/loại, sao, nhãn màu dùng chung |
 | `components/analysis-control.tsx` | Bước phân tích AI kèm tiến độ và lỗi |
 | `components/face-overlay.tsx` | Khung mặt vẽ đè lên ảnh xem lớn |
@@ -57,5 +57,5 @@ Dự án có từ hai máy ảnh thì hàng lọc có nút **Giờ máy ảnh**.
 
 ## Phụ thuộc
 
-- `@/core/ipc`, `@/core/ui` và public API của `@/modules/culling`, `@/modules/skin-batch` (một chiều: hai module đó không import `library`).
+- `@/core/ipc`, `@/core/ui` và public API của `@/modules/culling`, `@/modules/skin-batch`, `@/modules/batch-edit` (một chiều: các module đó không import `library`).
 - Nối với Rust core qua lệnh `project_*`, `library_*`, `analysis_*`, `pick_folder`, sự kiện `jobs:event` và giao thức `pa://`.

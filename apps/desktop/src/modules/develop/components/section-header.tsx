@@ -1,7 +1,7 @@
 /**
  * @module modules/develop/components/section-header
  * Hai thứ đặt ở bên phải thanh tiêu đề của một mục (`trailing` của `CollapsibleSection`): nút chỉnh nhanh và dòng báo
- * đang làm việc. Dùng chung để các mục trông giống nhau.
+ * đang làm việc. Dùng chung để các mục trông giống nhau; thanh nhóm ảnh trên filmstrip cũng dùng nút này.
  */
 import type { ReactNode } from "react";
 import { Icon, type IconName } from "@/core/ui";
@@ -22,7 +22,7 @@ export interface QuickButtonProps {
   children: ReactNode;
 }
 
-/** Nút nhỏ trên thanh tiêu đề của một mục, cho cách chỉnh nhanh. */
+/** Nút nhỏ trên thanh tiêu đề của một mục hoặc trên filmstrip, cho cách chỉnh nhanh. */
 export function QuickButton({
   icon,
   active = false,

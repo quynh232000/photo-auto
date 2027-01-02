@@ -16,7 +16,8 @@
 //!
 //! | Module | Nội dung |
 //! |---|---|
-//! | `recipe` | [`EditRecipe`] (schema v1), `apply_preset`, chuyển recipe engine cũ sang engine mới |
+//! | `recipe` | [`EditRecipe`] (schema v1), chuyển recipe engine cũ sang engine mới |
+//! | `parts` | [`EditPart`]: mang từng phần chỉnh sửa sang ảnh khác (dán, áp cho nhiều ảnh, áp preset) |
 //! | `tone` | bước 5–6: [`Engine`], [`ToneMap`] (hai thế hệ đường cong), nền phơi sáng mặc định |
 //! | `matrix` | ma trận không gian màu, WB Bradford + Exposure và phép ngược của WB ([`neutral_to_temp_tint`]) |
 //! | `highlight` | bước 0: [`HighlightRecovery`], vùng cháy ra trắng trung tính thay vì ám hồng |
@@ -48,6 +49,7 @@ mod looks;
 mod lut;
 mod matrix;
 mod oklch;
+mod parts;
 mod patch;
 mod pipeline;
 mod recipe;
@@ -73,6 +75,7 @@ pub use matrix::{
     wb_exposure_matrix,
 };
 pub use oklch::{HSL_CENTERS_DEG, apply_hsl_and_vibrance, linear_rec709_to_oklab, oklab_to_linear_rec709};
+pub use parts::EditPart;
 pub use patch::Patch;
 pub use pipeline::{ColorPipeline, PipelineCache};
 pub use recipe::{

@@ -5,12 +5,12 @@
  */
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
+import { TileRenderer } from "@/core/gl";
 import { Button, EmptyState } from "@/core/ui";
 import { EngineBanner } from "@/modules/engine";
 import { loadCreativeLut } from "../api/normalize.api";
 import { useBalance } from "../hooks/use-balance";
 import { useOpenProject, useOverview, useSceneActions } from "../hooks/use-normalize";
-import { TileRenderer } from "../lib/tile-renderer";
 import { useNormalizeStore } from "../store/normalize.store";
 import type { SceneView } from "../types";
 import { NormalizeToolbar } from "./normalize-toolbar";

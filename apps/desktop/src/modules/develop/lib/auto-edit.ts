@@ -1,9 +1,15 @@
 /**
  * @module modules/develop/lib/auto-edit
  * Hai cách chỉnh nhanh: tự động chỉnh sáng cả ảnh, và cân bằng trắng theo một điểm người dùng bấm. Cả hai chỉ đặt
- * giá trị cho thanh trượt sẵn có, ghi một mốc Hoàn tác.
+ * giá trị cho thanh trượt sẵn có, ghi một mốc Hoàn tác. Các ảnh đang chỉnh cùng đổi theo như khi kéo chính những thanh đó.
  */
-import { type AutoTone, autoTone, averageAt, neutralOffsets } from "@photo-auto/gl-pipeline";
+import {
+  type AutoTone,
+  autoTone,
+  averageAt,
+  type EditRecipe,
+  neutralOffsets,
+} from "@photo-auto/gl-pipeline";
 import { useDevelopStore } from "../store/develop.store";
 
 /** Cạnh dài ảnh đọc về để tự động chỉnh sáng (px). */
@@ -29,7 +35,8 @@ export function applyAutoTone(): AutoResult {
     (key) => tone[key] === recipe.basic[key],
   );
   if (same) return "fine";
-  updateRecipe((p) => ({ ...p, basic: { ...p.basic, ...tone } }), "Tự động chỉnh sáng", true);
+  const set = (p: EditRecipe) => ({ ...p, basic: { ...p.basic, ...tone } });
+  updateRecipe(set, "Tự động chỉnh sáng", true, "shift");
   return "changed";
 }
 
@@ -52,6 +59,7 @@ export function pickWhite(u: number, v: number): string | null {
     (p) => ({ ...p, basic: { ...p.basic, ...offsets } }),
     "Cân bằng trắng theo điểm chọn",
     true,
+    "shift",
   );
   return null;
 }

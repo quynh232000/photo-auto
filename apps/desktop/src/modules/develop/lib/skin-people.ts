@@ -4,12 +4,10 @@
  * để hiện lên giao diện. Quy tắc ghép mức với khuôn mặt nằm ở `skinPersonOf` của `@photo-auto/gl-pipeline`.
  */
 import {
-  type EditRecipe,
   type SkinFace,
   type SkinLevel,
   type SkinPlace,
   type SkinRetouch,
-  skinOf,
   skinPersonOf,
 } from "@photo-auto/gl-pipeline";
 
@@ -59,12 +57,6 @@ export function clearPerson(skin: SkinRetouch, face: SkinFace, place: SkinPlace)
     (skin.people ?? []).filter((_, i) => i !== at),
   );
 }
-
-/** Phần chỉnh da khi dán chỉnh sửa: mức chung của ảnh nguồn, mức riêng từng người của chính ảnh nhận. */
-export const pasteLevel = (
-  from: Pick<EditRecipe, "skin">,
-  own: Pick<EditRecipe, "skin">,
-): SkinRetouch => withPeople(skinOf(from), skinOf(own).people ?? []);
 
 /** Một khuôn mặt trên giao diện. */
 export interface NamedFace {

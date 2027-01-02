@@ -76,11 +76,36 @@ export const prepareRetouch = (photoId: number, engineVersion: string) =>
   command<null>("develop_retouch_prepare", { photoId, engineVersion });
 
 /**
- * Lấy recipe hiện tại của ảnh (`null` nếu chưa chỉnh).
+ * Lấy recipe hiện tại của nhiều ảnh, cùng thứ tự với `photoIds` (`null` nếu ảnh chưa chỉnh).
+ * @param photoIds định danh các ảnh
+ */
+export const getRecipes = (photoIds: readonly number[]) =>
+  command<Array<StoredRecipe | null>>("develop_get_recipes", { photoIds });
+
+/** Lượt đọc sắp gửi; `null` khi chưa ai hỏi. */
+let nextRead: { ids: number[]; reply: Promise<Array<StoredRecipe | null>> } | null = null;
+
+/** Mở một lượt đọc mới, gửi đi ngay khi mọi chỗ hỏi trong cùng nhịp đã ghi tên. */
+function openRead() {
+  const ids: number[] = [];
+  const send = () => {
+    nextRead = null;
+    return getRecipes(ids);
+  };
+  return { ids, reply: Promise.resolve().then(send) };
+}
+
+/**
+ * Lấy recipe hiện tại của ảnh (`null` nếu chưa chỉnh). Nhiều chỗ hỏi cùng lúc, như các ô của dải ảnh, thì gộp thành một
+ * lệnh.
  * @param photoId định danh ảnh
  */
-export const getRecipe = (photoId: number) =>
-  command<StoredRecipe | null>("develop_get_recipe", { photoId });
+export async function getRecipe(photoId: number): Promise<StoredRecipe | null> {
+  nextRead ??= openRead();
+  const { ids, reply } = nextRead;
+  const index = ids.push(photoId) - 1;
+  return (await reply)[index] ?? null;
+}
 
 /**
  * Lưu recipe và ghi một mục lịch sử mới vào `pa-catalog`.
@@ -90,6 +115,22 @@ export const getRecipe = (photoId: number) =>
  */
 export const saveRecipe = (photoId: number, recipe: EditRecipe, label: string) =>
   command<number>("develop_save_recipe", { photoId, recipe, label });
+
+/**
+ * Lưu recipe của các ảnh vừa đổi theo ảnh đang mở, trong một giao dịch. Các lần lưu gần nhau gộp thành một mục lịch sử.
+ * @param recipes recipe mới của từng ảnh
+ */
+export const saveFollowers = (recipes: ReadonlyMap<number, EditRecipe>) =>
+  command<null>("develop_save_followers", {
+    photos: [...recipes].map(([photoId, recipe]) => ({ photoId, recipe })),
+  });
+
+/**
+ * Các ảnh cùng cảnh với một ảnh, trừ ảnh đã loại, không theo thứ tự nào; rỗng khi ảnh chưa thuộc cảnh nào.
+ * @param photoId định danh ảnh
+ */
+export const listScenePhotos = (photoId: number) =>
+  command<number[]>("develop_scene_photos", { photoId });
 
 /**
  * Lấy danh sách lịch sử chỉnh của ảnh.

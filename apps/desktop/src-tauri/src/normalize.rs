@@ -576,8 +576,18 @@ impl Recipes {
         }
     }
 
-    /// Các recipe đã đổi, sẵn sàng để ghi.
-    pub(crate) fn rows(&self) -> Result<Vec<NewRecipe>, String> {
+    /// Ghi các recipe đã đổi trong một giao dịch, mỗi ảnh một mục lịch sử nhãn `label`, rồi cập nhật sidecar nếu dự án
+    /// bật tự ghi. Trả ảnh và `seq` của các mục vừa thêm.
+    pub(crate) async fn write(&self, catalog: &Catalog, label: &str) -> Result<Vec<(PhotoId, i64)>, String> {
+        let photos = self.changed_ids();
+        let entries = catalog.save_recipes(&self.rows()?, label, None).await;
+        let entries = entries.map_err(|e| e.to_string())?;
+        sidecar::auto_write(catalog, &photos).await;
+        Ok(photos.into_iter().zip(entries).collect())
+    }
+
+    /// Các recipe đã đổi, theo thứ tự của [`Self::changed_ids`], sẵn sàng để ghi.
+    fn rows(&self) -> Result<Vec<NewRecipe>, String> {
         let row = |id: &PhotoId| {
             Ok(NewRecipe {
                 photo_id: *id,

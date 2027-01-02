@@ -10,6 +10,9 @@ use serde::{Deserialize, Serialize};
 /// Phiên bản schema recipe hiện tại.
 pub const SCHEMA_VERSION: u32 = 1;
 
+/// Khoảng nhiệt độ màu mà pipeline nhận (Kelvin).
+pub(crate) const TEMP_RANGE: (f32, f32) = (2000.0, 25_000.0);
+
 /// Phiên bản engine màu hiện tại (tăng major khi công thức làm đổi pixel). Recipe mới nhận bản này; recipe
 /// đã lưu giữ bản cũ và vẫn vẽ như lúc lưu (xem [`Engine`]).
 pub const ENGINE_VERSION: &str = "2.0.0";
@@ -599,10 +602,15 @@ impl EditRecipe {
             .any(|a| a.shape == LocalShape::Person && a.is_active())
     }
 
+    /// Nhiệt độ màu (Kelvin) của riêng lớp chuẩn hoá: nền mà chỉnh tay cộng thêm vào.
+    pub fn normalized_temp(&self) -> f32 {
+        6500.0 + (self.normalize.temp - 6500.0) * self.normalize.strength
+    }
+
     /// Nhiệt độ màu hiệu dụng (Kelvin) sau khi cộng lớp chuẩn hoá và chỉnh tay.
     pub fn effective_temp(&self) -> f32 {
-        let norm_temp = 6500.0 + (self.normalize.temp - 6500.0) * self.normalize.strength;
-        (norm_temp + self.basic.temp_offset).clamp(2000.0, 25000.0)
+        let (low, high) = TEMP_RANGE;
+        (self.normalized_temp() + self.basic.temp_offset).clamp(low, high)
     }
 
     /// Sắc độ hiệu dụng sau khi cộng lớp chuẩn hoá và chỉnh tay.
@@ -664,55 +672,6 @@ impl EditRecipe {
             self.basic.exposure = tidy(new_ev - self.normalize.ev * self.normalize.strength);
         }
     }
-
-    /// Áp một preset lên recipe hiện tại theo quy tắc 05 §3:
-    /// không đụng `engine_version`, `normalize`, `skin`, `retouch_ops` và `crop`; giữ `exposure`/`temp_offset`/`tint_offset`
-    /// trừ khi `include_wb_exposure = true`.
-    ///
-    /// `preset_ref` đi cùng các số của nguồn, nên ảnh nhận biết mình đang dùng preset nào, ở độ đậm nào.
-    ///
-    /// Khử nhiễu chỉ đổi khi nguồn có khử nhiễu (sao chép từ ảnh khác), vì preset không mang theo mức này.
-    ///
-    /// Trong `local`, chỉ các vùng Người và Nền chưa tô cọ là mang sang được, vì mỗi ảnh tự tìm người của nó. Chúng thay
-    /// cho các vùng cùng loại đang có; nguồn không có vùng nào như vậy (mọi preset) thì `local` giữ nguyên.
-    pub fn apply_preset(&mut self, preset: &EditRecipe, include_wb_exposure: bool) {
-        let prev_exp = self.basic.exposure;
-        let prev_temp = self.basic.temp_offset;
-        let prev_tint = self.basic.tint_offset;
-
-        self.basic = preset.basic.clone();
-        if !include_wb_exposure {
-            self.basic.exposure = prev_exp;
-            self.basic.temp_offset = prev_temp;
-            self.basic.tint_offset = prev_tint;
-        }
-        self.tone_curve = preset.tone_curve.clone();
-        self.hsl = preset.hsl.clone();
-        self.grade = preset.grade;
-        self.lut_ref = preset.lut_ref.clone();
-        self.preset_ref = preset.preset_ref.clone();
-        let denoise = self.effects.denoise;
-        self.effects = preset.effects;
-        if self.effects.denoise == 0.0 {
-            self.effects.denoise = denoise;
-        }
-
-        let portable = |a: &LocalArea| a.shape == LocalShape::Person && a.strokes.is_empty();
-        let active = preset.local_areas().iter().filter(|a| portable(a) && a.is_active());
-        let mut carried: Vec<LocalArea> = active.cloned().collect();
-        if carried.is_empty() {
-            return;
-        }
-        self.local.retain(|a| !portable(a));
-        self.local.truncate(MAX_LOCAL_AREAS - carried.len());
-        for area in &mut carried {
-            // Chép về chính ảnh nguồn sau khi đã tô thêm vùng đó: hai vùng không được trùng định danh.
-            while self.local.iter().any(|own| own.id == area.id) {
-                area.id.push('+');
-            }
-        }
-        self.local.append(&mut carried);
-    }
 }
 
 #[cfg(test)]
@@ -771,16 +730,14 @@ mod tests {
         }
     }
 
-    /// Recipe lưu trước khi có chỉnh da vẫn đọc được; preset không đụng tới phần chỉnh da.
+    /// Recipe lưu trước khi có chỉnh da vẫn đọc được.
     #[test]
-    fn skin_defaults_to_off_and_presets_leave_it_alone() {
+    fn skin_defaults_to_off() {
         let mut saved = serde_json::to_value(EditRecipe::default()).unwrap();
         saved.as_object_mut().unwrap().remove("skin");
         let mut recipe: EditRecipe = serde_json::from_value(saved).unwrap();
         assert!(!recipe.skin.is_active());
         recipe.skin.smooth = 40.0;
-        recipe.apply_preset(&EditRecipe::default(), true);
-        assert_eq!(recipe.skin.smooth, 40.0);
         assert!(recipe.skin.is_active());
     }
 
@@ -807,34 +764,20 @@ mod tests {
         assert_eq!((skin.level().even, skin.people.len()), (5.0, 2));
     }
 
-    /// Recipe không dùng hiệu ứng lưu y như trước; preset thay các hiệu ứng nhưng giữ mức khử nhiễu của ảnh.
+    /// Recipe không dùng hiệu ứng lưu y như trước khi có phần này.
     #[test]
-    fn effects_are_optional_and_presets_keep_denoise() {
+    fn effects_are_optional() {
         let mut recipe = EditRecipe::default();
         assert!(serde_json::to_value(&recipe).unwrap().get("effects").is_none());
         recipe.effects.denoise = 40.0;
         recipe.effects.grain = 10.0;
         let json = serde_json::to_string(&recipe).unwrap();
         assert_eq!(serde_json::from_str::<EditRecipe>(&json).unwrap(), recipe);
-        let mut preset = EditRecipe::default();
-        preset.effects.vignette = -20.0;
-        recipe.apply_preset(&preset, false);
-        let Effects {
-            vignette,
-            grain,
-            denoise,
-            ..
-        } = recipe.effects;
-        assert_eq!((vignette, grain, denoise), (-20.0, 0.0, 40.0));
-        preset.effects.denoise = 15.0;
-        recipe.apply_preset(&preset, false);
-        assert_eq!(recipe.effects.denoise, 15.0);
     }
 
-    /// Recipe không có màu theo vùng hay đường cong từng kênh lưu y như trước; có thì lưu, đọc lại đúng và đi theo
-    /// preset.
+    /// Recipe không có màu theo vùng hay đường cong từng kênh lưu y như trước; có thì lưu và đọc lại đúng.
     #[test]
-    fn grade_and_channel_curves_are_optional_and_follow_presets() {
+    fn grade_and_channel_curves_are_optional() {
         let plain = serde_json::to_value(EditRecipe::default()).unwrap();
         assert!(plain.get("grade").is_none());
         assert!(plain["tone_curve"].get("points_red").is_none());
@@ -847,33 +790,27 @@ mod tests {
         assert_eq!(preset.tone_curve.points_rgb, ToneCurve::default().points_rgb);
         let json = serde_json::to_string(&preset).unwrap();
         assert_eq!(serde_json::from_str::<EditRecipe>(&json).unwrap(), preset);
-
-        let mut photo = EditRecipe::default();
-        photo.apply_preset(&preset, false);
-        assert_eq!((photo.grade, &photo.tone_curve), (preset.grade, &preset.tone_curve));
-        photo.apply_preset(&EditRecipe::default(), false);
-        assert!(photo.grade.is_default());
     }
 
-    /// Recipe không dùng preset lưu y như trước; tên preset và độ đậm đi cùng các số của nguồn khi áp hay dán.
+    /// Recipe không dùng preset lưu y như trước; có thì lưu và đọc lại đúng.
     #[test]
-    fn preset_ref_is_optional_and_follows_the_source() {
-        let mut recipe = EditRecipe::default();
-        assert!(serde_json::to_value(&recipe).unwrap().get("preset_ref").is_none());
-        let faded: EditRecipe =
-            serde_json::from_str(r#"{"preset_ref":{"id":"builtin-am-nhe","strength":0.6},"basic":{"contrast":3.6}}"#)
-                .unwrap();
-        recipe.apply_preset(&faded, false);
-        assert_eq!(recipe.preset_ref, faded.preset_ref);
-        let json = serde_json::to_string(&recipe).unwrap();
-        assert_eq!(serde_json::from_str::<EditRecipe>(&json).unwrap(), recipe);
-        recipe.apply_preset(&EditRecipe::default(), false);
-        assert_eq!(recipe.preset_ref, None);
+    fn preset_ref_is_optional() {
+        assert!(
+            serde_json::to_value(EditRecipe::default())
+                .unwrap()
+                .get("preset_ref")
+                .is_none()
+        );
+        let text = r#"{"preset_ref":{"id":"builtin-am-nhe","strength":0.6},"basic":{"contrast":3.6}}"#;
+        let faded: EditRecipe = serde_json::from_str(text).unwrap();
+        assert_eq!(faded.preset_ref.as_ref().map(|p| p.strength), Some(0.6));
+        let json = serde_json::to_string(&faded).unwrap();
+        assert_eq!(serde_json::from_str::<EditRecipe>(&json).unwrap(), faded);
     }
 
-    /// Các vật đã xoá lưu đúng dạng JSON của 05 §3, recipe cũ không có vẫn đọc được, preset không đụng tới.
+    /// Các vật đã xoá lưu đúng dạng JSON của 05 §3, recipe cũ không có vẫn đọc được.
     #[test]
-    fn retouch_ops_roundtrip_and_survive_presets() {
+    fn retouch_ops_roundtrip() {
         let json = serde_json::json!({
             "retouch_ops": [{
                 "kind": "inpaint", "id": "a1", "variant": 1,
@@ -888,43 +825,6 @@ mod tests {
         let back = serde_json::to_string(&recipe).unwrap();
         assert_eq!(serde_json::from_str::<EditRecipe>(&back).unwrap(), recipe);
         assert!(serde_json::from_str::<EditRecipe>("{}").unwrap().retouch_ops.is_empty());
-        let before = recipe.retouch_ops.clone();
-        recipe.apply_preset(&EditRecipe::default(), true);
-        assert_eq!(recipe.retouch_ops, before);
-    }
-
-    /// Dán chỉnh sửa mang theo vùng Người, Nền chưa tô cọ; vùng vẽ tay của ảnh nhận giữ nguyên. Preset không đụng gì.
-    #[test]
-    fn only_untouched_person_areas_follow_a_copy() {
-        let area = |id: &str, shape, exposure| LocalArea {
-            id: id.to_owned(),
-            shape,
-            exposure,
-            ..LocalArea::default()
-        };
-        let linear = LocalShape::Linear {
-            from: [0.5, 0.0],
-            to: [0.5, 0.5],
-        };
-        let painted = LocalArea {
-            strokes: vec![LocalStroke::default()],
-            ..area("a", LocalShape::Person, 0.3)
-        };
-        let mut own = EditRecipe {
-            local: vec![painted, area("b", linear, 1.0), area("c", LocalShape::Person, 2.0)],
-            ..EditRecipe::default()
-        };
-        let before = own.local.clone();
-        own.apply_preset(&EditRecipe::default(), true);
-        assert_eq!(own.local, before);
-
-        let copied = EditRecipe {
-            local: vec![area("a", LocalShape::Person, 0.5), area("x", linear, 1.0)],
-            ..EditRecipe::default()
-        };
-        own.apply_preset(&copied, false);
-        let got: Vec<_> = own.local.iter().map(|a| (a.id.as_str(), a.exposure)).collect();
-        assert_eq!(got, [("a", 0.3), ("b", 1.0), ("a+", 0.5)]);
     }
 
     #[test]

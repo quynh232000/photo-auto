@@ -117,6 +117,20 @@ impl Catalog {
         Ok(order.into_iter().filter_map(|id| by_id.remove(&id)).collect())
     }
 
+    /// Những ảnh của cảnh chứa `photo`, trừ ảnh đã loại, không theo thứ tự nào; rỗng khi ảnh chưa thuộc cảnh nào.
+    ///
+    /// # Errors
+    /// Lỗi SQLite.
+    pub async fn scene_members(&self, photo: PhotoId) -> Result<Vec<PhotoId>> {
+        Ok(sqlx::query_scalar(
+            "SELECT s.photo_id FROM scene_photo s JOIN photo p ON p.id = s.photo_id
+             WHERE s.scene_id = (SELECT scene_id FROM scene_photo WHERE photo_id = ?) AND p.flag <> 'reject'",
+        )
+        .bind(photo)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
     /// Xoá các cảnh `remove`, ghi các cảnh `put` và lưu `recipes`, trong **một giao dịch**.
     ///
     /// Sửa một cảnh = đưa id của nó vào `remove` và bản mới vào `put`. Ảnh đang thuộc một cảnh không

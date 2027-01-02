@@ -166,8 +166,8 @@ Jobs: dùng chung cho mọi context      Licensing: cấp Entitlement cho UI/Job
 
 ### W4. Tinh chỉnh & đồng bộ
 1. Người dùng mở ảnh trong Develop, kéo thanh trượt, preview cập nhật real-time.
-2. Copy/paste hoặc "Sync" một tập tham số được chọn sang nhiều ảnh.
-3. Mỗi thay đổi tạo một mục EditHistory (gộp các thao tác kéo liên tục).
+2. Chỉnh nhiều ảnh một lượt: chọn một nhóm ảnh ở dải ảnh (bấm kèm `Ctrl` hoặc `Shift`, hoặc cả cảnh), rồi áp chỉnh sửa của ảnh đang mở cho nhóm, hoặc bật Chỉnh cùng lúc để kéo thanh trượt nào là cả nhóm đổi theo. Sao chép rồi dán ở Thư viện cũng được. Người dùng chọn phần nào của recipe được mang theo ([05 §3.1](./05-pipeline-spec.md#31-mang-chỉnh-sửa-sang-ảnh-khác)).
+3. Mỗi thay đổi tạo một mục EditHistory (gộp các thao tác kéo liên tục). Một lượt chỉnh nhiều ảnh hoàn tác được bằng một lần bấm.
 
 ### W5. Retouch hàng loạt *(sau MVP)*
 1. Người dùng bật tính năng (cần Entitlement + model pack).

@@ -81,7 +81,7 @@ export function CropPanel({ size, sourceSize }: CropPanelProps) {
   const fine = crop.angle - quarter * 90;
 
   const setCrop = (next: CropRect | null, label: string, commit = true) =>
-    updateRecipe((p) => ({ ...p, crop: next }), label, commit);
+    updateRecipe((p) => ({ ...p, crop: next }), label, commit, "none");
 
   const chooseAspect = (id: (typeof ASPECTS)[number]["id"]) => {
     setCropAspect(id);

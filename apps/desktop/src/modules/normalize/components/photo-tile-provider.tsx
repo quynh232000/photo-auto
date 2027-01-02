@@ -4,8 +4,8 @@
  * provider giữ một ngữ cảnh WebGL.
  */
 import { type ReactNode, useEffect, useState } from "react";
+import { TileRenderer } from "@/core/gl";
 import { loadCreativeLut } from "../api/normalize.api";
-import { TileRenderer } from "../lib/tile-renderer";
 import { TileRendererContext } from "./photo-tile";
 
 /** Cấp bộ vẽ cho mọi `PhotoTile` bên trong; giải phóng GPU khi rời màn. */

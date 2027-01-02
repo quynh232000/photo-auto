@@ -1,12 +1,14 @@
 /**
  * @module modules/develop/store/develop.store
- * State UI cục bộ của màn hình Develop (Zustand): recipe đang kéo trực tiếp ở 60 fps,
- * chế độ so sánh Trước/Sau, LUT 3D đang nạp trên GPU, ngăn xếp Undo/Redo cục bộ và trạng thái
+ * State UI cục bộ của màn hình Develop (Zustand): recipe đang kéo trực tiếp ở 60 fps, recipe của các ảnh đi cùng
+ * (`lib/live-edit`), chế độ so sánh Trước/Sau, LUT 3D đang nạp trên GPU, ngăn xếp Undo/Redo cục bộ và trạng thái
  * hai công cụ vẽ thẳng lên ảnh: Cắt & Xoay (đang mở, tỉ lệ khoá, lưới hướng dẫn) và Xoá vật thể (đang mở, cỡ cọ,
  * vùng đang chọn); cùng công cụ Bóp eo, Chỉnh từng vùng và ống hút cân bằng trắng. Mỗi lúc chỉ mở một công cụ.
  *
  * `photoId` cho biết `recipe` là của ảnh nào. Lúc vừa chuyển ảnh, recipe của ảnh mới còn đang đọc thì store vẫn
  * giữ ảnh cũ: chỗ nào vẽ hoặc lưu đều theo `photoId` này, không theo đường dẫn đang mở.
+ *
+ * Mỗi bước Hoàn tác nhớ recipe của mọi ảnh mà bước đó đổi, nên một lần `Ctrl+Z` bỏ được cả một lượt chỉnh nhiều ảnh.
  *
  * `creativeLut` đi theo `recipe.lut_ref.hash` qua hook `useCreativeLutSync`; chỉ hook đó và
  * nút chọn `.cube` được đặt giá trị này.
@@ -25,10 +27,20 @@ import {
   retouchOf,
   type ScenePixels,
   type WaistOp,
+  withLocal,
 } from "@photo-auto/gl-pipeline";
 import { create } from "zustand";
 import { deepEqual } from "@/core/lib/deep-equal";
 import { type AspectId, normalizeCrop, type Size } from "../lib/crop-geometry";
+import {
+  ALONE,
+  type Change,
+  type Companions,
+  type FollowMode,
+  follow,
+  type Recipes,
+  settle,
+} from "../lib/live-edit";
 import { DEFAULT_LOCAL_BRUSH } from "../lib/local-geometry";
 import {
   PERSON_IDLE,
@@ -102,6 +114,10 @@ export interface DevelopState {
   photoId: number | null;
   /** Recipe đang hiển thị real-time trên WebGL2. */
   recipe: EditRecipe;
+  /** Các ảnh khác chung dòng Hoàn tác với ảnh đang mở, và những ảnh nào đang chỉnh cùng nó. */
+  companions: Companions;
+  /** Recipe đã lưu của ảnh đang mở và các ảnh đi cùng; bản đang gửi đi cũng tính là đã lưu. */
+  saved: Recipes;
   /** Ảnh đang hiện; có thể còn là của ảnh trước trong lúc ảnh mới đang mở. */
   frame: ShownFrame | null;
   /** Đánh dấu có thay đổi chưa lưu xuống SQLite. */
@@ -126,10 +142,10 @@ export interface DevelopState {
   skinFace: number;
   /** Người mà con trỏ đang trỏ tới ở mục Da, để chỉ ra trên ảnh. */
   skinPointed: number | null;
-  /** Ngăn xếp Undo. */
-  past: EditRecipe[];
-  /** Ngăn xếp Redo. */
-  future: EditRecipe[];
+  /** Ngăn xếp Undo, bước gần nhất ở cuối: recipe trước bước đó của những ảnh nó đổi. */
+  past: Recipes[];
+  /** Ngăn xếp Redo, bước kế tiếp ở đầu: recipe sau bước đó của những ảnh nó đổi. */
+  future: Recipes[];
   /** Đang mở công cụ Cắt & Xoay. */
   cropMode: boolean;
   /** Vùng cắt lúc mở công cụ (để Huỷ). */
@@ -176,26 +192,52 @@ export interface DevelopState {
   /** Số lần người dùng bấm thử lại lần xoá bị lỗi. */
   retouchRetries: number;
 
-  /** Nạp recipe của một ảnh vừa mở; xoá ngăn xếp Undo/Redo và đóng công cụ Cắt. */
+  /**
+   * Nạp recipe vừa đọc của một ảnh; xoá ngăn xếp Undo/Redo và đóng công cụ Cắt. Nạp ảnh khác thì các ảnh đi cùng
+   * ảnh cũ bị bỏ.
+   */
   hydrate: (photoId: number, recipe: EditRecipe) => void;
+  /**
+   * Mở một ảnh đi cùng bằng recipe đang có. Ảnh vừa rời thành ảnh đi cùng; các bước Hoàn tác gần nhất mà ảnh mới cũng
+   * có phần thì giữ lại.
+   * @returns `false` khi ảnh này không đi cùng, phải nạp bằng `hydrate`
+   */
+  openCompanion: (photoId: number) => boolean;
   /** Rời màn Develop: bỏ mọi thứ thuộc về ảnh đang mở. */
   release: () => void;
   /** Báo ảnh vừa lên canvas. */
   setFrame: (frame: ShownFrame) => void;
-  /** Cập nhật recipe từ thanh trượt (ghi một mốc Undo nếu `commitUndo = true`). */
-  updateRecipe: (
-    updater: (prev: EditRecipe) => EditRecipe,
-    label: string,
-    commitUndo?: boolean,
-  ) => void;
+  /**
+   * Cập nhật recipe từ thanh trượt (ghi một mốc Undo nếu `commitUndo = true`).
+   * @param mode các ảnh đang chỉnh cùng đổi theo thế nào; mặc định là về cùng một số
+   */
+  updateRecipe: (updater: Change, label: string, commitUndo?: boolean, mode?: FollowMode) => void;
   /** Bỏ mọi chỉnh sửa của người dùng; kết quả cân theo cảnh (`normalize`) và engine màu giữ nguyên. */
   resetRecipe: () => void;
-  /** Hoàn tác (Undo). */
-  undo: () => void;
-  /** Làm lại (Redo). */
-  redo: () => void;
-  /** Đánh dấu đã lưu xuống SQLite. */
-  markSaved: () => void;
+  /**
+   * Hoàn tác (Undo) bước gần nhất ở mọi ảnh mà nó đã đổi.
+   * @returns số ảnh vừa đổi, không kể ảnh đang mở
+   */
+  undo: () => number;
+  /**
+   * Làm lại (Redo).
+   * @returns số ảnh vừa đổi, không kể ảnh đang mở
+   */
+  redo: () => number;
+  /** Chỉnh cùng lúc những ảnh này với ảnh đang mở; rỗng là thôi. Chỉ nhận ảnh đã có trong `companions`. */
+  setLive: (photoIds: Iterable<number>) => void;
+  /**
+   * Nhận recipe vừa đọc của các ảnh đi cùng. Ảnh mới thì thêm vào. Ảnh đã có mà khác nghĩa là nó vừa bị đổi ở nơi
+   * khác: theo bản mới và bỏ phần của nó trong các bước Hoàn tác, trừ khi người dùng đã chỉnh tiếp trong lúc đọc.
+   * @param seen `companions.recipes` ngay trước khi đọc
+   */
+  syncCompanions: (fresh: Recipes, seen: Recipes) => void;
+  /** Ghi một lượt áp mà Rust vừa làm xong ở các ảnh khác thành một bước Hoàn tác. */
+  recordBatch: (before: Recipes, after: Recipes) => void;
+  /** Lấy các recipe chưa lưu để gửi đi; từ lúc này chúng được coi là đã lưu. */
+  takeUnsaved: () => Recipes;
+  /** Gửi đi không được: những ảnh còn đang giữ lại thành chưa lưu. */
+  markUnsaved: (photos: Recipes) => void;
   /** Bật/tắt chế độ xem Trước/Sau. */
   toggleBeforeMode: () => void;
   /** Đặt hoặc bỏ LUT sáng tạo `.cube`. */
@@ -296,13 +338,10 @@ export interface DevelopState {
 
 const MAX_UNDO = 40;
 
-/** Phần state thuộc về ảnh đang mở, lúc chưa chỉnh gì. */
-const untouched = () => ({
-  dirty: false,
+/** Phần state về cách xem và chỉnh ảnh đang mở, lúc vừa sang ảnh. */
+const freshView = () => ({
   lastLabel: "Chỉnh màu",
   beforeMode: false,
-  past: [],
-  future: [],
   cropMode: false,
   cropStart: null,
   whiteMode: false,
@@ -316,6 +355,9 @@ const untouched = () => ({
   preview: null,
 });
 
+/** Chưa chỉnh gì. */
+const untouched = () => ({ ...freshView(), dirty: false, past: [], future: [] });
+
 /** Đóng mọi công cụ trừ Cắt ({@link closeCrop}), và tắt chế độ xem Trước. */
 const closeTools = {
   retouchMode: false,
@@ -327,11 +369,6 @@ const closeTools = {
   localBrush: null,
   beforeMode: false,
 } as const;
-
-/** Recipe với các vùng chỉnh này. Hết vùng thì bỏ hẳn trường `local`, như Rust lưu, để bản đọc lại so ra vẫn bằng. */
-export function withLocal({ local: _, ...rest }: EditRecipe, local: readonly LocalArea[]) {
-  return local.length > 0 ? { ...rest, local: [...local] } : rest;
-}
 
 /** Vùng chọn sẵn khi mở công cụ Chỉnh từng vùng. */
 const firstArea = (recipe: EditRecipe) => localOf(recipe)[0]?.id ?? null;
@@ -346,19 +383,86 @@ const closeCrop = (s: DevelopState) =>
       }
     : {};
 
-/** Mốc Undo mới cộng thay đổi của recipe. */
+/** Thêm một bước vào ngăn xếp Undo. */
+const pushed = (s: DevelopState, step: Recipes) => ({
+  past: [...s.past.slice(-(MAX_UNDO - 1)), step],
+  future: [],
+});
+
+/**
+ * Mở một bước Hoàn tác: chốt thao tác trước của các ảnh đi cùng, rồi nhớ recipe lúc này của những ảnh sắp đổi.
+ * @param group các ảnh đang chỉnh cùng cũng sắp đổi
+ */
+function newStep(s: DevelopState, group: boolean) {
+  const companions = settle(s.companions);
+  const step = new Map<number, EditRecipe>();
+  if (s.photoId !== null) step.set(s.photoId, s.recipe);
+  for (const id of group ? companions.live : []) {
+    const recipe = companions.recipes.get(id);
+    if (recipe) step.set(id, recipe);
+  }
+  return { companions, ...pushed(s, step) };
+}
+
+/** Mốc Undo mới cộng thay đổi chỉ của ảnh đang mở. */
 const edited = (s: DevelopState, recipe: EditRecipe, lastLabel: string) => ({
   recipe,
   dirty: true,
   lastLabel,
-  past: [...s.past.slice(-(MAX_UNDO - 1)), s.recipe],
-  future: [],
+  ...newStep(s, false),
+});
+
+/** Đưa các ảnh của một bước về recipe ghi trong bước đó; `back` là bước đi ngược lại. */
+function visit(s: DevelopState, step: Recipes) {
+  const companions = settle(s.companions);
+  const recipes = new Map(companions.recipes);
+  const back = new Map<number, EditRecipe>();
+  let recipe = s.recipe;
+  let others = 0;
+  for (const [id, wanted] of step) {
+    if (id === s.photoId) {
+      back.set(id, recipe);
+      recipe = wanted;
+      continue;
+    }
+    const now = recipes.get(id);
+    if (!now) continue;
+    back.set(id, now);
+    recipes.set(id, wanted);
+    if (!deepEqual(now, wanted)) others += 1;
+  }
+  return { back, others, state: { recipe, companions: { ...companions, recipes }, dirty: true } };
+}
+
+/** Những bước liền nhau ở đầu danh sách mà ảnh này có phần. */
+function leading(steps: Recipes[], photoId: number): Recipes[] {
+  const end = steps.findIndex((step) => !step.has(photoId));
+  return end < 0 ? steps : steps.slice(0, end);
+}
+
+/** Bỏ vài ảnh khỏi các bước Hoàn tác; bước nào không còn ảnh thì bỏ hẳn. */
+const forget = (steps: readonly Recipes[], ids: ReadonlySet<number>): Recipes[] =>
+  steps
+    .map((step) => new Map([...step].filter(([id]) => !ids.has(id))))
+    .filter((step) => step.size > 0);
+
+/** Recipe lúc này của ảnh đang mở và mọi ảnh đi cùng; `companions` phải đã được chốt. */
+const everyone = ({ photoId, recipe }: DevelopState, { recipes }: Companions): Recipes =>
+  new Map(photoId === null ? recipes : [[photoId, recipe], ...recipes]);
+
+/** Bỏ mọi chỉnh sửa của một ảnh, trừ những gì không phải do người dùng chỉnh. */
+const resetAll: Change = ({ engine_version, normalize }) => ({
+  ...defaultRecipe(),
+  engine_version,
+  normalize,
 });
 
 /** Store Zustand cho màn hình Develop. */
-export const useDevelopStore = create<DevelopState>((set) => ({
+export const useDevelopStore = create<DevelopState>((set, get) => ({
   photoId: null,
   recipe: defaultRecipe(),
+  companions: ALONE,
+  saved: new Map(),
   frame: null,
   creativeLut: null,
   creativeLutError: null,
@@ -381,11 +485,47 @@ export const useDevelopStore = create<DevelopState>((set) => ({
   ...untouched(),
 
   hydrate: (photoId, recipe) =>
-    set({ photoId, recipe, ...untouched(), localSelected: firstArea(recipe) }),
+    set((s) => {
+      const same = s.photoId === photoId;
+      return {
+        photoId,
+        recipe,
+        companions: same ? settle(s.companions) : ALONE,
+        saved: new Map(same ? s.saved : []).set(photoId, recipe),
+        ...untouched(),
+        localSelected: firstArea(recipe),
+      };
+    }),
+  openCompanion: (photoId) => {
+    const s = get();
+    const { recipes, live, ...settled } = settle(s.companions);
+    const recipe = recipes.get(photoId);
+    if (!recipe || s.photoId === null) return false;
+    const others = new Map(recipes).set(s.photoId, s.recipe);
+    others.delete(photoId);
+    const group = new Set(live.has(photoId) ? live : []).add(s.photoId);
+    set({
+      photoId,
+      recipe,
+      companions: {
+        ...settled,
+        recipes: others,
+        live: group.delete(photoId) ? group : new Set(),
+      },
+      ...freshView(),
+      // Hoàn tác mà ảnh đang xem không đổi gì thì khó hiểu: chỉ giữ các bước gần nhất mà ảnh này cũng có phần.
+      past: leading([...s.past].reverse(), photoId).reverse(),
+      future: leading(s.future, photoId),
+      localSelected: firstArea(recipe),
+    });
+    return true;
+  },
   release: () =>
     set({
       photoId: null,
       recipe: defaultRecipe(),
+      companions: ALONE,
+      saved: new Map(),
       frame: null,
       histogram: null,
       retouchMode: false,
@@ -395,60 +535,114 @@ export const useDevelopStore = create<DevelopState>((set) => ({
     }),
   setFrame: (frame) => set({ frame }),
 
-  updateRecipe: (updater, label, commitUndo = false) =>
+  updateRecipe: (updater, label, commitUndo = false, mode = "same") =>
     set((s) => {
-      const next = updater(s.recipe);
-      const past = commitUndo ? [...s.past.slice(-(MAX_UNDO - 1)), s.recipe] : s.past;
+      const before = s.recipe;
+      const after = updater(before);
+      const step = commitUndo ? newStep(s, mode !== "none") : { companions: s.companions };
       return {
-        recipe: next,
+        recipe: after,
         dirty: true,
         lastLabel: label,
-        past,
-        future: commitUndo ? [] : s.future,
+        ...step,
+        companions: follow(step.companions, { before, after, updater, mode }),
       };
     }),
 
-  resetRecipe: () =>
-    set((s) => ({
-      recipe: {
-        ...defaultRecipe(),
-        engine_version: s.recipe.engine_version,
-        normalize: s.recipe.normalize,
-      },
-      dirty: true,
-      lastLabel: "Đặt lại mặc định",
-      creativeLut: null,
-      past: [...s.past.slice(-(MAX_UNDO - 1)), s.recipe],
-      future: [],
-    })),
+  resetRecipe: () => {
+    get().updateRecipe(resetAll, "Đặt lại mặc định", true);
+    set({ creativeLut: null });
+  },
 
-  undo: () =>
+  undo: () => {
+    const s = get();
+    const step = s.past.at(-1);
+    if (!step) return 0;
+    const { back, others, state } = visit(s, step);
+    set({
+      ...state,
+      lastLabel: "Hoàn tác",
+      past: s.past.slice(0, -1),
+      future: [back, ...s.future],
+    });
+    return others;
+  },
+
+  redo: () => {
+    const s = get();
+    const step = s.future[0];
+    if (!step) return 0;
+    const { back, others, state } = visit(s, step);
+    set({
+      ...state,
+      lastLabel: "Làm lại",
+      past: [...s.past, back],
+      future: s.future.slice(1),
+    });
+    return others;
+  },
+
+  setLive: (photoIds) =>
     set((s) => {
-      const prev = s.past[s.past.length - 1];
-      if (!prev) return s;
-      return {
-        recipe: prev,
-        dirty: true,
-        lastLabel: "Hoàn tác",
-        past: s.past.slice(0, -1),
-        future: [s.recipe, ...s.future],
-      };
+      const settled = settle(s.companions);
+      const live = new Set([...photoIds].filter((id) => settled.recipes.has(id)));
+      const same = live.size === settled.live.size && [...live].every((id) => settled.live.has(id));
+      return same ? s : { companions: { ...settled, live } };
     }),
-
-  redo: () =>
+  syncCompanions: (fresh, seen) =>
     set((s) => {
-      const next = s.future[0];
-      if (!next) return s;
+      const { companions } = s;
+      const editedSince = companions.recipes !== seen || companions.pending !== null;
+      const recipes = new Map(companions.recipes);
+      const saved = new Map(s.saved);
+      const replaced = new Set<number>();
+      for (const [id, recipe] of fresh) {
+        const own = recipes.get(id);
+        if (id === s.photoId || (own && (editedSince || deepEqual(own, recipe)))) continue;
+        recipes.set(id, recipe);
+        saved.set(id, recipe);
+        if (own) replaced.add(id);
+      }
       return {
-        recipe: next,
-        dirty: true,
-        lastLabel: "Làm lại",
-        past: [...s.past, s.recipe],
-        future: s.future.slice(1),
+        companions: { ...companions, recipes },
+        saved,
+        ...(replaced.size > 0
+          ? { past: forget(s.past, replaced), future: forget(s.future, replaced) }
+          : {}),
       };
     }),
+  recordBatch: (before, after) =>
+    set((s) => {
+      const companions = settle(s.companions);
+      const recipes = new Map(companions.recipes);
+      const saved = new Map(s.saved);
+      const step = new Map<number, EditRecipe>();
+      for (const [id, recipe] of after) {
+        const own = before.get(id);
+        if (id === s.photoId || !own || deepEqual(own, recipe)) continue;
+        step.set(id, own);
+        recipes.set(id, recipe);
+        saved.set(id, recipe);
+      }
+      if (step.size === 0) return s;
+      return { companions: { ...companions, recipes }, saved, ...pushed(s, step) };
+    }),
 
-  markSaved: () => set({ dirty: false }),
+  takeUnsaved: () => {
+    const s = get();
+    const companions = settle(s.companions);
+    const unsaved = [...everyone(s, companions)].filter(
+      ([id, recipe]) => !deepEqual(s.saved.get(id), recipe),
+    );
+    set({ companions, dirty: false, saved: new Map([...s.saved, ...unsaved]) });
+    return new Map(unsaved);
+  },
+  markUnsaved: (photos) =>
+    set((s) => {
+      const saved = new Map(s.saved);
+      for (const id of photos.keys()) saved.delete(id);
+      return saved.size < s.saved.size ? { saved, dirty: true } : s;
+    }),
   toggleBeforeMode: () => set((s) => ({ beforeMode: !s.beforeMode })),
   setCreativeLut: (creativeLut) => set({ creativeLut }),
   setCreativeLutError: (creativeLutError) => set({ creativeLutError }),
@@ -477,11 +671,7 @@ export const useDevelopStore = create<DevelopState>((set) => ({
       return {
         cropMode: false,
         cropStart: null,
-        recipe: { ...s.recipe, crop: s.cropStart },
-        dirty: true,
-        lastLabel: "Huỷ cắt",
-        past: [...s.past.slice(-(MAX_UNDO - 1)), s.recipe],
-        future: [],
+        ...edited(s, { ...s.recipe, crop: s.cropStart }, "Huỷ cắt"),
       };
     }),
 

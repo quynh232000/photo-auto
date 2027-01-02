@@ -100,9 +100,10 @@ export function PresetSection({ presets, onSave, onImportXmp, onDelete }: Preset
 
   const apply = (preset: PresetItem) => {
     stopPreview();
-    // Đã đúng preset này, chưa giảm và chưa chỉnh thêm gì.
-    const { recipe } = useDevelopStore.getState();
-    if (inUse?.preset.id === preset.id && isPresetApplied(recipe, preset)) return;
+    // Đã đúng preset này, chưa giảm và chưa chỉnh thêm gì. Các ảnh đang chỉnh cùng thì có thể chưa.
+    const { recipe, companions } = useDevelopStore.getState();
+    const applied = inUse?.preset.id === preset.id && isPresetApplied(recipe, preset);
+    if (applied && companions.live.size === 0) return;
     updateRecipe((prev) => applyPreset(prev, preset), `Áp preset ${preset.name}`, true);
   };
 
@@ -236,7 +237,8 @@ function StrengthRow({
     if (!shown) return;
     const { preset } = shown;
     updateRecipe(
-      (prev) => setPresetStrength(prev, preset, value / 100),
+      // Trong các ảnh đang chỉnh cùng có thể có ảnh không dùng preset này.
+      (prev) => (presetInUse(prev, [preset]) ? setPresetStrength(prev, preset, value / 100) : prev),
       `Độ đậm ${preset.name} ${value}%`,
       commit,
     );

@@ -1,16 +1,26 @@
 /**
  * @module modules/library/components/selection-bar
- * Thanh thao tác nổi dưới lưới, hiện khi có ảnh được chọn: gắn cờ/sao/nhãn, dán chỉnh sửa, áp
+ * Thanh thao tác nổi dưới lưới, hiện khi có ảnh được chọn: gắn cờ/sao/nhãn, dán chỉnh sửa (chọn được phần mang theo), áp
  * preset, chỉnh da, khớp giờ hai máy (khi chọn đúng hai ảnh của hai máy), thêm vào hoặc bỏ khỏi bộ sưu tập, và mở Chỉnh màu cho các ảnh đó.
+ * Dán hoặc áp preset xong thì kết quả và nút hoàn tác nằm ở thẻ của module Áp hàng loạt.
  */
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import { useKeyHints } from "@/core/hotkeys";
-import { getCopiedRecipe, subscribeRecipeClipboard } from "@/core/lib/recipe-clipboard";
+import { getCopiedEdits, subscribeCopiedEdits } from "@/core/lib/recipe-clipboard";
 import { Button, IconButton } from "@/core/ui";
+import {
+  type BatchEditResult,
+  PartsMenu,
+  partNames,
+  unchangedText,
+  useApplyEdits,
+  useApplyPreset,
+  usePartsStore,
+} from "@/modules/batch-edit";
 import { SkinBatchDialog } from "@/modules/skin-batch";
-import { applyRecipeBatch, listLibraryPresets } from "../api/library.api";
+import { listLibraryPresets } from "../api/library.api";
 import {
   useCollections,
   useRemoveFromCollection,
@@ -39,13 +49,17 @@ export function SelectionBar({ photos }: SelectionBarProps) {
   const selectedIds = useLibraryStore((s) => s.selectedIds);
   const activeId = useLibraryStore((s) => s.activeId);
   const clearSelection = useLibraryStore((s) => s.clearSelection);
-  const [hasCopied, setHasCopied] = useState(() => getCopiedRecipe() !== null);
+  const [hasCopied, setHasCopied] = useState(() => getCopiedEdits() !== null);
   const [notice, setNotice] = useState<{ text: string; ok: boolean } | null>(null);
   /** Các ảnh đang chỉnh da trong hộp thoại; `null` khi hộp thoại đóng. */
   const [skinIds, setSkinIds] = useState<number[] | null>(null);
   /** Hai ảnh đang khớp giờ trong hộp thoại; `null` khi hộp thoại đóng. */
   const [clockPair, setClockPair] = useState<readonly [Photo, Photo] | null>(null);
   const presets = useQuery({ queryKey: ["library", "presets"], queryFn: listLibraryPresets }).data;
+  const parts = usePartsStore((s) => s.parts);
+  const applyEdits = useApplyEdits();
+  const applyPreset = useApplyPreset();
+  const applying = applyEdits.isPending || applyPreset.isPending;
 
   const collectionId = useLibraryStore((s) => s.filter.collectionId);
   const collections = useCollections().data ?? [];
@@ -54,7 +68,7 @@ export function SelectionBar({ photos }: SelectionBarProps) {
   /** Các bộ sưu tập có thể thêm vào: trừ bộ đang xem. */
   const others = collections.filter((c) => c.id !== collectionId);
 
-  useEffect(() => subscribeRecipeClipboard(() => setHasCopied(getCopiedRecipe() !== null)), []);
+  useEffect(() => subscribeCopiedEdits(() => setHasCopied(getCopiedEdits() !== null)), []);
   useEffect(() => {
     if (!notice) return;
     const timer = window.setTimeout(() => setNotice(null), NOTICE_MS);
@@ -75,36 +89,30 @@ export function SelectionBar({ photos }: SelectionBarProps) {
   const target = activeId ?? selectedIds[0];
   if (selected.length === 0 || target === undefined) return null;
 
-  /** Chạy một lệnh áp hàng loạt rồi báo kết quả ngay trên thanh. */
-  const report = async (run: () => Promise<string>) => {
+  /** Chạy một lệnh áp hàng loạt rồi báo kết quả ngay trên thanh; không có gì để báo thì trả `null`. */
+  const report = async (run: () => Promise<string | null>) => {
     try {
-      setNotice({ text: await run(), ok: true });
+      const text = await run();
+      if (text !== null) setNotice({ text, ok: true });
     } catch (e) {
       setNotice({ text: e instanceof Error ? e.message : String(e), ok: false });
     }
   };
 
+  /** Có ảnh đổi thì thẻ kết quả đã báo; ở đây chỉ báo khi không ảnh nào đổi. */
+  const unchanged = (result: BatchEditResult) =>
+    result.changed === 0 ? unchangedText(result) : null;
   const paste = () => {
-    const copied = getCopiedRecipe();
-    if (!copied) return;
-    void report(async () => {
-      const n = await applyRecipeBatch(selectedIds, copied, false, "Dán chỉnh sửa");
-      return `Đã dán lên ${n} ảnh`;
-    });
+    const source = getCopiedEdits();
+    if (!source) return;
+    const request = { photoIds: selectedIds, source, parts, label: "Dán chỉnh sửa" };
+    void report(async () => unchanged(await applyEdits.mutateAsync(request)));
   };
-  const applyPreset = (id: string) => {
-    const preset = presets?.find((p) => p.id === id);
-    if (!preset) return;
-    void report(async () => {
-      const n = await applyRecipeBatch(
-        selectedIds,
-        // Ghi lại tên preset, để màn Chỉnh màu biết ảnh đang dùng preset nào mà giảm độ đậm.
-        { ...preset.recipe, preset_ref: { id: preset.id, strength: 1 } },
-        preset.includeWbExposure,
-        `Áp preset ${preset.name}`,
-      );
-      return `Đã áp "${preset.name}" cho ${n} ảnh`;
-    });
+  const choosePreset = (id: string) => {
+    if (id === "") return;
+    void report(async () =>
+      unchanged(await applyPreset.mutateAsync({ photoIds: selectedIds, id })),
+    );
   };
 
   const addTo = (id: number) => {
@@ -142,16 +150,37 @@ export function SelectionBar({ photos }: SelectionBarProps) {
         <PhotoMarks photos={selected} />
         <div className="flex items-center gap-1">
           {hasCopied ? (
-            <Button variant="ghost" className="hover:bg-neutral-700" onClick={paste}>
-              Dán chỉnh sửa
-            </Button>
+            <div className="flex items-center">
+              <Button
+                variant="ghost"
+                disabled={applying || parts.length === 0}
+                title={`Mang theo: ${partNames(parts).toLowerCase() || "chưa chọn phần nào"}`}
+                className="pr-2 hover:bg-neutral-700"
+                onClick={paste}
+              >
+                Dán chỉnh sửa
+              </Button>
+              <PartsMenu
+                align="right"
+                trigger={(toggle, open) => (
+                  <IconButton
+                    icon={open ? "down" : "up"}
+                    label="Chọn phần mang theo khi dán"
+                    aria-expanded={open}
+                    className="w-6 hover:bg-neutral-700"
+                    onClick={toggle}
+                  />
+                )}
+              />
+            </div>
           ) : null}
           {(presets?.length ?? 0) > 0 ? (
             <select
               value=""
+              disabled={applying}
               aria-label="Áp preset cho ảnh đã chọn"
               onChange={(e) => {
-                applyPreset(e.target.value);
+                choosePreset(e.target.value);
                 e.currentTarget.blur();
               }}
               className="bg-raised h-8 w-28 rounded-md px-2 text-[13px] text-neutral-200 outline-none hover:bg-neutral-700"

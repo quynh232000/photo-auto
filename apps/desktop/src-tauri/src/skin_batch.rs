@@ -15,9 +15,8 @@
 use crate::ai::AiService;
 use crate::export;
 use crate::measure::usable_photos;
-use crate::normalize::{Recipes, load_scenes};
+use crate::normalize::Recipes;
 use crate::retouch;
-use crate::sidecar;
 use pa_catalog::{Catalog, Flag, JobGroup, JobGroupId, JobStatus, NewJob, PhotoId, ResourceClass};
 use pa_color::{SkinFace, SkinLevel, SkinPerson};
 use pa_jobs::{JobContext, JobError, JobRunner};
@@ -147,18 +146,11 @@ pub async fn targets(catalog: &Catalog, photo_id: Option<PhotoId>) -> Result<Ski
     let photos = catalog.photos(&usable_photos()).await.map_err(|e| e.to_string())?;
     let all: Vec<PhotoId> = photos.iter().map(|p| p.id).collect();
     let picked = photos.iter().filter(|p| p.flag == Flag::Pick).map(|p| p.id).collect();
-    let scenes = match photo_id {
-        Some(_) => load_scenes(catalog).await?,
+    let members = match photo_id {
+        Some(id) => catalog.scene_members(id).await.map_err(|e| e.to_string())?,
         None => Vec::new(),
     };
-    let has = |ids: &[PhotoId], id| ids.contains(&id);
-    let scene = photo_id
-        .and_then(|id| {
-            let members = |s: &pa_catalog::Scene| s.photos.iter().map(|p| p.photo_id).collect::<Vec<_>>();
-            scenes.iter().map(members).find(|ids| has(ids, id))
-        })
-        .map(|ids| all.iter().copied().filter(|&id| has(&ids, id)).collect())
-        .unwrap_or_default();
+    let scene = all.iter().copied().filter(|id| members.contains(id)).collect();
     let recipes = Recipes::load(catalog).await?;
     let mut edited: Vec<PhotoSkin> = recipes
         .iter()
@@ -214,7 +206,7 @@ pub async fn apply(
         true => format!("Da hàng loạt {:.0} / {:.0}", skin.smooth, skin.even),
         false => "Tắt chỉnh da hàng loạt".to_string(),
     };
-    write(catalog, &recipes, &label).await?;
+    recipes.write(catalog, &label).await?;
     let changed = recipes.changed_ids();
     let meta = BatchMeta {
         skin,
@@ -264,12 +256,8 @@ pub async fn apply_person(
     if people.is_empty() {
         return Ok(None);
     }
-    write(
-        catalog,
-        &recipes,
-        &format!("Da một người {smooth:.0} / {even:.0}, nhiều ảnh"),
-    )
-    .await?;
+    let label = format!("Da một người {smooth:.0} / {even:.0}, nhiều ảnh");
+    recipes.write(catalog, &label).await?;
     let changed = recipes.changed_ids();
     let meta = BatchMeta {
         skin,
@@ -345,7 +333,7 @@ pub async fn undo(catalog: &Catalog, runner: &JobRunner, id: JobGroupId) -> Resu
             });
         }
     }
-    write(catalog, &recipes, "Hoàn tác da hàng loạt").await?;
+    recipes.write(catalog, "Hoàn tác da hàng loạt").await?;
     Ok(recipes.changed())
 }
 
@@ -419,16 +407,6 @@ fn level(value: f32) -> f32 {
     } else {
         0.0
     }
-}
-
-/// Ghi các recipe đã đổi trong một giao dịch rồi cập nhật sidecar nếu dự án bật tự ghi.
-async fn write(catalog: &Catalog, recipes: &Recipes, label: &str) -> Result<(), String> {
-    catalog
-        .save_recipes(&recipes.rows()?, label, None)
-        .await
-        .map_err(|e| e.to_string())?;
-    sidecar::auto_write(catalog, &recipes.changed_ids()).await;
-    Ok(())
 }
 
 /// Báo cáo của một lượt; `None` khi `meta` không đọc được.

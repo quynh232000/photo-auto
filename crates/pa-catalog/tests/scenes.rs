@@ -1,7 +1,7 @@
 //! Test cảnh của Smart Normalize trên SQLite thật: đọc lại theo thứ tự chụp, thay thế nguyên tử cùng
 //! recipe, một ảnh thuộc tối đa một cảnh, và gộp mục lịch sử khi kéo thanh trượt.
 
-use pa_catalog::{Catalog, CatalogError, NewPhoto, NewRecipe, PhotoId, Scene, ScenePhoto};
+use pa_catalog::{Catalog, CatalogError, Flag, FlagSource, NewPhoto, NewRecipe, PhotoId, Scene, ScenePhoto};
 use serde_json::json;
 use std::time::Duration;
 
@@ -125,6 +125,20 @@ async fn a_photo_belongs_to_one_scene() {
         .await
         .unwrap();
     assert_eq!(members(&cat.scenes().await.unwrap()), [[4, 3], [2, 1]]);
+}
+
+/// Ảnh cùng cảnh, trừ ảnh đã loại; ảnh không thuộc cảnh nào thì không có ai cùng cảnh.
+#[tokio::test]
+async fn scene_members_leave_rejected_photos_out() {
+    let (_t, cat, ids) = setup(5).await;
+    let scenes = [scene(&ids[..3]), scene(&ids[3..4])];
+    cat.replace_scenes(&[], &scenes, &[], "Cân", MINUTE).await.unwrap();
+    cat.set_flag(&ids[1..2], Flag::Reject, FlagSource::User).await.unwrap();
+    let mut members = cat.scene_members(ids[0]).await.unwrap();
+    members.sort();
+    assert_eq!(members, [ids[0], ids[2]]);
+    assert_eq!(cat.scene_members(ids[3]).await.unwrap(), ids[3..4]);
+    assert!(cat.scene_members(ids[4]).await.unwrap().is_empty());
 }
 
 /// Kéo thanh trượt lưu nhiều lần liền nhau chỉ để lại một mục lịch sử; nhãn khác thì thêm mục mới.

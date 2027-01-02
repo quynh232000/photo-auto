@@ -5,6 +5,7 @@
 
 use crate::ai::{self, AiStatus, AnalysisProgress, AnalysisStarted, PhotoAnalysisView};
 use crate::baseline;
+use crate::batch_edit::{self, BatchEditReport, BatchEditResult, BatchEditUndone, EditSource, PhotoRecipe};
 use crate::ceremony::{self, Ceremony, CeremonyFolder, CeremonyOverview};
 use crate::culling::{self, BurstView, CullingOverview, CullingSummary};
 use crate::delivery::{self, DeliveryReport, IgnoredFinding};
@@ -35,7 +36,7 @@ use pa_catalog::{
     CameraBody, CameraId, CatalogError, Collection, CollectionId, ColorLabel, Flag, FlagSource, HistoryEntry,
     JobCounts, JobGroupId, Page, Photo, PhotoFilter, PhotoId, Source, SourceId, StoredRecipe,
 };
-use pa_color::{EditRecipe, Engine, Lut3D, RetouchOp, SCHEMA_VERSION, SkinLevel};
+use pa_color::{EditPart, EditRecipe, Engine, Lut3D, RetouchOp, SCHEMA_VERSION, SkinLevel};
 use pa_render::ExportProfile;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -702,11 +703,15 @@ pub async fn develop_retouch_prepare(
     Ok(())
 }
 
-/// Lấy recipe đã lưu của một ảnh (`None` nếu chưa chỉnh).
+/// Recipe đã lưu của các ảnh, theo đúng thứ tự của `photo_ids` (`None` với ảnh chưa chỉnh).
 #[tauri::command]
-pub async fn develop_get_recipe(state: State<'_, AppState>, photo_id: PhotoId) -> Result<Option<StoredRecipe>, String> {
+pub async fn develop_get_recipes(
+    state: State<'_, AppState>,
+    photo_ids: Vec<PhotoId>,
+) -> Result<Vec<Option<StoredRecipe>>, String> {
     let catalog = state.catalog().await?;
-    catalog.recipe(photo_id).await.map_err(|e| e.to_string())
+    let mut found = catalog.recipes_of(&photo_ids).await.map_err(|e| e.to_string())?;
+    Ok(photo_ids.iter().map(|id| found.remove(id)).collect())
 }
 
 /// Lưu recipe chỉnh sửa và ghi thêm một mục lịch sử vào `pa-catalog`; ghi lại sidecar nếu dự án
@@ -732,6 +737,19 @@ pub async fn develop_save_recipe(
         .map_err(|e| e.to_string())?;
     sidecar::auto_write(&catalog, &[photo_id]).await;
     Ok(seq)
+}
+
+/// Ghi recipe của các ảnh đang chỉnh cùng ảnh đang mở, trong một giao dịch ([`batch_edit::save_followers`]).
+#[tauri::command]
+pub async fn develop_save_followers(state: State<'_, AppState>, photos: Vec<PhotoRecipe>) -> Result<(), String> {
+    batch_edit::save_followers(&state.catalog().await?, photos).await
+}
+
+/// Những ảnh cùng cảnh với một ảnh, trừ ảnh đã loại; rỗng khi ảnh chưa thuộc cảnh nào.
+#[tauri::command]
+pub async fn develop_scene_photos(state: State<'_, AppState>, photo_id: PhotoId) -> Result<Vec<PhotoId>, String> {
+    let catalog = state.catalog().await?;
+    catalog.scene_members(photo_id).await.map_err(|e| e.to_string())
 }
 
 /// Số ảnh trong dự án còn dùng nền màu cũ (engine 1), để UI mời chuyển.
@@ -864,19 +882,14 @@ pub async fn presets_delete(state: State<'_, AppState>, id: String) -> Result<()
         .map_err(|e| e.to_string())?
 }
 
-/// Áp một preset/recipe hàng loạt lên danh sách ảnh theo quy tắc 05 §3 (trả số ảnh đã cập nhật).
+/// Áp một preset cho nhiều ảnh theo quy tắc 05 §3. Hoàn tác bằng [`batch_edit_undo`].
 #[tauri::command]
-pub async fn presets_apply_batch(
+pub async fn presets_apply(
     state: State<'_, AppState>,
     photo_ids: Vec<PhotoId>,
-    recipe: EditRecipe,
-    include_wb_exposure: bool,
-    label: String,
-) -> Result<usize, String> {
-    let catalog = state.catalog().await?;
-    let updated = presets::apply_recipe_batch(&catalog, &photo_ids, &recipe, include_wb_exposure, &label).await?;
-    sidecar::auto_write(&catalog, &photo_ids).await;
-    Ok(updated)
+    id: String,
+) -> Result<BatchEditResult, String> {
+    presets::apply(&state.catalog().await?, &photo_ids, &id).await
 }
 
 /// Xuất file sidecar `<ảnh>.pa.json` bên cạnh file RAW gốc (không đụng file gốc).
@@ -1245,6 +1258,30 @@ pub async fn normalize_clear(state: State<'_, AppState>) -> Result<(), String> {
 pub async fn normalize_apply_from_photo(state: State<'_, AppState>, photo_id: PhotoId) -> Result<EditRecipe, String> {
     let catalog = state.catalog().await?;
     normalize::apply_from_photo(&catalog, photo_id).await
+}
+
+/// Mang các phần chỉnh sửa `parts` của một ảnh sang nhiều ảnh, trong một giao dịch. `label` ghi vào lịch sử của từng ảnh.
+#[tauri::command]
+pub async fn batch_edit_apply(
+    state: State<'_, AppState>,
+    photo_ids: Vec<PhotoId>,
+    source: EditSource,
+    parts: Vec<EditPart>,
+    label: String,
+) -> Result<BatchEditResult, String> {
+    batch_edit::apply(&state.catalog().await?, &photo_ids, &source, &parts, &label).await
+}
+
+/// Trả các ảnh của một lượt áp về như trước lượt đó.
+#[tauri::command]
+pub async fn batch_edit_undo(state: State<'_, AppState>, batch_id: i64) -> Result<BatchEditUndone, String> {
+    batch_edit::undo(&state.catalog().await?, JobGroupId(batch_id)).await
+}
+
+/// Các lượt áp chỉnh sửa gần nhất, mới nhất trước.
+#[tauri::command]
+pub async fn batch_edit_reports(state: State<'_, AppState>) -> Result<Vec<BatchEditReport>, String> {
+    batch_edit::reports(&state.catalog().await?).await
 }
 
 /// Những ảnh có thể áp mức da (cùng cảnh với `photo_id`, ảnh Giữ, cả dự án) và mức hiện có của chúng.

@@ -64,5 +64,5 @@ pub use model::{
     Collection, CollectionId, ColorLabel, DecodeSupport, Flag, FlagSource, HistoryEntry, NewPhoto, Page, Photo,
     PhotoFilter, PhotoId, Project, Source, SourceId, StoredRecipe,
 };
-pub use recipes::NewRecipe;
+pub use recipes::{HistoryChange, NewRecipe};
 pub use scenes::{Scene, ScenePhoto};

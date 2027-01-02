@@ -5,15 +5,7 @@
  *
  * Hình lưu theo tỉ lệ ảnh **đã xoay theo EXIF, chưa cắt**; các hàm nhận điểm theo px ảnh làm việc.
  */
-import {
-  type CropRect,
-  type EditRecipe,
-  isLocalActive,
-  type LocalArea,
-  type LocalShape,
-  localOf,
-  MAX_LOCAL_AREAS,
-} from "@photo-auto/gl-pipeline";
+import type { CropRect, LocalArea, LocalShape } from "@photo-auto/gl-pipeline";
 import type { Size } from "./crop-geometry";
 import { type Point, roundShare, viewTransform } from "./retouch-geometry";
 
@@ -167,27 +159,4 @@ export function dragShape(
     return { ...shape, radius };
   }
   return shape;
-}
-
-/** Vùng dùng được cho ảnh khác: Người hoặc Nền chưa tô cọ, vì mỗi ảnh tự tìm người của nó. */
-const portable = ({ shape, strokes }: LocalArea) => shape.kind === "person" && strokes.length === 0;
-
-/**
- * Các vùng của một ảnh sau khi dán chỉnh sửa từ ảnh khác; cùng quy tắc với `EditRecipe::apply_preset` ở Rust (dán cho
- * nhiều ảnh): các vùng Người, Nền đang chỉnh của ảnh nguồn thay cho vùng cùng loại, mọi vùng khác giữ nguyên.
- * @param copied recipe đã sao chép
- * @param own recipe của ảnh nhận
- */
-export function pasteAreas(
-  copied: Pick<EditRecipe, "local">,
-  own: Pick<EditRecipe, "local">,
-): LocalArea[] {
-  const carried = localOf(copied).filter((a) => portable(a) && isLocalActive(a));
-  if (carried.length === 0) return [...localOf(own)];
-  return [
-    ...localOf(own)
-      .filter((a) => !portable(a))
-      .slice(0, MAX_LOCAL_AREAS - carried.length),
-    ...carried.map((a) => ({ ...a, id: newId() })),
-  ];
 }
