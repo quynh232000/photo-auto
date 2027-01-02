@@ -1,10 +1,93 @@
 /**
  * @module modules/develop/lib/shortcuts
- * Mô tả phím tắt của màn Chỉnh màu và các công cụ Cắt, Xoá vật thể, Bóp eo, Chỉnh từng vùng cho bảng phím tắt. Xử lý phím nằm ở
- * `components/develop-workspace`, `components/develop-canvas`, `hooks/use-crop-keys`, `hooks/use-retouch-keys` và
- * `core/ui/slider-row`.
+ * Phím tắt của màn Chỉnh màu và các công cụ Cắt, Xoá vật thể, Bóp eo, Chỉnh từng vùng. Xử lý phím nằm ở
+ * `components/develop-workspace`, `components/develop-canvas`, `components/white-picker`, `hooks/use-crop-keys` và
+ * `hooks/use-retouch-keys`; phím của thanh trượt ở `core/ui/slider-row`.
  */
-import type { ShortcutScreen } from "@/core/lib/shortcuts";
+import type { Command, FixedShortcut, ShortcutScreen } from "@/core/hotkeys";
+
+/** Lệnh của màn Chỉnh màu. */
+export const DEVELOP_COMMANDS = {
+  undo: { id: "develop.undo", label: "Hoàn tác", keys: [["Ctrl", "Z"]] },
+  redo: {
+    id: "develop.redo",
+    label: "Làm lại",
+    keys: [
+      ["Ctrl", "Y"],
+      ["Ctrl", "Shift", "Z"],
+    ],
+  },
+  copy: { id: "develop.copy", label: "Sao chép chỉnh sửa", keys: [["Ctrl", "Shift", "C"]] },
+  paste: { id: "develop.paste", label: "Dán chỉnh sửa", keys: [["Ctrl", "Shift", "V"]] },
+  reset: { id: "develop.reset", label: "Đặt lại tất cả", keys: [["Ctrl", "Shift", "R"]] },
+  autoTone: { id: "develop.autoTone", label: "Tự động chỉnh sáng", keys: [["A"]] },
+  white: { id: "develop.white", label: "Hút màu trắng để cân bằng trắng", keys: [["I"]] },
+  crop: { id: "develop.crop", label: "Mở công cụ Cắt và xoay", keys: [["R"]] },
+  retouch: { id: "develop.retouch", label: "Mở công cụ Xoá vật thể", keys: [["Q"]] },
+  waist: { id: "develop.waist", label: "Mở công cụ Bóp eo", keys: [["W"]] },
+  local: { id: "develop.local", label: "Mở công cụ Chỉnh từng vùng", keys: [["M"]] },
+  export: { id: "develop.export", label: "Xuất ảnh", keys: [["Ctrl", "Shift", "E"]] },
+  before: { id: "develop.before", label: "Xem ảnh trước khi chỉnh", keys: [["\\"]] },
+  split: { id: "develop.split", label: "Thanh quét so sánh trước và sau", keys: [["Y"]] },
+  zoom: { id: "develop.zoom", label: "Vừa khung hoặc 100%", keys: [["Z"]] },
+  panels: { id: "develop.panels", label: "Ẩn hoặc hiện hai bảng bên", keys: [["Tab"]] },
+  filmstrip: { id: "develop.filmstrip", label: "Dải ảnh dưới", keys: [["F6"]] },
+  leftPanel: { id: "develop.leftPanel", label: "Bảng trái", keys: [["F7"]] },
+  rightPanel: { id: "develop.rightPanel", label: "Bảng phải", keys: [["F8"]] },
+} satisfies Record<string, Command>;
+
+const C = DEVELOP_COMMANDS;
+
+/** Lệnh của màn vẫn chạy khi công cụ Cắt đang mở. */
+export const WHILE_CROPPING = {
+  undo: C.undo,
+  redo: C.redo,
+  copy: C.copy,
+  paste: C.paste,
+  reset: C.reset,
+  export: C.export,
+} satisfies Record<string, Command>;
+
+/** Lệnh đóng một công cụ: cùng phím với lệnh mở nó, nên đổi phím là đổi cả hai. */
+const finish = (open: Command, fixed: Command["fixed"] = [["Enter"]]): Command => ({
+  ...open,
+  label: "Xong (cũng là phím mở công cụ)",
+  fixed,
+});
+
+/** Lệnh của công cụ Cắt. */
+export const CROP_COMMANDS = {
+  finish: finish(C.crop),
+  swap: { id: "crop.swap", label: "Đổi khung dọc, ngang", keys: [["X"]] },
+  guide: { id: "crop.guide", label: "Đổi lưới hướng dẫn", keys: [["O"]] },
+} satisfies Record<string, Command>;
+
+/** Lệnh chung của các công cụ vẽ lên ảnh. */
+export const TOOL_COMMANDS = {
+  undo: C.undo,
+  smaller: { id: "tool.smaller", label: "Cọ nhỏ hơn", keys: [["["]] },
+  larger: { id: "tool.larger", label: "Cọ lớn hơn", keys: [["]"]] },
+  remove: { id: "tool.remove", label: "Bỏ vùng đang chọn", keys: [["Del"], ["Backspace"]] },
+  marks: { id: "tool.marks", label: "Ẩn hoặc hiện ghim", keys: [["H"]] },
+} satisfies Record<string, Command>;
+
+/** Lệnh đóng từng công cụ vẽ. */
+export const FINISH_COMMANDS = {
+  retouch: finish(C.retouch),
+  waist: finish(C.waist, [["Enter"], ["Esc"]]),
+  local: finish(C.local),
+} satisfies Record<string, Command>;
+
+const T = TOOL_COMMANDS;
+const EVERY_COMMAND = Object.values(C);
+
+/** Thao tác xem ảnh khi đang mở một công cụ vẽ. */
+const TOOL_VIEW: ReadonlyArray<Command | FixedShortcut> = [
+  { keys: [["Space", "kéo"]], label: "Di chuyển ảnh khi phóng to" },
+  { keys: [["Ctrl", "lăn chuột"]], label: "Phóng to quanh con trỏ" },
+  C.before,
+  { keys: [["←"], ["→"]], label: "Ảnh trước, ảnh sau (công cụ vẫn mở)" },
+];
 
 /** Phím tắt của màn Chỉnh màu. */
 export const DEVELOP_SHORTCUTS: ShortcutScreen = {
@@ -14,24 +97,33 @@ export const DEVELOP_SHORTCUTS: ShortcutScreen = {
     {
       title: "Chỉnh sửa",
       items: [
-        { keys: [["Ctrl", "Z"]], label: "Hoàn tác" },
-        {
-          keys: [
-            ["Ctrl", "Y"],
-            ["Ctrl", "Shift", "Z"],
-          ],
-          label: "Làm lại",
-        },
-        { keys: [["Ctrl", "Shift", "C"]], label: "Sao chép chỉnh sửa" },
-        { keys: [["Ctrl", "Shift", "V"]], label: "Dán chỉnh sửa" },
-        { keys: [["Ctrl", "Shift", "R"]], label: "Đặt lại tất cả" },
-        { keys: [["A"]], label: "Tự động chỉnh sáng" },
-        { keys: [["I"]], label: "Hút màu trắng để cân bằng trắng" },
-        { keys: [["R"]], label: "Mở công cụ Cắt và xoay" },
-        { keys: [["Q"]], label: "Mở công cụ Xoá vật thể" },
-        { keys: [["W"]], label: "Mở công cụ Bóp eo" },
-        { keys: [["M"]], label: "Mở công cụ Chỉnh từng vùng" },
-        { keys: [["Ctrl", "Shift", "E"]], label: "Xuất ảnh" },
+        C.undo,
+        C.redo,
+        C.copy,
+        C.paste,
+        C.reset,
+        C.autoTone,
+        C.white,
+        C.crop,
+        C.retouch,
+        C.waist,
+        C.local,
+        C.export,
+      ],
+    },
+    {
+      title: "Xem",
+      items: [
+        { keys: [["←"], ["→"]], label: "Ảnh trước, ảnh sau" },
+        C.before,
+        C.split,
+        C.zoom,
+        { keys: [["Ctrl", "lăn chuột"]], label: "Phóng to quanh con trỏ" },
+        C.panels,
+        C.filmstrip,
+        C.leftPanel,
+        C.rightPanel,
+        { keys: [["Esc"]], label: "Thôi chỉnh da từng người, hoặc về màn trước" },
       ],
     },
     {
@@ -43,21 +135,6 @@ export const DEVELOP_SHORTCUTS: ShortcutScreen = {
         { keys: [["nhấp đúp"]], label: "Đặt lại về mặc định" },
       ],
     },
-    {
-      title: "Xem",
-      items: [
-        { keys: [["←"], ["→"]], label: "Ảnh trước, ảnh sau" },
-        { keys: [["\\"]], label: "Xem ảnh trước khi chỉnh" },
-        { keys: [["Y"]], label: "Thanh quét so sánh trước và sau" },
-        { keys: [["Z"]], label: "Vừa khung hoặc 100%" },
-        { keys: [["Ctrl", "lăn chuột"]], label: "Phóng to quanh con trỏ" },
-        { keys: [["Tab"]], label: "Ẩn hoặc hiện hai bảng bên" },
-        { keys: [["F6"]], label: "Dải ảnh dưới" },
-        { keys: [["F7"]], label: "Bảng trái" },
-        { keys: [["F8"]], label: "Bảng phải" },
-        { keys: [["Esc"]], label: "Thôi chỉnh da từng người, hoặc về màn trước" },
-      ],
-    },
   ],
 };
 
@@ -65,36 +142,27 @@ export const DEVELOP_SHORTCUTS: ShortcutScreen = {
 export const RETOUCH_SHORTCUTS: ShortcutScreen = {
   id: "retouch",
   title: "Xoá vật thể",
+  background: EVERY_COMMAND,
   groups: [
     {
       title: "Cọ",
       items: [
-        { keys: [["["], ["]"]], label: "Cọ nhỏ hơn, lớn hơn" },
+        T.smaller,
+        T.larger,
         { keys: [["lăn chuột"]], label: "Đổi cỡ cọ" },
         { keys: [["Shift", "tô"]], label: "Tô nhiều nét, nhả Shift mới xoá" },
-        { keys: [["Ctrl", "Z"]], label: "Bỏ nét vừa tô, hoặc hoàn tác" },
+        { ...T.undo, label: "Bỏ nét vừa tô, hoặc hoàn tác" },
       ],
     },
     {
       title: "Vùng đã xoá",
-      items: [
-        { keys: [["Del"]], label: "Khôi phục vùng đang chọn" },
-        { keys: [["H"]], label: "Ẩn hoặc hiện ghim" },
-      ],
+      items: [{ ...T.remove, label: "Khôi phục vùng đang chọn" }, T.marks],
     },
-    {
-      title: "Xem",
-      items: [
-        { keys: [["Space", "kéo"]], label: "Di chuyển ảnh khi phóng to" },
-        { keys: [["Ctrl", "lăn chuột"]], label: "Phóng to quanh con trỏ" },
-        { keys: [["\\"]], label: "Xem ảnh trước khi chỉnh" },
-        { keys: [["←"], ["→"]], label: "Ảnh trước, ảnh sau (công cụ vẫn mở)" },
-      ],
-    },
+    { title: "Xem", items: TOOL_VIEW },
     {
       title: "Kết thúc",
       items: [
-        { keys: [["Enter"], ["Q"]], label: "Xong" },
+        FINISH_COMMANDS.retouch,
         { keys: [["Esc"]], label: "Bỏ nét đang tô, rồi đóng công cụ" },
       ],
     },
@@ -105,24 +173,22 @@ export const RETOUCH_SHORTCUTS: ShortcutScreen = {
 export const CROP_SHORTCUTS: ShortcutScreen = {
   id: "crop",
   title: "Cắt và xoay",
+  background: Object.values(WHILE_CROPPING),
   groups: [
     {
       title: "Khung cắt",
       items: [
         { keys: [["←"], ["→"], ["↑"], ["↓"]], label: "Dịch khung 1 điểm ảnh" },
         { keys: [["Shift", "←"]], label: "Dịch 10 điểm ảnh (với mọi mũi tên)" },
-        { keys: [["X"]], label: "Đổi khung dọc, ngang" },
-        { keys: [["O"]], label: "Đổi lưới hướng dẫn" },
+        CROP_COMMANDS.swap,
+        CROP_COMMANDS.guide,
         { keys: [["Shift", "kéo góc"]], label: "Giữ tỉ lệ khung" },
         { keys: [["Alt", "kéo góc"]], label: "Đối xứng quanh tâm" },
       ],
     },
     {
       title: "Kết thúc",
-      items: [
-        { keys: [["Enter"], ["R"]], label: "Xong" },
-        { keys: [["Esc"]], label: "Huỷ, về khung cũ" },
-      ],
+      items: [CROP_COMMANDS.finish, { keys: [["Esc"]], label: "Huỷ, về khung cũ" }],
     },
   ],
 };
@@ -131,29 +197,19 @@ export const CROP_SHORTCUTS: ShortcutScreen = {
 export const WAIST_SHORTCUTS: ShortcutScreen = {
   id: "waist",
   title: "Bóp eo",
+  background: EVERY_COMMAND,
   groups: [
     {
       title: "Đường eo",
       items: [
         { keys: [["kéo"]], label: "Kẻ từ mép eo này sang mép eo kia" },
-        { keys: [["Del"]], label: "Bỏ đường đang chọn" },
-        { keys: [["H"]], label: "Ẩn hoặc hiện các đường" },
-        { keys: [["Ctrl", "Z"]], label: "Hoàn tác" },
+        { ...T.remove, label: "Bỏ đường đang chọn" },
+        { ...T.marks, label: "Ẩn hoặc hiện các đường" },
+        T.undo,
       ],
     },
-    {
-      title: "Xem",
-      items: [
-        { keys: [["Space", "kéo"]], label: "Di chuyển ảnh khi phóng to" },
-        { keys: [["Ctrl", "lăn chuột"]], label: "Phóng to quanh con trỏ" },
-        { keys: [["\\"]], label: "Xem ảnh trước khi chỉnh" },
-        { keys: [["←"], ["→"]], label: "Ảnh trước, ảnh sau (công cụ vẫn mở)" },
-      ],
-    },
-    {
-      title: "Đóng công cụ",
-      items: [{ keys: [["Enter"], ["W"], ["Esc"]], label: "Xong" }],
-    },
+    { title: "Xem", items: TOOL_VIEW },
+    { title: "Đóng công cụ", items: [FINISH_COMMANDS.waist] },
   ],
 };
 
@@ -161,37 +217,31 @@ export const WAIST_SHORTCUTS: ShortcutScreen = {
 export const LOCAL_SHORTCUTS: ShortcutScreen = {
   id: "local",
   title: "Chỉnh từng vùng",
+  background: EVERY_COMMAND,
   groups: [
     {
       title: "Vùng",
       items: [
-        { keys: [["H"]], label: "Tô đỏ vùng đang chọn để xem nó phủ tới đâu" },
-        { keys: [["Del"]], label: "Bỏ vùng đang chọn" },
+        { ...T.marks, label: "Tô đỏ vùng đang chọn để xem nó phủ tới đâu" },
+        T.remove,
         { keys: [["Shift", "kéo"]], label: "Giữ hình tròn đều, hoặc dải chuyển thẳng ngang, dọc" },
-        { keys: [["Ctrl", "Z"]], label: "Bỏ nét đang tô, hoặc hoàn tác" },
+        { ...T.undo, label: "Bỏ nét đang tô, hoặc hoàn tác" },
       ],
     },
     {
       title: "Cọ",
       items: [
-        { keys: [["["], ["]"]], label: "Cọ nhỏ hơn, lớn hơn" },
+        T.smaller,
+        T.larger,
         { keys: [["lăn chuột"]], label: "Đổi cỡ cọ khi đang cầm cọ" },
         { keys: [["Alt", "tô"]], label: "Tạm đổi giữa tô thêm và bớt đi" },
       ],
     },
-    {
-      title: "Xem",
-      items: [
-        { keys: [["Space", "kéo"]], label: "Di chuyển ảnh khi phóng to" },
-        { keys: [["Ctrl", "lăn chuột"]], label: "Phóng to quanh con trỏ" },
-        { keys: [["\\"]], label: "Xem ảnh trước khi chỉnh" },
-        { keys: [["←"], ["→"]], label: "Ảnh trước, ảnh sau (công cụ vẫn mở)" },
-      ],
-    },
+    { title: "Xem", items: TOOL_VIEW },
     {
       title: "Kết thúc",
       items: [
-        { keys: [["Enter"], ["M"]], label: "Xong" },
+        FINISH_COMMANDS.local,
         { keys: [["Esc"]], label: "Bỏ nét đang tô, buông cọ, rồi đóng công cụ" },
       ],
     },

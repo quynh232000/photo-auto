@@ -49,7 +49,7 @@ Module Cân theo cảnh (W3, Smart Normalize): màn **Cảnh** (`/normalize`). A
 | `lib/preview.ts` | Đổi lớp `normalize` ở phía UI, khớp `combine` trong `normalize.rs` |
 | `lib/tile-renderer.ts` | Vẽ hàng chục ảnh nhỏ bằng **một** ngữ cảnh WebGL dùng chung rồi chép sang canvas của ô |
 | `lib/labels.ts` | Lý do cần duyệt, giờ chụp, định dạng số |
-| `lib/shortcuts.ts` | Mô tả phím tắt cho bảng phím tắt; sửa cùng `hooks/use-scene-shortcuts.ts` |
+| `lib/shortcuts.ts` | Lệnh và phím mặc định của màn Cảnh |
 | `components/normalize-workspace.tsx` | Component gốc: chưa mở dự án / chưa cân / duyệt cảnh |
 | `components/normalize-welcome.tsx` | Màn cân lần đầu, nhắc Phân tích AI trước |
 | `components/normalize-toolbar.tsx` | Đầu trang và các dòng nhắc |

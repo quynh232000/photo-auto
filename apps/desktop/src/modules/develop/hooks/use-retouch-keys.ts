@@ -4,20 +4,18 @@
  * bỏ nét đang vẽ rồi mới đóng, `[` `]` đổi cỡ cọ, `Delete` bỏ vùng đang chọn, `H` ẩn hoặc hiện ghim (Chỉnh từng vùng: tô
  * đỏ vùng), `Ctrl+Z` bỏ nét chưa xong trước khi hoàn tác, giữ phím cách để kéo ảnh.
  *
- * Bắt ở pha capture và chặn lại những phím mình dùng; phím khác (chuyển ảnh, phóng to, so sánh) chạy như thường. Mô
- * tả phím nằm ở `lib/shortcuts`: đổi phím thì sửa cả hai.
+ * Bắt ở pha capture và chặn lại những phím mình dùng; phím khác (chuyển ảnh, phóng to, so sánh) chạy như thường.
+ * Phím kể trên là mặc định, khai báo ở `lib/shortcuts`; người dùng đổi được, trừ `Enter`, `Esc` và phím cách.
  */
 import { useEffect, useEffectEvent, useState } from "react";
-import { isTyping } from "@/core/lib/shortcuts";
+import { hasModifier, isTyping, pressed, sliderOwns } from "@/core/hotkeys";
 import { BRUSH_STEP } from "../lib/retouch-geometry";
+import { FINISH_COMMANDS, TOOL_COMMANDS } from "../lib/shortcuts";
 import { useDevelopStore } from "../store/develop.store";
 import type { RetouchBrush } from "./use-retouch-brush";
 
 /** Công cụ vẽ lên ảnh dùng chung bộ phím này. */
 export type DrawTool = "retouch" | "waist" | "local";
-
-/** Phím mở, cũng là phím đóng của từng công cụ. */
-const OPEN_KEY: Record<DrawTool, string> = { retouch: "q", waist: "w", local: "m" };
 
 /**
  * Gắn phím khi một công cụ đang mở.
@@ -34,7 +32,7 @@ export function useRetouchKeys(
   const [pinsHidden, setPinsHidden] = useState(false);
 
   const onKeyDown = useEffectEvent((e: KeyboardEvent) => {
-    if (isTyping(e.target) || tool === null) return;
+    if (isTyping(e.target) || sliderOwns(e) || tool === null) return;
     const store = useDevelopStore.getState();
     const finish = {
       retouch: store.finishRetouch,
@@ -46,27 +44,28 @@ export function useRetouchKeys(
       tool === "local"
         ? store.setLocalRadius(store.localRadius * by)
         : store.setBrushRadius(store.brushRadius * by);
-    const key = e.key.toLowerCase();
-    const mod = e.ctrlKey || e.metaKey;
-    if (mod || e.altKey) {
-      if (!(mod && key === "z" && !e.shiftKey && brush.stepBack())) return;
-    } else if (key === "enter" || key === OPEN_KEY[tool]) {
+    const plain = !hasModifier(e);
+    const command = pressed(e, { finish: FINISH_COMMANDS[tool], ...TOOL_COMMANDS });
+    if (plain && e.key === "Escape") {
+      if (!brush.cancel()) finish();
+    } else if (plain && e.key === " ") setPanning(true);
+    else if (command === "finish") {
       brush.commit();
       finish();
-    } else if (key === "escape") {
-      if (!brush.cancel()) finish();
-    } else if (tool !== "waist" && key === "[") resize(1 / BRUSH_STEP);
-    else if (tool !== "waist" && key === "]") resize(BRUSH_STEP);
-    else if (key === "delete" || key === "backspace") {
+    } else if (command === "undo") {
+      if (!brush.stepBack()) return;
+    } else if (command === "smaller" || command === "larger") {
+      if (tool === "waist") return;
+      resize(command === "larger" ? BRUSH_STEP : 1 / BRUSH_STEP);
+    } else if (command === "remove") {
       const selected = tool === "local" ? store.localSelected : store.retouchSelected;
       if (selected === null) return;
       if (tool === "local") store.removeLocal(selected);
       else store.removeRetouch(selected);
-    } else if (key === "h") {
+    } else if (command === "marks") {
       if (tool === "local") store.toggleLocalShown();
       else setPinsHidden((on) => !on);
-    } else if (key === " ") setPanning(true);
-    else return;
+    } else return;
     e.preventDefault();
     e.stopImmediatePropagation();
   });

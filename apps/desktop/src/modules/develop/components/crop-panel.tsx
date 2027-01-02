@@ -8,6 +8,7 @@
  */
 import type { CropRect } from "@photo-auto/gl-pipeline";
 import { useRef } from "react";
+import { useKeyHints } from "@/core/hotkeys";
 import { SliderRow } from "@/core/ui";
 import {
   ASPECTS,
@@ -24,6 +25,7 @@ import {
   type Size,
   swapOrientation,
 } from "../lib/crop-geometry";
+import { CROP_COMMANDS } from "../lib/shortcuts";
 import { type CropGuide, useDevelopStore } from "../store/develop.store";
 import { CollapsibleSection } from "./collapsible-section";
 
@@ -57,6 +59,7 @@ function describe(crop: CropRect, source: Size): { w: number; h: number; text: s
 
 /** Mục Cắt & Xoay; chỉ gắn vào cây khi công cụ đang mở. */
 export function CropPanel({ size, sourceSize }: CropPanelProps) {
+  const { hint } = useKeyHints();
   const recipe = useDevelopStore((s) => s.recipe);
   const aspect = useDevelopStore((s) => s.cropAspect);
   const guide = useDevelopStore((s) => s.cropGuide);
@@ -110,7 +113,7 @@ export function CropPanel({ size, sourceSize }: CropPanelProps) {
             <button
               type="button"
               onClick={swap}
-              title="Đảo dọc ↔ ngang (X)"
+              title={hint("Đảo dọc ↔ ngang", CROP_COMMANDS.swap)}
               className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[12px] text-neutral-400 hover:bg-neutral-800 hover:text-neutral-100"
             >
               <svg
@@ -188,7 +191,7 @@ export function CropPanel({ size, sourceSize }: CropPanelProps) {
           <button
             type="button"
             onClick={cycleCropGuide}
-            title="Đổi lưới hướng dẫn (O)"
+            title={hint("Đổi lưới hướng dẫn", CROP_COMMANDS.guide)}
             className="flex items-center gap-1.5 rounded px-2 py-1 text-[12px] text-neutral-400 hover:bg-neutral-800 hover:text-neutral-100"
           >
             <svg

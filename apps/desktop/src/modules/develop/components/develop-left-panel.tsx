@@ -3,6 +3,9 @@
  * Panel trái của Develop (bố cục quen thuộc của các app chỉnh ảnh): Preset (`preset-section`) và Lịch sử chỉnh sửa (nhấp để quay về một mốc).
  * Chân panel có Sao chép / Dán chỉnh sửa. Danh sách ảnh để chuyển ảnh nằm ở filmstrip dưới.
  */
+
+import { useKeyHints } from "@/core/hotkeys";
+import { DEVELOP_COMMANDS } from "../lib/shortcuts";
 import type { HistoryEntry, PresetItem } from "../types";
 import { CollapsibleSection } from "./collapsible-section";
 import { PresetSection } from "./preset-section";
@@ -47,6 +50,7 @@ export function DevelopLeftPanel({
   onCopy,
   onPaste,
 }: DevelopLeftPanelProps) {
+  const { hint } = useKeyHints();
   const historyNewestFirst = [...history].reverse();
 
   return (
@@ -100,7 +104,7 @@ export function DevelopLeftPanel({
         <button
           type="button"
           onClick={onCopy}
-          title="Sao chép chỉnh sửa (Ctrl+Shift+C)"
+          title={hint("Sao chép chỉnh sửa", DEVELOP_COMMANDS.copy)}
           className="flex-1 rounded-md border border-neutral-700/70 py-1.5 text-[12.5px] text-neutral-300 transition-colors hover:border-neutral-500 hover:bg-neutral-800 hover:text-white"
         >
           Sao chép
@@ -109,7 +113,7 @@ export function DevelopLeftPanel({
           type="button"
           onClick={onPaste}
           disabled={!hasClipboard}
-          title="Dán chỉnh sửa (Ctrl+Shift+V)"
+          title={hint("Dán chỉnh sửa", DEVELOP_COMMANDS.paste)}
           className="flex-1 rounded-md border border-neutral-700/70 py-1.5 text-[12.5px] text-neutral-300 transition-colors hover:border-neutral-500 hover:bg-neutral-800 hover:text-white disabled:opacity-35 disabled:hover:bg-transparent"
         >
           Dán

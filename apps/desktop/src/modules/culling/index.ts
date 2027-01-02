@@ -8,5 +8,5 @@ export { CullingBar, type CullingBarProps } from "./components/culling-bar";
 export { FlagBadge, type FlagBadgeProps } from "./components/flag-badge";
 export { useCullingOverview, useScoreMap } from "./hooks/use-culling";
 export { explainParts, explainSuggestion, scorePoints } from "./lib/reasons";
-export { BURST_SHORTCUTS } from "./lib/shortcuts";
+export { BURST_SHORTCUTS, FLAG_COMMANDS } from "./lib/shortcuts";
 export type { PhotoScore } from "./types";

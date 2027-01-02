@@ -1,6 +1,6 @@
 /**
  * @module app/routes/settings-page
- * Route `/settings`: ghép các khối của module `settings` và lối vào bảng phím tắt.
+ * Route `/settings`: ghép các khối của module `settings` và lối vào xem, đổi phím tắt.
  */
 import { Button, Page, PanelCard } from "@/core/ui";
 import { AiPanel, AppInfoPanel, ProjectSettingsPanel } from "@/modules/settings";
@@ -16,13 +16,16 @@ export function SettingsPage() {
       <PanelCard
         icon="keyboard"
         title="Phím tắt"
-        description="Làm nhanh hơn bằng bàn phím khi chọn và chỉnh ảnh."
+        description="Làm nhanh hơn bằng bàn phím khi chọn và chỉnh ảnh. Phím nào chưa quen tay thì đổi được."
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <span className="text-neutral-300">Bấm ? ở bất kỳ màn nào để mở bảng phím tắt.</span>
-          <Button icon="keyboard" onClick={() => openShortcuts(true)}>
-            Xem phím tắt
-          </Button>
+          <div className="flex gap-2">
+            <Button icon="keyboard" onClick={() => openShortcuts(true)}>
+              Xem phím tắt
+            </Button>
+            <Button onClick={() => openShortcuts(true, true)}>Đổi phím</Button>
+          </div>
         </div>
       </PanelCard>
       <AppInfoPanel />

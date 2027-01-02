@@ -4,11 +4,14 @@
  * Từng vùng (`M`). Bấm để mở, bấm lại để xong. Tuỳ chọn của công cụ đang mở hiện ở đầu phần cuộn bên dưới. Chấm màu: ảnh này đã dùng công cụ đó.
  */
 import { localOf, retouchOf } from "@photo-auto/gl-pipeline";
+import { useKeyHints } from "@/core/hotkeys";
 import { Icon, type IconName } from "@/core/ui";
+import { DEVELOP_COMMANDS } from "../lib/shortcuts";
 import { useDevelopStore } from "../store/develop.store";
 
 /** Hàng nút công cụ. `ready`: đã có ảnh để làm việc. */
 export function ToolStrip({ ready }: { ready: boolean }) {
+  const { hint } = useKeyHints();
   const ops = useDevelopStore((s) => retouchOf(s.recipe));
   const cropped = useDevelopStore((s) => s.recipe.crop !== null);
   const cropMode = useDevelopStore((s) => s.cropMode);
@@ -36,7 +39,7 @@ export function ToolStrip({ ready }: { ready: boolean }) {
       <ToolButton
         icon="crop"
         label="Cắt"
-        title={`Cắt và xoay ảnh (R)${cropped ? "\nẢnh này đã cắt" : ""}`}
+        title={`${hint("Cắt và xoay ảnh", DEVELOP_COMMANDS.crop)}${cropped ? "\nẢnh này đã cắt" : ""}`}
         active={cropMode}
         used={cropped}
         disabled={!ready}
@@ -45,7 +48,7 @@ export function ToolStrip({ ready }: { ready: boolean }) {
       <ToolButton
         icon="eraser"
         label="Xoá vật"
-        title={`Xoá vật thể thừa (Q)${erased > 0 ? `\nĐã xoá ${erased} vùng` : ""}`}
+        title={`${hint("Xoá vật thể thừa", DEVELOP_COMMANDS.retouch)}${erased > 0 ? `\nĐã xoá ${erased} vùng` : ""}`}
         active={retouchMode}
         used={erased > 0}
         busy={busy && erased > 0 && !waistMode}
@@ -55,7 +58,7 @@ export function ToolStrip({ ready }: { ready: boolean }) {
       <ToolButton
         icon="waist"
         label="Bóp eo"
-        title={`Bóp eo (W)${waists > 0 ? `\nĐã bóp ${waists} chỗ` : ""}`}
+        title={`${hint("Bóp eo", DEVELOP_COMMANDS.waist)}${waists > 0 ? `\nĐã bóp ${waists} chỗ` : ""}`}
         active={waistMode}
         used={waists > 0}
         busy={busy && waists > 0 && !retouchMode}
@@ -65,7 +68,7 @@ export function ToolStrip({ ready }: { ready: boolean }) {
       <ToolButton
         icon="local"
         label="Từng vùng"
-        title={`Chỉnh riêng người, nền hoặc một chỗ trong ảnh (M)${areas > 0 ? `\nĐang có ${areas} vùng` : ""}`}
+        title={`${hint("Chỉnh riêng người, nền hoặc một chỗ trong ảnh", DEVELOP_COMMANDS.local)}${areas > 0 ? `\nĐang có ${areas} vùng` : ""}`}
         active={localMode}
         used={areas > 0}
         busy={finding}

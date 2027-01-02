@@ -17,7 +17,7 @@ Phần không dùng React của module Develop. Chỉ `auto-edit.ts` dùng store
 | `photo-source.ts` | Đọc hai nguồn hình của một ảnh: JPEG xem trước và ảnh làm việc từ `FrameServer`; `loadSkin` tải bản đồ da, `loadPerson` tải mask người, `loadRetouch` tải các vùng đã xoá vật thể |
 | `photo-images.ts` | `PhotoImages`: giữ hình trên GPU, tải theo thứ tự ưu tiên, giới hạn bộ nhớ; giữ bản đồ da kèm trạng thái (`SkinStatus`) và mask người (`PersonStatus`) của từng ảnh, và dán các vùng đã xoá vật thể (`RetouchStatus`): kết quả về trễ thì bỏ |
 | `motion.ts` | Người dùng có bật giảm chuyển động hay không |
-| `shortcuts.ts` | Mô tả phím tắt của Chỉnh màu và các công cụ Cắt, Xoá vật thể, Bóp eo, Chỉnh từng vùng cho bảng phím tắt |
+| `shortcuts.ts` | Lệnh và phím mặc định của Chỉnh màu và các công cụ Cắt, Xoá vật thể, Bóp eo, Chỉnh từng vùng; phím đóng công cụ luôn là phím mở nó |
 
 ## Phụ thuộc
 

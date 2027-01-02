@@ -16,7 +16,7 @@ Khi đã có ảnh phân tích, thanh **lọc tự động** (module `culling`) 
 
 | Đường dẫn | Vai trò |
 | --- | --- |
-| `index.ts` | Public API: xuất `LibraryWorkspace` (nhận `onExport`), `LIBRARY_SHORTCUTS` và các kiểu domain |
+| `index.ts` | Public API: xuất `LibraryWorkspace` (nhận `onExport`), `LIBRARY_SHORTCUTS`, `LIBRARY_COMMANDS` và các kiểu domain |
 | `types/index.ts` | Kiểu dữ liệu khớp JSON camelCase từ `pa-catalog`, `pa-jobs`, `pa-desktop` |
 | `api/library.keys.ts` | Khoá React Query cho dự án, thư mục nguồn, lưới ảnh, ứng viên sidecar, phân tích AI |
 | `api/library.api.ts` | Hàm gọi lệnh Tauri qua `@/core/ipc` |
@@ -26,12 +26,12 @@ Khi đã có ảnh phân tích, thanh **lọc tự động** (module `culling`) 
 | `api/cameras.api.ts` | Lệnh đọc thân máy và chỉnh lệch giờ |
 | `store/library.store.ts` | State UI cục bộ (Zustand): bộ lọc, vùng chọn, ảnh đang xem lớn, cỡ ô, tiến độ nhập, số lần nhập xong và trạng thái bỏ qua lời nhắc sidecar |
 | `hooks/use-library.ts` | Hook React Query + lắng nghe event `jobs:event` để cập nhật tiến độ và lưới ảnh (chỉ tính nhóm job nhập, không tính job xuất hay đo), ghi nhận job nhập xong; đổi dự án; `useSidecarCandidates`, `useRestoreSidecars` |
-| `hooks/use-library-shortcuts.ts` | Phím tắt (`P`/`X`/`U`, `0`–`5`, `6`–`9`, `Shift+0`, mũi tên, `Space`/`Enter`, `Esc`) |
+| `hooks/use-library-shortcuts.ts` | Bắt phím: cờ, sao, nhãn, mở ảnh (đổi được, xem `lib/shortcuts.ts`); mũi tên, `Space`/`Enter`, `Esc` cố định |
 | `hooks/use-collections.ts` | Hook bộ sưu tập: danh sách, lưu, bỏ ảnh, xoá, tìm theo mã |
 | `hooks/use-client-photos.ts` | Tìm ảnh gốc lần lượt cho nhiều ảnh khách gửi, dừng và chạy tiếp được |
 | `hooks/use-cameras.ts` | Hook thân máy: danh sách, lưu độ lệch giờ |
 | `hooks/use-analysis.ts` | Hook tiến độ (đọc mỗi giây khi còn ảnh chờ), bắt đầu/dừng, kết quả một ảnh |
-| `lib/shortcuts.ts` | Mô tả phím tắt cho bảng phím tắt; sửa cùng `hooks/use-library-shortcuts.ts` |
+| `lib/shortcuts.ts` | Lệnh và phím mặc định của Thư viện |
 | `lib/clock.ts` | Khoá thân máy, đọc và viết độ lệch giờ |
 | `lib/format.ts` | Định dạng tên file, tốc độ màn trập, bảng màu nhãn |
 | `components/library-workspace.tsx` | Component gốc ghép toàn bộ màn hình Thư viện |

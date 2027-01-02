@@ -1,14 +1,15 @@
 /**
  * @module modules/culling/components/burst-review
  * Màn duyệt một nhóm chụp liên tiếp: xem các ảnh cạnh nhau kèm điểm và lý do, đổi cờ, sang nhóm
- * khác. Phím: ←/→ chọn ảnh, ↑/↓ đổi nhóm, `Space` xem một ảnh/cả nhóm, `P`/`X`/`U` gắn cờ,
- * `K` chỉ giữ ảnh đang chọn, `Esc` đóng.
+ * khác. Phím: ←/→ chọn ảnh, ↑/↓ đổi nhóm, `Esc` đóng; các lệnh còn lại đổi phím được, xem `lib/shortcuts`.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { type Command, hasModifier, pressed, useKeyHints } from "@/core/hotkeys";
 import { paAssetUrl } from "@/core/ipc";
 import { Button, IconButton, Kbd } from "@/core/ui";
 import { useBurst, useCullingOverview, useScoreMap } from "../hooks/use-culling";
 import { explainParts, explainSuggestion, scorePoints } from "../lib/reasons";
+import { BURST_COMMANDS } from "../lib/shortcuts";
 import type { BurstPhoto, CullingFlag } from "../types";
 import { FlagBadge } from "./flag-badge";
 
@@ -37,6 +38,7 @@ export function BurstReview({ burstId, onChangeBurst, onClose, onSetFlag }: Burs
   const photos = useMemo(() => data?.photos ?? [], [data]);
   const [pickedActive, setActive] = useState<number | null>(null);
   const [single, setSingle] = useState(false);
+  const { hint, keyOf } = useKeyHints();
 
   /** Mọi nhóm theo id (id = ảnh đầu nhóm, nên gần đúng thứ tự nhập). */
   const burstIds = useMemo(() => {
@@ -62,7 +64,6 @@ export function BurstReview({ burstId, onChangeBurst, onClose, onSetFlag }: Burs
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
       const index = photos.findIndex((p) => p.id === active?.id);
       const move = (delta: number) => {
         const next = photos[index + delta];
@@ -75,21 +76,24 @@ export function BurstReview({ burstId, onChangeBurst, onClose, onSetFlag }: Burs
       const flag = (f: CullingFlag) => {
         if (active) onSetFlag([active.id], f);
       };
-      const actions: Record<string, () => void> = {
-        arrowleft: () => move(-1),
-        arrowright: () => move(1),
-        arrowup: () => jump(-1),
-        arrowdown: () => jump(1),
-        " ": () => setSingle((v) => !v),
-        p: () => flag("pick"),
-        x: () => flag("reject"),
-        u: () => flag("none"),
-        k: () => {
+      const actions: Record<keyof typeof BURST_COMMANDS, () => void> = {
+        pick: () => flag("pick"),
+        reject: () => flag("reject"),
+        none: () => flag("none"),
+        keepOnly: () => {
           if (active) keepOnly(active);
         },
-        escape: onClose,
+        single: () => setSingle((v) => !v),
       };
-      const action = actions[e.key.toLowerCase()];
+      const fixed: Record<string, () => void> = {
+        ArrowLeft: () => move(-1),
+        ArrowRight: () => move(1),
+        ArrowUp: () => jump(-1),
+        ArrowDown: () => jump(1),
+        Escape: onClose,
+      };
+      const command = pressed(e, BURST_COMMANDS);
+      const action = command ? actions[command] : hasModifier(e) ? undefined : fixed[e.key];
       if (!action) return;
       e.preventDefault();
       action();
@@ -131,7 +135,10 @@ export function BurstReview({ burstId, onChangeBurst, onClose, onSetFlag }: Burs
               variant="primary"
               icon="check"
               onClick={() => keepOnly(active)}
-              title="Giữ ảnh đang chọn và loại mọi ảnh còn lại trong nhóm (K)"
+              title={hint(
+                "Giữ ảnh đang chọn và loại mọi ảnh còn lại trong nhóm",
+                BURST_COMMANDS.keepOnly,
+              )}
             >
               Chỉ giữ ảnh này
             </Button>
@@ -198,24 +205,25 @@ export function BurstReview({ burstId, onChangeBurst, onClose, onSetFlag }: Burs
       </div>
 
       <footer className="bg-panel flex flex-wrap items-center gap-x-5 gap-y-1 px-4 py-2 text-[13px] text-neutral-400">
-        {HINTS.map(([keys, label]) => (
-          <span key={label} className="flex items-center gap-1.5">
-            {keys.map((k) => (
-              <Kbd key={k}>{k}</Kbd>
-            ))}
-            {label}
-          </span>
-        ))}
+        {HINTS.map(([sources, label]) => {
+          const keys = sources.map((k) => (typeof k === "string" ? k : keyOf(k)));
+          return keys.includes(null) ? null : (
+            <span key={label} className="flex items-center gap-1.5">
+              {keys.map((k) => (k ? <Kbd key={k}>{k}</Kbd> : null))}
+              {label}
+            </span>
+          );
+        })}
       </footer>
     </div>
   );
 }
 
-/** Các phím hay dùng nhất, nhắc ở chân màn. */
-const HINTS: ReadonlyArray<[ReadonlyArray<string>, string]> = [
-  [["P"], "Giữ"],
-  [["X"], "Loại"],
-  [["K"], "Chỉ giữ ảnh này"],
+/** Các phím hay dùng nhất, nhắc ở chân màn: lệnh, hoặc các phím cố định. */
+const HINTS: ReadonlyArray<[ReadonlyArray<string | Command>, string]> = [
+  [[BURST_COMMANDS.pick], "Giữ"],
+  [[BURST_COMMANDS.reject], "Loại"],
+  [[BURST_COMMANDS.keepOnly], "Chỉ giữ ảnh này"],
   [["←", "→"], "Chọn ảnh"],
   [["↑", "↓"], "Đổi nhóm"],
   [["?"], "Mọi phím tắt"],

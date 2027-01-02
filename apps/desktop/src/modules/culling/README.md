@@ -17,7 +17,7 @@ Module AI Culling (W2): từ ảnh đã phân tích, gom ảnh chụp liên ti�
 | `lib/reasons.ts` | Diễn giải điểm và lý do bằng tiếng Việt |
 | `components/culling-bar.tsx` | Bước lọc tự động kèm "độ nghiêm" và nút duyệt nhóm |
 | `components/flag-badge.tsx` | Huy hiệu giữ/loại, phân biệt người dùng chọn và AI gợi ý |
-| `lib/shortcuts.ts` | Mô tả phím tắt màn duyệt nhóm |
+| `lib/shortcuts.ts` | Lệnh và phím mặc định của màn duyệt nhóm; `FLAG_COMMANDS` (gắn cờ) dùng chung với Thư viện |
 | `components/burst-review.tsx` | Màn duyệt một nhóm, có phím tắt |
 
 **Phụ thuộc:** `@/core/ipc`, `@/core/ui`. **Được dùng bởi:** `modules/library`.

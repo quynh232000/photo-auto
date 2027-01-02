@@ -42,8 +42,8 @@ import {
   useRef,
   useState,
 } from "react";
+import { isTyping, pressed, sliderOwns } from "@/core/hotkeys";
 import { deepEqual } from "@/core/lib/deep-equal";
-import { isTyping } from "@/core/lib/shortcuts";
 import { Button } from "@/core/ui";
 import { prepareRetouch } from "../api/develop.api";
 import { useCropKeys } from "../hooks/use-crop-keys";
@@ -57,6 +57,7 @@ import { useZoom } from "../hooks/use-zoom";
 import { quarterOf, rotatedBounds, type Size, viewCrop } from "../lib/crop-geometry";
 import { PERSON_IDLE, RETOUCH_IDLE, SKIN_IDLE } from "../lib/photo-images";
 import type { PhotoSource } from "../lib/photo-source";
+import { DEVELOP_COMMANDS } from "../lib/shortcuts";
 import { useDevelopStore } from "../store/develop.store";
 import { CompareSplit } from "./compare-split";
 import { CropOverlay } from "./crop-overlay";
@@ -359,16 +360,18 @@ export function DevelopCanvas({ sources, sourceSize, problem }: DevelopCanvasPro
     if (beforeMode) toggleBeforeMode();
   };
   const onKeyDown = useEffectEvent((e: KeyboardEvent) => {
-    if (cropMode || isTyping(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
-    const action = {
-      z: () => zoom.toggle(),
-      y: tool === null ? toggleSplit : undefined,
-      r: live ? enterCrop : undefined,
-      q: live ? enterRetouch : undefined,
-      w: live ? enterWaist : undefined,
-      m: live ? enterLocal : undefined,
-      i: live ? enterWhite : undefined,
-    }[e.key.toLowerCase()];
+    if (cropMode || isTyping(e.target) || sliderOwns(e)) return;
+    const actions: Partial<Record<keyof typeof DEVELOP_COMMANDS, () => void>> = {
+      zoom: () => zoom.toggle(),
+      split: tool === null ? toggleSplit : undefined,
+      crop: live ? enterCrop : undefined,
+      retouch: live ? enterRetouch : undefined,
+      waist: live ? enterWaist : undefined,
+      local: live ? enterLocal : undefined,
+      white: live ? enterWhite : undefined,
+    };
+    const command = pressed(e, DEVELOP_COMMANDS);
+    const action = command ? actions[command] : undefined;
     if (!action) return;
     e.preventDefault();
     action();

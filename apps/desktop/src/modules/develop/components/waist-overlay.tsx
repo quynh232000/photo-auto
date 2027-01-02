@@ -6,9 +6,11 @@
  */
 import type { CropRect, RetouchOp, WaistOp } from "@photo-auto/gl-pipeline";
 import { type PointerEvent, useMemo, useRef, useState } from "react";
+import { useKeyHints } from "@/core/hotkeys";
 import type { LinePart, WaistLine } from "../hooks/use-waist-line";
 import type { Size } from "../lib/crop-geometry";
 import { type Point, viewTransform } from "../lib/retouch-geometry";
+import { TOOL_COMMANDS } from "../lib/shortcuts";
 import { type Line, lineOf, middleOf, outlineOf } from "../lib/waist-geometry";
 import { useDevelopStore } from "../store/develop.store";
 import { ActionButton, Pin } from "./retouch-overlay";
@@ -231,6 +233,7 @@ function LineShape({ line, reach }: { line: Line; reach: number | undefined }) {
 
 /** Các nút của đường đang chọn, đặt cố định dưới vùng xem; kèm lời nhắc khi mép người không rõ. */
 export function WaistActions({ ops }: { ops: readonly WaistOp[] }) {
+  const { hint } = useKeyHints();
   const selected = useDevelopStore((s) => s.retouchSelected);
   const unclear = useDevelopStore((s) => s.retouchStatus.unclear);
   const removeRetouch = useDevelopStore((s) => s.removeRetouch);
@@ -246,7 +249,7 @@ export function WaistActions({ ops }: { ops: readonly WaistOp[] }) {
         ) : null}
         <ActionButton
           icon="undo"
-          title="Trả eo về như cũ (Delete)"
+          title={hint("Trả eo về như cũ", TOOL_COMMANDS.remove)}
           onClick={() => removeRetouch(op.id)}
         >
           Bỏ bóp eo

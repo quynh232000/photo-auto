@@ -9,8 +9,10 @@
  */
 import { useEffect } from "react";
 import { useNavigate } from "react-router";
+import { hasModifier, pressed } from "@/core/hotkeys";
+import { FLAG_COMMANDS } from "@/modules/culling";
+import { LABEL_COMMANDS, LIBRARY_COMMANDS, RATING_COMMANDS } from "../lib/shortcuts";
 import { useLibraryStore } from "../store/library.store";
-import type { ColorLabel, Flag } from "../types";
 import { useSetColorLabel, useSetFlag, useSetRating } from "./use-library";
 
 /** Kiểm tra sự kiện bàn phím có đang xảy ra trong ô nhập liệu hay không. */
@@ -21,12 +23,8 @@ function isEditableTarget(target: EventTarget | null): boolean {
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
 }
 
-const KEY_TO_LABEL: Record<string, ColorLabel> = {
-  "6": "red",
-  "7": "yellow",
-  "8": "green",
-  "9": "blue",
-};
+/** Lệnh gắn cờ, xem và mở ảnh; gắn sao và nhãn tra riêng vì tên của chúng là giá trị cần gắn. */
+const COMMANDS = { ...FLAG_COMMANDS, ...LIBRARY_COMMANDS };
 
 /**
  * Gắn phím tắt cho màn hình Thư viện. Nghỉ khi màn duyệt nhóm đang mở (màn đó có phím riêng).
@@ -50,7 +48,7 @@ export function useLibraryShortcuts(
     if (!enabled) return;
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (isEditableTarget(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (isEditableTarget(e.target)) return;
 
       const state = useLibraryStore.getState();
       if (state.burstReviewId !== null) return;
@@ -64,9 +62,10 @@ export function useLibraryShortcuts(
               : [];
 
       const key = e.key;
-      const lower = key.toLowerCase();
 
-      if (key === "Escape") {
+      const plain = !hasModifier(e);
+
+      if (plain && key === "Escape") {
         if (state.loupePhotoId !== null) {
           state.setLoupePhotoId(null);
         } else {
@@ -75,22 +74,10 @@ export function useLibraryShortcuts(
         return;
       }
 
-      if (key === " " || key === "Enter") {
-        if (orderedIds.length === 0) return;
-        e.preventDefault();
-        if (state.loupePhotoId !== null) {
-          state.setLoupePhotoId(null);
-        } else {
-          const targetId = state.activeId ?? state.selectedIds[0] ?? orderedIds[0];
-          if (targetId !== undefined) {
-            state.selectSingle(targetId);
-            state.setLoupePhotoId(targetId);
-          }
-        }
-        return;
-      }
-
-      if (key === "ArrowRight" || key === "ArrowLeft" || key === "ArrowDown" || key === "ArrowUp") {
+      if (
+        plain &&
+        (key === "ArrowRight" || key === "ArrowLeft" || key === "ArrowDown" || key === "ArrowUp")
+      ) {
         if (orderedIds.length === 0) return;
         e.preventDefault();
         const currentId = state.loupePhotoId ?? state.activeId ?? orderedIds[0];
@@ -114,9 +101,26 @@ export function useLibraryShortcuts(
         return;
       }
 
+      const command = pressed(e, COMMANDS);
+
+      if (command === "loupe") {
+        if (orderedIds.length === 0) return;
+        e.preventDefault();
+        if (state.loupePhotoId !== null) {
+          state.setLoupePhotoId(null);
+        } else {
+          const targetId = state.activeId ?? state.selectedIds[0] ?? orderedIds[0];
+          if (targetId !== undefined) {
+            state.selectSingle(targetId);
+            state.setLoupePhotoId(targetId);
+          }
+        }
+        return;
+      }
+
       if (targets.length === 0) return;
 
-      if (lower === "d") {
+      if (command === "develop") {
         const targetId = state.loupePhotoId ?? state.activeId ?? state.selectedIds[0];
         if (targetId !== undefined) {
           e.preventDefault();
@@ -126,7 +130,7 @@ export function useLibraryShortcuts(
         return;
       }
 
-      if (lower === "g") {
+      if (command === "burst") {
         const targetId = state.loupePhotoId ?? state.activeId ?? state.selectedIds[0];
         const burstId = targetId !== undefined ? burstOf(targetId) : null;
         if (burstId !== null) {
@@ -137,27 +141,21 @@ export function useLibraryShortcuts(
         return;
       }
 
-      if (lower === "p" || lower === "x" || lower === "u") {
+      if (command) {
         e.preventDefault();
-        const flag: Flag = lower === "p" ? "pick" : lower === "x" ? "reject" : "none";
-        setFlagMut.mutate({ ids: targets, flag });
+        setFlagMut.mutate({ ids: targets, flag: command });
         return;
       }
 
-      if (e.shiftKey && (key === ")" || key === "0")) {
+      const rating = pressed(e, RATING_COMMANDS);
+      if (rating) {
         e.preventDefault();
-        setLabelMut.mutate({ ids: targets, label: "none" });
+        setRatingMut.mutate({ ids: targets, rating: Number(rating) });
         return;
       }
 
-      if (!e.shiftKey && key >= "0" && key <= "5") {
-        e.preventDefault();
-        setRatingMut.mutate({ ids: targets, rating: Number(key) });
-        return;
-      }
-
-      const label = KEY_TO_LABEL[key];
-      if (!e.shiftKey && label) {
+      const label = pressed(e, LABEL_COMMANDS);
+      if (label) {
         e.preventDefault();
         setLabelMut.mutate({ ids: targets, label });
       }

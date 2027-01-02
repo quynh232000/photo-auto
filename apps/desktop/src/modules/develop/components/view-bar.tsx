@@ -5,10 +5,12 @@
  * phóng to được nên chỉ thay phần so sánh bằng gợi ý phím.
  */
 import type { ReactNode } from "react";
+import { type Command, useKeyHints } from "@/core/hotkeys";
 import { Kbd } from "@/core/ui";
 import type { DrawTool } from "../hooks/use-retouch-keys";
 import type { ZoomControl } from "../hooks/use-zoom";
 import type { Size } from "../lib/crop-geometry";
+import { CROP_COMMANDS, DEVELOP_COMMANDS, TOOL_COMMANDS } from "../lib/shortcuts";
 
 /** Thuộc tính của {@link ViewBar}. */
 export interface ViewBarProps {
@@ -53,6 +55,7 @@ export function ViewBar({
   sweeping,
   onToggleSweeping,
 }: ViewBarProps) {
+  const { hint } = useKeyHints();
   return (
     <div className="bg-panel flex h-8 shrink-0 items-center gap-2 border-t border-black/40 px-3 text-[12px]">
       <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
@@ -69,7 +72,7 @@ export function ViewBar({
             <BarButton
               active={before}
               onClick={onToggleBefore}
-              title="Xem toàn ảnh trước khi chỉnh (\)"
+              title={hint("Xem toàn ảnh trước khi chỉnh", DEVELOP_COMMANDS.before)}
             >
               <BarIcon>
                 <rect x="2" y="3" width="12" height="10" rx="1" />
@@ -81,7 +84,7 @@ export function ViewBar({
             <BarButton
               active={split}
               onClick={onToggleSplit}
-              title="Thanh quét so sánh Trước/Sau (Y)"
+              title={hint("Thanh quét so sánh Trước/Sau", DEVELOP_COMMANDS.split)}
             >
               <BarIcon>
                 <path d="M8 1.5v13" />
@@ -110,13 +113,17 @@ export function ViewBar({
       </div>
 
       <div className={cropping ? "hidden" : "flex items-center gap-0.5"}>
-        <ZoomButton active={zoom.zoom === "fit"} onClick={zoom.toFit} title="Vừa khung (Z)">
+        <ZoomButton
+          active={zoom.zoom === "fit"}
+          onClick={zoom.toFit}
+          title={hint("Vừa khung", DEVELOP_COMMANDS.zoom)}
+        >
           Vừa
         </ZoomButton>
         <ZoomButton
           active={zoom.zoom === 1}
           onClick={zoom.toActual}
-          title="100% điểm ảnh làm việc (Z)"
+          title={hint("100% điểm ảnh làm việc", DEVELOP_COMMANDS.zoom)}
         >
           1:1
         </ZoomButton>
@@ -153,48 +160,49 @@ export function ViewBar({
   );
 }
 
-const CROP_KEYS = [
+/** Phím nhắc khi mở một công cụ: phím cố định, hoặc lệnh đổi phím được; kèm việc nó làm. */
+type ToolHint = readonly [string | Command, string];
+
+const CROP_KEYS: ReadonlyArray<ToolHint> = [
   ["Enter", "xong"],
   ["Esc", "huỷ"],
-  ["X", "đảo hướng"],
-  ["O", "lưới"],
-] as const;
+  [CROP_COMMANDS.swap, "đảo hướng"],
+  [CROP_COMMANDS.guide, "lưới"],
+];
 
-const RETOUCH_KEYS = [
+const RETOUCH_KEYS: ReadonlyArray<ToolHint> = [
   ["Shift", "tô nhiều nét"],
   ["Enter", "xong"],
   ["Space", "kéo ảnh"],
-] as const;
+];
 
-const WAIST_KEYS = [
+const WAIST_KEYS: ReadonlyArray<ToolHint> = [
   ["Enter", "xong"],
-  ["Del", "bỏ đường đang chọn"],
+  [TOOL_COMMANDS.remove, "bỏ đường đang chọn"],
   ["Space", "kéo ảnh"],
-] as const;
+];
 
-const LOCAL_KEYS = [
+const LOCAL_KEYS: ReadonlyArray<ToolHint> = [
   ["Enter", "xong"],
-  ["H", "tô đỏ vùng"],
-  ["Del", "bỏ vùng đang chọn"],
+  [TOOL_COMMANDS.marks, "tô đỏ vùng"],
+  [TOOL_COMMANDS.remove, "bỏ vùng đang chọn"],
   ["Space", "kéo ảnh"],
-] as const;
+];
 
 /** Tên công cụ đang mở và các phím chính của nó; phím nào không đủ chỗ thì ẩn hẳn, không cắt cụt. */
-function ToolHints({
-  title,
-  keys,
-}: {
-  title: string;
-  keys: ReadonlyArray<readonly [string, string]>;
-}) {
+function ToolHints({ title, keys }: { title: string; keys: ReadonlyArray<ToolHint> }) {
+  const { keyOf } = useKeyHints();
   return (
     <span className="flex h-6 flex-wrap items-center gap-x-4 gap-y-2 overflow-hidden whitespace-nowrap text-neutral-400">
       <span className="bg-lamp-500/15 text-lamp-300 rounded px-2 py-0.5 font-medium">{title}</span>
-      {keys.map(([key, label]) => (
-        <span key={key} className="flex items-center gap-1.5">
-          <Kbd>{key}</Kbd> {label}
-        </span>
-      ))}
+      {keys.map(([source, label]) => {
+        const key = typeof source === "string" ? source : keyOf(source);
+        return key ? (
+          <span key={label} className="flex items-center gap-1.5">
+            <Kbd>{key}</Kbd> {label}
+          </span>
+        ) : null;
+      })}
     </span>
   );
 }

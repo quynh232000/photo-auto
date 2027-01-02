@@ -5,10 +5,12 @@
  */
 import { type ReactNode, useState } from "react";
 import { useNavigate } from "react-router";
+import { useKeyHints } from "@/core/hotkeys";
 import { Button, Icon, Segmented, TileSizeSlider } from "@/core/ui";
 import type { Balance } from "../hooks/use-balance";
 import type { SceneActions } from "../hooks/use-normalize";
 import { count, failedText, referenceText } from "../lib/labels";
+import { SCENE_COMMANDS } from "../lib/shortcuts";
 import { TILE_SIZE, useNormalizeStore } from "../store/normalize.store";
 import type { NormalizeOverview } from "../types";
 import { MeasureStatus } from "./measure-status";
@@ -25,6 +27,7 @@ export interface NormalizeToolbarProps {
 
 /** Đầu trang của màn Cảnh. */
 export function NormalizeToolbar({ overview, balance, actions }: NormalizeToolbarProps) {
+  const { hint } = useKeyHints();
   const before = useNormalizeStore((s) => s.before);
   const toggleBefore = useNormalizeStore((s) => s.toggleBefore);
   const tileSize = useNormalizeStore((s) => s.tileSize);
@@ -60,8 +63,16 @@ export function NormalizeToolbar({ overview, balance, actions }: NormalizeToolba
             value={before ? "before" : "after"}
             onChange={toggleBefore}
             options={[
-              { value: "before", label: "Trước", title: "Ảnh khi chưa cân (\\)" },
-              { value: "after", label: "Sau", title: "Ảnh sau khi cân (\\)" },
+              {
+                value: "before",
+                label: "Trước",
+                title: hint("Ảnh khi chưa cân", SCENE_COMMANDS.before),
+              },
+              {
+                value: "after",
+                label: "Sau",
+                title: hint("Ảnh sau khi cân", SCENE_COMMANDS.before),
+              },
             ]}
           />
           <div className="flex items-center gap-1.5">

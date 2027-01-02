@@ -7,9 +7,11 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router";
 import { brand } from "@/core/config";
+import { useKeyHints } from "@/core/hotkeys";
 import { setWindowTitle } from "@/core/ipc";
 import { Icon, type IconName } from "@/core/ui";
 import { ExportDialog, ExportProgressDock } from "@/modules/export";
+import { LIBRARY_COMMANDS } from "@/modules/library";
 import { SkinBatchDock } from "@/modules/skin-batch";
 import { useShortcutsStore } from "./shortcuts/shortcuts.store";
 import { ShortcutsDialog } from "./shortcuts/shortcuts-dialog";
@@ -18,6 +20,7 @@ import { ShortcutsDialog } from "./shortcuts/shortcuts-dialog";
 export function RootLayout() {
   const { pathname } = useLocation();
   const openShortcuts = useShortcutsStore((s) => s.setOpen);
+  const { hint } = useKeyHints();
   /** Ảnh chỉnh gần nhất trong phiên, để mục "Chỉnh màu" quay lại đúng ảnh đó. */
   const [lastDevelop, setLastDevelop] = useState<string | null>(null);
   if (pathname.startsWith("/develop/") && pathname !== lastDevelop) setLastDevelop(pathname);
@@ -46,7 +49,7 @@ export function RootLayout() {
           <RailLink to={lastDevelop} icon="sliders" label="Chỉnh màu" />
         ) : (
           <span
-            title="Chọn một ảnh ở Thư viện rồi bấm D để chỉnh màu"
+            title={hint("Chọn một ảnh ở Thư viện rồi mở để chỉnh màu", LIBRARY_COMMANDS.develop)}
             className={`${RAIL_ITEM} text-neutral-600`}
           >
             <RailContent icon="sliders">Chỉnh màu</RailContent>

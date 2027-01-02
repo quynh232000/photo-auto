@@ -6,6 +6,8 @@
  * Thông số chụp nằm dưới histogram; Trước/Sau và zoom nằm ở thanh dưới ảnh.
  */
 import type { ReactNode } from "react";
+import { useKeyHints } from "@/core/hotkeys";
+import { DEVELOP_COMMANDS } from "../lib/shortcuts";
 
 /** Ẩn/hiện các vùng của workspace. */
 export interface PanelVisibility {
@@ -78,6 +80,7 @@ export function DevelopToolbar({
   onSave,
   onExport,
 }: DevelopToolbarProps) {
+  const { hint } = useKeyHints();
   return (
     <header className="bg-bar flex h-11 shrink-0 items-center gap-2 border-b border-black/50 px-2 text-[12.5px]">
       {/* Trái: quay lại + tên ảnh */}
@@ -103,11 +106,11 @@ export function DevelopToolbar({
       )}
 
       {/* Hoàn tác / Làm lại */}
-      <ToolBtn onClick={onUndo} disabled={!canUndo} title="Hoàn tác (Ctrl+Z)">
+      <ToolBtn onClick={onUndo} disabled={!canUndo} title={hint("Hoàn tác", DEVELOP_COMMANDS.undo)}>
         <path d="M4 6h6a3 3 0 010 6H7" />
         <path d="M6 4L4 6l2 2" />
       </ToolBtn>
-      <ToolBtn onClick={onRedo} disabled={!canRedo} title="Làm lại (Ctrl+Y)">
+      <ToolBtn onClick={onRedo} disabled={!canRedo} title={hint("Làm lại", DEVELOP_COMMANDS.redo)}>
         <path d="M12 6H6a3 3 0 000 6h3" />
         <path d="M10 4l2 2-2 2" />
       </ToolBtn>
@@ -118,7 +121,7 @@ export function DevelopToolbar({
       <ToolBtn
         onClick={() => onTogglePanel("left")}
         active={panels.left}
-        title="Panel trái: Preset, Lịch sử (F7)"
+        title={hint("Panel trái: Preset, Lịch sử", DEVELOP_COMMANDS.leftPanel)}
       >
         <rect x="2" y="3" width="12" height="10" rx="1" />
         <path d="M6 3v10" />
@@ -126,7 +129,7 @@ export function DevelopToolbar({
       <ToolBtn
         onClick={() => onTogglePanel("filmstrip")}
         active={panels.filmstrip}
-        title="Filmstrip (F6)"
+        title={hint("Filmstrip", DEVELOP_COMMANDS.filmstrip)}
       >
         <rect x="2" y="3" width="12" height="10" rx="1" />
         <path d="M2 10h12" />
@@ -134,7 +137,7 @@ export function DevelopToolbar({
       <ToolBtn
         onClick={() => onTogglePanel("right")}
         active={panels.right}
-        title="Panel phải: công cụ chỉnh (F8)"
+        title={hint("Panel phải: công cụ chỉnh", DEVELOP_COMMANDS.rightPanel)}
       >
         <rect x="2" y="3" width="12" height="10" rx="1" />
         <path d="M10 3v10" />
@@ -170,7 +173,7 @@ export function DevelopToolbar({
       <button
         type="button"
         onClick={onExport}
-        title="Xuất ảnh (Ctrl+Shift+E)"
+        title={hint("Xuất ảnh", DEVELOP_COMMANDS.export)}
         className="bg-lamp-400 hover:bg-lamp-300 flex items-center gap-1.5 rounded-md px-3 py-1 text-[12.5px] font-medium text-neutral-950 transition-colors"
       >
         <svg

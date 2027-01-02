@@ -6,6 +6,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
+import { useKeyHints } from "@/core/hotkeys";
 import { getCopiedRecipe, subscribeRecipeClipboard } from "@/core/lib/recipe-clipboard";
 import { Button, IconButton } from "@/core/ui";
 import { SkinBatchDialog } from "@/modules/skin-batch";
@@ -16,6 +17,7 @@ import {
   useSaveToCollection,
 } from "../hooks/use-collections";
 import { photoCameraKey } from "../lib/clock";
+import { LIBRARY_COMMANDS } from "../lib/shortcuts";
 import { useLibraryStore } from "../store/library.store";
 import type { Photo } from "../types";
 import { CameraClockDialog } from "./camera-clock-dialog";
@@ -32,6 +34,7 @@ export interface SelectionBarProps {
 
 /** Thanh thao tác cho vùng chọn; ẩn khi chưa chọn ảnh nào. */
 export function SelectionBar({ photos }: SelectionBarProps) {
+  const { hint } = useKeyHints();
   const navigate = useNavigate();
   const selectedIds = useLibraryStore((s) => s.selectedIds);
   const activeId = useLibraryStore((s) => s.activeId);
@@ -217,7 +220,7 @@ export function SelectionBar({ photos }: SelectionBarProps) {
           </Button>
           <Button
             icon="sliders"
-            title="Chỉnh màu (D)"
+            title={hint("Chỉnh màu", LIBRARY_COMMANDS.develop)}
             className="bg-neutral-700 hover:bg-neutral-600"
             onClick={() => void navigate(`/develop/${target}`)}
           >

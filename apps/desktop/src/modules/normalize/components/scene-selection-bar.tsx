@@ -3,8 +3,11 @@
  * Thanh thao tác nổi dưới lưới, hiện khi có ảnh được chọn: chia lại cảnh quanh các ảnh đó (tách, gom
  * riêng, chuyển sang cảnh bên cạnh), lấy ảnh làm màu da chuẩn, hoặc mở ảnh ở Chỉnh màu.
  */
+
+import { useKeyHints } from "@/core/hotkeys";
 import { Button, IconButton } from "@/core/ui";
 import { count } from "../lib/labels";
+import { SCENE_COMMANDS } from "../lib/shortcuts";
 
 /** Thuộc tính của {@link SceneSelectionBar}. */
 export interface SceneSelectionBarProps {
@@ -30,9 +33,14 @@ export interface SceneSelectionBarProps {
 
 /** Thanh thao tác cho vùng chọn. */
 export function SceneSelectionBar(props: SceneSelectionBarProps) {
+  const { hint } = useKeyHints();
   const { selected, busy, onSplit, onExtract, onMovePrevious, onMoveNext } = props;
   const regroup = [
-    ["Tách từ đây", "Ảnh đang trỏ và mọi ảnh sau nó thành cảnh mới (S)", onSplit],
+    [
+      "Tách từ đây",
+      hint("Ảnh đang trỏ và mọi ảnh sau nó thành cảnh mới", SCENE_COMMANDS.split),
+      onSplit,
+    ],
     ["Tách riêng", "Chỉ các ảnh đang chọn thành một cảnh mới", onExtract],
     ["← Cảnh trước", "Chuyển các ảnh đang chọn sang cảnh đứng trước", onMovePrevious],
     ["Cảnh sau →", "Chuyển các ảnh đang chọn sang cảnh đứng sau", onMoveNext],
@@ -66,7 +74,7 @@ export function SceneSelectionBar(props: SceneSelectionBarProps) {
           className="hover:bg-neutral-700"
           title={
             props.onReference
-              ? "Cân mọi cảnh chưa khoá cho da giống ảnh này (R)"
+              ? hint("Cân mọi cảnh chưa khoá cho da giống ảnh này", SCENE_COMMANDS.reference)
               : "Chọn đúng một ảnh, chưa phải ảnh chuẩn, để lấy màu da"
           }
           disabled={busy || !props.onReference}
@@ -76,7 +84,7 @@ export function SceneSelectionBar(props: SceneSelectionBarProps) {
         </Button>
         <IconButton
           icon="sliders"
-          label="Mở ảnh đang trỏ ở Chỉnh màu (D)"
+          label={hint("Mở ảnh đang trỏ ở Chỉnh màu", SCENE_COMMANDS.develop)}
           className="hover:bg-neutral-700"
           onClick={props.onDevelop}
         />

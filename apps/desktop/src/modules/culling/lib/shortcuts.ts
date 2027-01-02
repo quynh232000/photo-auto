@@ -1,30 +1,42 @@
 /**
  * @module modules/culling/lib/shortcuts
- * Mô tả phím tắt của màn duyệt nhóm cho bảng phím tắt. Xử lý phím nằm ở
- * `components/burst-review`.
+ * Phím tắt của màn duyệt nhóm, và các lệnh gắn cờ dùng chung với Thư viện. Xử lý phím nằm ở `components/burst-review`.
  */
-import type { ShortcutScreen } from "@/core/lib/shortcuts";
+import type { Command, ShortcutScreen } from "@/core/hotkeys";
+
+/** Lệnh gắn cờ; Thư viện dùng cùng phím. */
+export const FLAG_COMMANDS = {
+  pick: { id: "photo.pick", label: "Giữ ảnh đang chọn", keys: [["P"]] },
+  reject: { id: "photo.reject", label: "Loại ảnh đang chọn", keys: [["X"]] },
+  none: { id: "photo.unflag", label: "Bỏ cờ", keys: [["U"]] },
+} satisfies Record<string, Command>;
+
+/** Lệnh của màn duyệt nhóm. */
+export const BURST_COMMANDS = {
+  ...FLAG_COMMANDS,
+  keepOnly: { id: "burst.keepOnly", label: "Chỉ giữ ảnh này, loại ảnh còn lại", keys: [["K"]] },
+  single: {
+    id: "burst.single",
+    label: "Xem riêng một ảnh hoặc cả nhóm",
+    keys: [],
+    fixed: [["Space"]],
+  },
+} satisfies Record<string, Command>;
+
+const C = BURST_COMMANDS;
 
 /** Phím tắt của màn duyệt nhóm chụp liên tiếp. */
 export const BURST_SHORTCUTS: ShortcutScreen = {
   id: "burst",
   title: "Duyệt nhóm",
   groups: [
-    {
-      title: "Chọn ảnh",
-      items: [
-        { keys: [["P"]], label: "Giữ ảnh đang chọn" },
-        { keys: [["X"]], label: "Loại ảnh đang chọn" },
-        { keys: [["U"]], label: "Bỏ cờ" },
-        { keys: [["K"]], label: "Chỉ giữ ảnh này, loại ảnh còn lại" },
-      ],
-    },
+    { title: "Chọn ảnh", items: [C.pick, C.reject, C.none, C.keepOnly] },
     {
       title: "Xem và di chuyển",
       items: [
         { keys: [["←"], ["→"]], label: "Chọn ảnh trước, sau" },
         { keys: [["↑"], ["↓"]], label: "Sang nhóm trước, sau" },
-        { keys: [["Space"]], label: "Xem riêng một ảnh hoặc cả nhóm" },
+        C.single,
         { keys: [["Esc"]], label: "Đóng" },
       ],
     },

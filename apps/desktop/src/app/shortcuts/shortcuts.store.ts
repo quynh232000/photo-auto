@@ -8,12 +8,18 @@ import { create } from "zustand";
 interface ShortcutsState {
   /** Đang mở. */
   open: boolean;
-  /** Mở hoặc đóng. */
-  setOpen: (open: boolean) => void;
+  /** Đang ở chế độ đổi phím. */
+  editing: boolean;
+  /** Mở hoặc đóng; `editing`: vào thẳng chế độ đổi phím (mặc định chỉ xem). */
+  setOpen: (open: boolean, editing?: boolean) => void;
+  /** Bật hoặc tắt chế độ đổi phím. */
+  setEditing: (editing: boolean) => void;
 }
 
 /** Store bảng phím tắt. */
 export const useShortcutsStore = create<ShortcutsState>((set) => ({
   open: false,
-  setOpen: (open) => set({ open }),
+  editing: false,
+  setOpen: (open, editing = false) => set({ open, editing }),
+  setEditing: (editing) => set({ editing }),
 }));
