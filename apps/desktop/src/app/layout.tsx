@@ -1,8 +1,8 @@
 /**
  * @module app/layout
  * Khung cửa sổ: thanh điều hướng hẹp bên trái + vùng trang (`<Outlet />`). Đặt tiêu đề cửa sổ
- * theo tên sản phẩm (ADR-11) khi khởi động. Gắn hộp thoại Xuất, bảng phím tắt và cột thẻ nổi (tiến độ
- * xuất, kết quả chỉnh da hàng loạt) để dùng được từ mọi màn.
+ * theo tên sản phẩm (ADR-11) khi khởi động. Gắn hộp thoại Xuất, bảng phím tắt và cột thẻ nổi (kết quả áp chỉnh
+ * sửa và chỉnh da hàng loạt, tiến độ xuất) để dùng được từ mọi màn.
  */
 import { type ReactNode, useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router";
@@ -10,6 +10,7 @@ import { brand } from "@/core/config";
 import { useKeyHints } from "@/core/hotkeys";
 import { setWindowTitle } from "@/core/ipc";
 import { Icon, type IconName } from "@/core/ui";
+import { BatchEditDock } from "@/modules/batch-edit";
 import { ExportDialog, ExportProgressDock } from "@/modules/export";
 import { LIBRARY_COMMANDS } from "@/modules/library";
 import { SkinBatchDock } from "@/modules/skin-batch";
@@ -72,13 +73,10 @@ export function RootLayout() {
         <Outlet />
       </main>
       <ExportDialog />
-      {/* Cột thẻ nổi: chỗ trống giữa các thẻ không chặn chuột của màn bên dưới. Ở Thư viện thì đứng trên thanh thao
-          tác của các ảnh đang chọn. */}
-      <div
-        className={`pointer-events-none fixed right-4 z-40 flex max-h-[80vh] flex-col items-end gap-2 ${
-          pathname.startsWith("/library") ? "bottom-20" : "bottom-4"
-        }`}
-      >
+      {/* Cột thẻ nổi: chỗ trống giữa các thẻ không chặn chuột của màn bên dưới, và đứng tránh các panel mà màn đó đã
+          báo (`useCardInset`). */}
+      <div className="pointer-events-none fixed right-[calc(1rem+var(--card-right,0px))] bottom-[calc(1rem+var(--card-bottom,0px))] z-40 flex max-h-[80vh] flex-col items-end gap-2">
+        <BatchEditDock />
         <SkinBatchDock />
         <ExportProgressDock />
       </div>

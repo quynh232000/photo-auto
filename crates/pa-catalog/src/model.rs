@@ -209,6 +209,16 @@ pub struct Photo {
 }
 
 impl Photo {
+    /// Chiều rộng và chiều cao (px) sau khi xoay ảnh theo EXIF.
+    pub fn upright_size(&self) -> (i64, i64) {
+        // EXIF 5–8 xoay 90°: rộng và cao đổi chỗ so với cảm biến.
+        if self.orientation >= 5 {
+            (self.height, self.width)
+        } else {
+            (self.width, self.height)
+        }
+    }
+
     /// Khoá thân máy (hãng, dòng máy, serial): hai ảnh cùng khoá là cùng một máy chụp. Thiếu serial thì các máy
     /// cùng dòng chung một khoá.
     pub fn camera_key(&self) -> String {

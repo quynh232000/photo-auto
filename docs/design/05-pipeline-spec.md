@@ -248,8 +248,6 @@ Adobe có bằng sáng chế về tạo đường cong nhuộm màu ([US7830548]
 - **Phần chưa làm được** (profile màu, Calibration, Dehaze, Texture, Point Color, Masking, các thanh sáng tối trước 2012) được ghi tên vào preset (`gaps`) và báo cho người dùng.
 - **Nhập lại** một file đã nhập thì thay số trong preset cũ, kể cả preset do bản app trước nhập, chứ không sinh bản trùng. File `.xmp` không có thông số chỉnh màu (sidecar của máy ảnh) bị bỏ qua và báo tên.
 
-**Sao chép chỉnh sửa** mang theo thêm `effects.denoise` nếu ảnh nguồn có khử nhiễu, và các vùng Người và Nền đang chỉnh mà chưa tô cọ, vì mỗi ảnh tự tìm người của nó; chúng thay cho vùng cùng loại ở ảnh nhận. Vùng vẽ tay của ảnh nhận giữ nguyên.
-
 **Migration:** mỗi lần tăng `schema_version` có một hàm `migrate_vN_to_vN+1` thuần, có test. `engine_version` tăng major khi thuật toán làm đổi pixel. Recipe cũ vẫn render bằng nhánh tương thích, ra đúng từng điểm ảnh như trước.
 
 **Hai thế hệ engine:** `1.x` không có nền phơi sáng; `2.x` có nền phơi sáng và đường cong mới (§2, bước 3, 5, 6 và mức nâng của Blacks). Các bước khác giống nhau. Recipe mới tạo mang `2.0.0`. App không bao giờ tự đổi engine của một recipe đang có.
@@ -260,6 +258,40 @@ Adobe có bằng sáng chế về tạo đường cong nhuộm màu ([US7830548]
 - Ảnh chưa chỉnh sáng: sáng bằng JPEG của máy. Ảnh cân dưới 100% nằm giữa JPEG và mức cân.
 - Phần chỉnh của cụm cảnh cũng quy đổi; cụm đã khoá vẫn khoá.
 - Tương phản và màu theo đường cong mới, nên ảnh trong và đậm hơn dù da sáng như cũ.
+
+### 3.1 Mang chỉnh sửa sang ảnh khác
+
+Dán chỉnh sửa, áp cho cả nhóm ảnh và áp preset theo cùng một quy tắc: `EditRecipe::take_parts` ở `pa-color/src/parts.rs`, và `takeParts` ở `modules/develop/lib/parts.ts`. Hai bên phải cho cùng kết quả. Đối chiếu ngày 2027-01-02 trên 4.000 cặp recipe ngẫu nhiên: không ca nào khác.
+
+Recipe chia thành tám phần, người dùng chọn phần nào được mang theo:
+
+| Phần | Gồm | Chọn sẵn |
+| --- | --- | --- |
+| Phơi sáng | `basic.exposure` | có |
+| Cân bằng trắng | `basic.temp_offset`, `basic.tint_offset` | có |
+| Tông sáng tối | `basic.contrast`, `highlights`, `shadows`, `whites`, `blacks`; `tone_curve` | có |
+| Màu sắc | `basic.vibrance`, `basic.saturation`, `hsl`, `grade`, `lut_ref` | có |
+| Hiệu ứng | `effects` | có |
+| Mức da | `skin.smooth`, `skin.even` | không |
+| Vùng Người, Nền | các vùng `person` của `local` đang chỉnh mà chưa tô cọ | không |
+| Khung cắt | `crop` | không |
+
+`normalize`, `engine_version`, `retouch_ops`, `skin.people` và vùng tự vẽ chỉ đúng với chính một ảnh, nên không thuộc phần nào và không bao giờ đi theo. `preset_ref` đi cùng khi mang cả Tông sáng tối lẫn Màu sắc; mang một nửa thì ảnh vẫn tính là theo preset cũ của nó.
+
+Một số phần được sửa lại cho hợp với ảnh nhận:
+
+- **Nhiệt độ:** các ảnh ấm lên bằng nhau tính theo mired (10⁶/K), so với nền `normalize.temp` của từng ảnh. Cùng thêm một số Kelvin thì ảnh dưới đèn vàng đổi màu nhiều hơn hẳn ảnh ngoài trời. Hai ảnh cùng nền thì chép đúng con số.
+- **Khử nhiễu:** chỉ đổi khi nguồn có khử nhiễu, vì nhiễu tuỳ từng ảnh.
+- **Vùng Người, Nền:** thay cho vùng cùng loại ở ảnh nhận, vì mỗi ảnh tự tìm người của nó. Nguồn không có vùng nào như vậy thì giữ nguyên.
+- **Khung cắt:** chỉ sang ảnh cùng chiều và lệch tỉ lệ không quá 1%. Ảnh khác giữ khung của nó, và kết quả nói rõ có mấy ảnh như vậy. Nguồn không cắt thì ảnh nhận cũng bỏ cắt.
+
+**Áp một lượt** (`batch_edit.rs` ở `pa-desktop`, `modules/batch-edit` ở UI): mọi ảnh ghi trong một giao dịch, mỗi ảnh thêm một mục lịch sử; ảnh vốn đã như vậy thì không ghi. Mỗi lượt là một nhóm job `edit` nhớ mục lịch sử nó đã thêm cho từng ảnh, nên dữ liệu để hoàn tác vẫn còn sau khi mở lại app; thẻ kết quả thì chỉ hiện lượt mới nhất của phiên đang mở. Hoàn tác chỉ trả lại các phần đã mang theo; ảnh đã được chỉnh lại ở đúng những phần đó thì giữ nguyên. Áp cho 1.000 ảnh mất khoảng 0,6 s (bản debug, máy dev i5-10300H).
+
+**Chỉnh cùng lúc** (`modules/develop/lib/live-edit.ts`): thao tác trên ảnh đang mở được làm lại trên từng ảnh của nhóm, ở sáu phần đầu của bảng trên.
+
+- Phơi sáng, Nhiệt độ và Ngả màu **đổi thêm cùng một lượng** (Nhiệt độ theo mired), vì mỗi ảnh đang có số riêng. Các số khác **về cùng một số**. Nhấp đúp hoặc Đặt lại thì mọi ảnh về mặc định.
+- Đang kéo thì chỉ tính recipe của những ảnh đang hiện ở dải ảnh; kéo xong hoặc tới lúc lưu mới tính cho cả nhóm. Nhóm 1.000 ảnh kéo mượt như một ảnh: trung vị 16,5 ms một khung hình, P95 44 ms, bằng lúc chỉnh một ảnh (Chrome trên máy dev i5-10300H, dữ liệu giả).
+- Mỗi bước Hoàn tác nhớ recipe của mọi ảnh nó đã đổi, kể cả một lượt áp. Các lần tự lưu cách nhau dưới 10 phút của ảnh đi cùng chung một mục lịch sử.
 
 ## 4. AI Culling
 

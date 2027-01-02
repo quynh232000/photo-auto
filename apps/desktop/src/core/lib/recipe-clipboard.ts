@@ -1,26 +1,38 @@
 /**
  * @module core/lib/recipe-clipboard
- * Bộ nhớ tạm dùng chung để Copy/Paste `EditRecipe` giữa màn hình Develop và Thư viện
- * mà không cần các module domain import chéo nhau.
+ * Chỉnh sửa đang sao chép, dùng chung để dán ở màn Chỉnh màu và Thư viện mà không cần các module domain import chéo
+ * nhau.
  */
 import type { EditRecipe } from "@photo-auto/gl-pipeline";
 
-let copiedRecipe: EditRecipe | null = null;
+/** Chỉnh sửa đã sao chép từ một ảnh. */
+export interface CopiedEdits {
+  /** Recipe của ảnh đó. */
+  recipe: EditRecipe;
+  /**
+   * Chiều rộng chia chiều cao của ảnh đó sau khi xoay đúng chiều, để biết ảnh nào dùng chung được khung cắt; `null`
+   * khi không biết.
+   */
+  aspect: number | null;
+}
+
+let copied: CopiedEdits | null = null;
 const listeners = new Set<() => void>();
 
-/** Lưu bản sao sâu của một `EditRecipe` vào bộ nhớ tạm. */
-export function copyRecipeToClipboard(recipe: EditRecipe): void {
-  copiedRecipe = structuredClone(recipe);
+/** Giữ một bản sao sâu của chỉnh sửa, thay cho bản đang giữ. */
+export function copyEdits(edits: CopiedEdits): void {
+  copied = structuredClone(edits);
   for (const fn of listeners) fn();
 }
 
-/** Lấy bản sao `EditRecipe` đang lưu trong bộ nhớ tạm (`null` nếu chưa copy). */
-export function getCopiedRecipe(): EditRecipe | null {
-  return copiedRecipe ? structuredClone(copiedRecipe) : null;
-}
+/** Chỉnh sửa đang giữ; `null` khi chưa sao chép gì. */
+export const getCopiedEdits = (): CopiedEdits | null => structuredClone(copied);
 
-/** Đăng ký lắng nghe khi bộ nhớ tạm recipe thay đổi. */
-export function subscribeRecipeClipboard(listener: () => void): () => void {
+/**
+ * Nghe lúc có bản sao chép mới.
+ * @returns hàm thôi nghe
+ */
+export function subscribeCopiedEdits(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }

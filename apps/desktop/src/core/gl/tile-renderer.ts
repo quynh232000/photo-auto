@@ -1,10 +1,11 @@
 /**
- * @module modules/normalize/lib/tile-renderer
- * Vẽ hàng chục ảnh nhỏ theo recipe của chúng và vẽ lại ngay khi recipe đổi, cho lưới cảnh.
+ * @module core/gl/tile-renderer
+ * Vẽ hàng chục ảnh nhỏ theo recipe của chúng và vẽ lại ngay khi recipe đổi: lưới của màn Cảnh, dải ảnh của màn Chỉnh
+ * màu.
  *
  * Trình duyệt chỉ cho mở khoảng 16 ngữ cảnh WebGL, nên mọi ô dùng chung **một** canvas WebGL ẩn: vẽ
- * một ảnh vào góc canvas đó rồi chép ngay sang canvas 2D của ô. Ảnh đo và mask tải từ `FrameServer`
- * (ADR-09) một lần, giữ trên GPU theo LRU; kéo thanh trượt chỉ chạy lại shader.
+ * một ảnh vào góc canvas đó rồi chép ngay sang canvas 2D của ô. Mỗi ảnh chỉ tải một lần, giữ trên GPU theo LRU; kéo
+ * thanh trượt chỉ chạy lại shader.
  *
  * Mọi yêu cầu vẽ trong một khung hình được gộp lại, và các ảnh dùng chung đường cong, HSL, LUT được
  * vẽ liền nhau để chỉ nướng LUT hiển thị một lần.
@@ -17,27 +18,28 @@ import {
   type GpuImage,
   type Lut3DData,
   type LutRef,
+  NOMINAL_BASELINE_EV,
   needsToneMask,
 } from "@photo-auto/gl-pipeline";
 
 /** Cạnh của canvas WebGL ẩn (px) = cạnh dài nhất của ảnh đo (`MEASURE_EDGE` ở `pa-normalize`). */
 const SURFACE_EDGE = 512;
-/** Số ảnh giữ trên GPU khi không còn ô nào hiện chúng: ~0,7 MB mỗi ảnh, thêm ~1,4 MB nếu có mask. */
+/** Số ảnh giữ trên GPU nếu chỗ dùng không nói gì: ~0,7 MB mỗi ảnh đo, thêm ~1,4 MB nếu có mask. */
 const MAX_IMAGES = 160;
 
 /** Tình trạng của một ô. */
 export type TileStatus =
-  /** Đang tải ảnh đo. */
+  /** Đang tải ảnh. */
   | "loading"
   /** Đã vẽ được. */
   | "ready"
-  /** Ảnh đo không còn trong cache của dự án; đo lại là có. */
+  /** Ảnh không còn trong cache của dự án; với ảnh đo thì đo lại là có. */
   | "missing"
   /** Không tải hoặc không vẽ được. */
   | "failed";
 
-/** Ảnh của một ô. */
-export interface TileSource {
+/** Ảnh đo của một ảnh, tải từ `FrameServer` (ADR-09): dữ liệu tuyến tính, màu khớp ảnh xuất. */
+export interface ProxySource {
   /** URL ảnh đo `RGB9E5`; mỗi cách đọc file gốc có một URL riêng. */
   url: string;
   /** URL mask Highlights / Shadows `RG32F`. */
@@ -45,6 +47,17 @@ export interface TileSource {
   /** Nền phơi sáng của ảnh (EV), xem `SourceImage.baselineEv` của `@photo-auto/gl-pipeline`. */
   baselineEv: number;
 }
+
+/**
+ * JPEG của máy, được đưa ngược về dữ liệu tuyến tính như bản nháp của màn Chỉnh màu: ảnh nào cũng có sẵn, màu gần đúng.
+ */
+export interface JpegSource {
+  /** URL của JPEG. */
+  jpegUrl: string;
+}
+
+/** Ảnh của một ô. */
+export type TileSource = ProxySource | JpegSource;
 
 /** Một ô đã gắn vào renderer. */
 export interface Tile {
@@ -74,6 +87,7 @@ interface Entry {
 interface Slot {
   canvas: HTMLCanvasElement;
   onStatus: (status: TileStatus) => void;
+  onPaint: (() => void) | undefined;
   entry: Entry;
   recipe: EditRecipe | null;
   width: number;
@@ -81,7 +95,8 @@ interface Slot {
 }
 
 /** Khoá nhận dạng ảnh trong bộ nhớ đệm. */
-const keyOf = ({ url, baselineEv }: TileSource) => `${url} ${baselineEv}`;
+const keyOf = (source: TileSource) =>
+  "jpegUrl" in source ? source.jpegUrl : `${source.url} ${source.baselineEv}`;
 
 /** Mảng nhị phân từ `FrameServer`; `null` khi máy chủ không có dữ liệu này. */
 async function fetchArray(
@@ -98,9 +113,21 @@ async function fetchArray(
   };
 }
 
+/** JPEG đã giải mã, giữ nguyên mã sRGB trong file; `null` khi không có file. Người nhận phải gọi `close()`. */
+async function fetchJpeg(url: string, signal: AbortSignal): Promise<ImageBitmap | null> {
+  // Tham số riêng để không nhận lại bản thẻ `<img>` đã nhớ, vốn không cho WebGL đọc điểm ảnh.
+  const res = await fetch(`${url}?gl`, { signal });
+  if (!res.ok) return null;
+  return createImageBitmap(await res.blob(), {
+    colorSpaceConversion: "none",
+    premultiplyAlpha: "none",
+  });
+}
+
 /** Bộ vẽ ảnh nhỏ dùng chung cho một màn hình. */
 export class TileRenderer {
-  private readonly loadLut: (ref: LutRef) => Promise<Lut3DData>;
+  private readonly loadLut: (ref: LutRef) => Promise<Lut3DData | null>;
+  private readonly maxImages: number;
   private surface: HTMLCanvasElement | null = null;
   private pipeline: GlColorPipeline | null = null;
   /** Theo thứ tự dùng gần đây: ảnh lâu không dùng nhất đứng đầu. */
@@ -113,10 +140,12 @@ export class TileRenderer {
 
   /**
    * Không cấp phát gì trên GPU cho tới khi có ảnh đầu tiên.
-   * @param loadLut đọc LUT sáng tạo mà recipe tham chiếu
+   * @param loadLut đọc LUT sáng tạo mà recipe tham chiếu; không đọc được thì ảnh vẽ không có LUT
+   * @param maxImages số ảnh giữ trên GPU, kể cả ảnh không còn ô nào hiện
    */
-  constructor(loadLut: (ref: LutRef) => Promise<Lut3DData>) {
+  constructor(loadLut: (ref: LutRef) => Promise<Lut3DData | null>, maxImages = MAX_IMAGES) {
     this.loadLut = loadLut;
+    this.maxImages = maxImages;
   }
 
   /**
@@ -124,14 +153,16 @@ export class TileRenderer {
    * @param canvas canvas của ô; renderer tự đặt kích thước điểm ảnh
    * @param source ảnh cần vẽ
    * @param onStatus gọi ngay một lần, và mỗi khi tình trạng ảnh đổi
+   * @param onPaint gọi sau mỗi lần ảnh lên canvas của ô
    */
   attach(
     canvas: HTMLCanvasElement,
     source: TileSource,
     onStatus: (status: TileStatus) => void,
+    onPaint?: () => void,
   ): Tile {
     const entry = this.acquire(source);
-    const slot: Slot = { canvas, onStatus, entry, recipe: null, width: 0, height: 0 };
+    const slot: Slot = { canvas, onStatus, onPaint, entry, recipe: null, width: 0, height: 0 };
     entry.slots.add(slot);
     onStatus(entry.status);
     return {
@@ -179,7 +210,8 @@ export class TileRenderer {
       source,
       status: "loading",
       gpu: null,
-      mask: "none",
+      // JPEG không có mask: pipeline tính Vùng sáng, Vùng tối theo từng điểm ảnh, ở cỡ ô không thấy khác.
+      mask: "jpegUrl" in source ? "ready" : "none",
       abort: new AbortController(),
       slots: new Set(),
     };
@@ -188,20 +220,14 @@ export class TileRenderer {
     return entry;
   }
 
-  /** Tải ảnh đo rồi đưa lên GPU. */
+  /** Tải ảnh rồi đưa lên GPU. */
   private async fill(entry: Entry): Promise<void> {
     const { signal } = entry.abort;
-    const { url, baselineEv } = entry.source;
     let status: TileStatus = "missing";
     try {
-      const image = await fetchArray(url, signal);
+      entry.gpu = await this.load(entry.source, signal);
       if (signal.aborted) return;
-      if (image) {
-        const { width, height, buffer } = image;
-        const data = new Uint32Array(buffer);
-        entry.gpu = this.open().createImage({ width, height, baselineEv, data });
-        status = "ready";
-      }
+      if (entry.gpu) status = "ready";
     } catch {
       if (signal.aborted) return;
       status = "failed";
@@ -214,11 +240,31 @@ export class TileRenderer {
     this.evict();
   }
 
+  /** Ảnh trên GPU của một nguồn; `null` khi nguồn không còn, hoặc đã huỷ. */
+  private async load(source: TileSource, signal: AbortSignal): Promise<GpuImage | null> {
+    if ("jpegUrl" in source) {
+      const bitmap = await fetchJpeg(source.jpegUrl, signal);
+      if (!bitmap) return null;
+      try {
+        return signal.aborted
+          ? null
+          : this.open().createImageFromDisplay(bitmap, NOMINAL_BASELINE_EV);
+      } finally {
+        bitmap.close();
+      }
+    }
+    const image = await fetchArray(source.url, signal);
+    if (!image || signal.aborted) return null;
+    const { width, height, buffer } = image;
+    const data = new Uint32Array(buffer);
+    return this.open().createImage({ width, height, baselineEv: source.baselineEv, data });
+  }
+
   /** Tải mask Highlights / Shadows của một ảnh đã có trên GPU. */
-  private async fillMask(entry: Entry): Promise<void> {
+  private async fillMask(entry: Entry, maskUrl: string): Promise<void> {
     const { signal } = entry.abort;
     entry.mask = "loading";
-    const mask = await fetchArray(entry.source.maskUrl, signal).catch(() => null);
+    const mask = await fetchArray(maskUrl, signal).catch(() => null);
     if (signal.aborted) return;
     if (mask && entry.gpu) {
       const { width, height, buffer } = mask;
@@ -259,9 +305,9 @@ export class TileRenderer {
     }
   }
 
-  /** Bỏ bớt ảnh lâu không dùng khi vượt {@link MAX_IMAGES}; không bao giờ bỏ ảnh đang hiện. */
+  /** Bỏ bớt ảnh lâu không dùng khi vượt `maxImages`; không bao giờ bỏ ảnh đang hiện. */
   private evict(): void {
-    let excess = this.entries.size - MAX_IMAGES;
+    let excess = this.entries.size - this.maxImages;
     for (const entry of [...this.entries.values()]) {
       if (excess <= 0) return;
       if (entry.slots.size > 0) continue;
@@ -291,8 +337,8 @@ export class TileRenderer {
   private isComplete({ entry, recipe }: Slot): boolean {
     if (!entry.gpu || !recipe) return false;
     let complete = true;
-    if (needsToneMask(recipe) && entry.mask !== "ready") {
-      if (entry.mask === "none") void this.fillMask(entry);
+    if (needsToneMask(recipe) && entry.mask !== "ready" && "maskUrl" in entry.source) {
+      if (entry.mask === "none") void this.fillMask(entry, entry.source.maskUrl);
       complete = false;
     }
     if (recipe.lut_ref) {
@@ -303,7 +349,7 @@ export class TileRenderer {
   }
 
   /** Vẽ một ô: ảnh vào góc canvas WebGL, rồi chép sang canvas 2D của ô. */
-  private paint({ canvas, entry, recipe, width, height }: Slot): void {
+  private paint({ canvas, onPaint, entry, recipe, width, height }: Slot): void {
     const ctx = canvas.getContext("2d");
     const { gpu } = entry;
     if (!ctx || !gpu || !recipe) return;
@@ -337,6 +383,7 @@ export class TileRenderer {
     const x = Math.round((width - shownW) / 2);
     const y = Math.round((height - shownH) / 2);
     ctx.drawImage(this.surface, 0, SURFACE_EDGE - h, w, h, x, y, shownW, shownH);
+    onPaint?.();
   }
 
   /** Đưa LUT sáng tạo lên GPU nếu chưa phải là LUT đang có. */

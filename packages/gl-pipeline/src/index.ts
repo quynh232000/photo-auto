@@ -4,7 +4,7 @@
  */
 export { type AutoTone, autoTone, averageAt, type ScenePixels } from "./auto";
 export { cropOutputSize, cropUvMatrix, FULL_CROP, isIdentityCrop } from "./crop";
-export { effectsOf, mergeEffects, NO_EFFECTS, needsToneMask, withEffects } from "./effects";
+export { effectsOf, NO_EFFECTS, needsToneMask, withEffects } from "./effects";
 export {
   displayLutKey,
   GlColorPipeline,
@@ -12,7 +12,7 @@ export {
   type HistogramData,
 } from "./gl-pipeline";
 export { type GradeZoneKey, gradeOf, NO_GRADE, withGrade } from "./grade";
-export { isLocalActive, localOf, needsPersonMask } from "./local";
+export { isLocalActive, localOf, needsPersonMask, withLocal } from "./local";
 export {
   BAKED_LUT_SIZE,
   CURVE_SAMPLES,

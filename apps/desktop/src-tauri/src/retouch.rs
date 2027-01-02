@@ -325,9 +325,9 @@ fn load_full(photo: &Photo, engine: Engine) -> Result<WorkingImage, String> {
 
 /// Kích thước ảnh gốc đã xoay đúng chiều (px); `None` khi không đọc được metadata.
 fn upright_size(photo: &Photo) -> Option<(usize, usize)> {
-    let (w, h) = (usize::try_from(photo.width).ok()?, usize::try_from(photo.height).ok()?);
-    let turned = (5..=8).contains(&photo.orientation);
-    (w > 0 && h > 0).then_some(if turned { (h, w) } else { (w, h) })
+    let (w, h) = photo.upright_size();
+    let (w, h) = (usize::try_from(w).ok()?, usize::try_from(h).ok()?);
+    (w > 0 && h > 0).then_some((w, h))
 }
 
 /// Băm của từng phép sửa, gồm cả những phép trước mà nó phụ thuộc; bóp eo có thêm `-<mức>`. Không biết kích thước ảnh

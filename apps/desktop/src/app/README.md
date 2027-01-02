@@ -7,7 +7,7 @@ Tầng **định tuyến và ghép module**: không gọi Rust trực tiếp, kh
 | `app.tsx`                   | gốc cây React: `Providers` + `RouterProvider`                               |
 | `providers.tsx`             | React Query client (không tự thử lại)                                       |
 | `router.tsx`                | bảng route (hash router)                                                    |
-| `layout.tsx`                | khung cửa sổ: thanh điều hướng hẹp bên trái + `<Outlet />`; gắn hộp thoại Xuất, bảng phím tắt và cột thẻ nổi (chỉnh da hàng loạt, tiến độ xuất); đặt tiêu đề cửa sổ theo brand |
+| `layout.tsx`                | khung cửa sổ: thanh điều hướng hẹp bên trái + `<Outlet />`; gắn hộp thoại Xuất, bảng phím tắt và cột thẻ nổi (áp chỉnh sửa hàng loạt, chỉnh da hàng loạt, tiến độ xuất); đặt tiêu đề cửa sổ theo brand |
 | `routes/library-page.tsx`   | `/library` = module `library`, nối nút Xuất với hộp thoại Xuất                                               |
 | `routes/normalize-page.tsx` | `/normalize` = module `normalize` (mục "Cảnh" trên thanh điều hướng) |
 | `routes/develop-page.tsx`   | `/develop/:photoId` = module `develop`, nối nút Xuất với hộp thoại Xuất |

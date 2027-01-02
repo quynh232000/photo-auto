@@ -31,18 +31,6 @@ export function withEffects(
   return Object.values(effects).some((v) => v !== 0) ? { ...rest, effects: { ...effects } } : rest;
 }
 
-/**
- * Hiệu ứng của một ảnh sau khi nhận preset hay bản sao chép. Khử nhiễu tuỳ từng ảnh chụp: nguồn không có thì ảnh giữ
- * mức của mình. Cùng quy tắc với `EditRecipe::apply_preset` ở Rust.
- */
-export function mergeEffects(
-  source: Pick<EditRecipe, "effects">,
-  own: Pick<EditRecipe, "effects">,
-): Effects {
-  const next = effectsOf(source);
-  return { ...next, denoise: next.denoise || effectsOf(own).denoise };
-}
-
 /** Recipe cần mask sáng tối của ảnh (Vùng sáng, Vùng tối, Độ trong). */
 export const needsToneMask = (recipe: Pick<EditRecipe, "basic" | "effects">) =>
   recipe.basic.highlights !== 0 || recipe.basic.shadows !== 0 || effectsOf(recipe).clarity !== 0;

@@ -6,6 +6,7 @@
 
 mod ai;
 mod baseline;
+mod batch_edit;
 mod body_serial;
 mod ceremony;
 mod commands;
@@ -109,8 +110,10 @@ pub fn run() {
             commands::develop_person_mask,
             commands::develop_retouch,
             commands::develop_retouch_prepare,
-            commands::develop_get_recipe,
+            commands::develop_get_recipes,
             commands::develop_save_recipe,
+            commands::develop_save_followers,
+            commands::develop_scene_photos,
             commands::engine_status,
             commands::engine_upgrade,
             commands::develop_history,
@@ -121,7 +124,7 @@ pub fn run() {
             commands::presets_list,
             commands::presets_save,
             commands::presets_delete,
-            commands::presets_apply_batch,
+            commands::presets_apply,
             commands::presets_import_xmp,
             commands::export_start_batch,
             commands::export_ceremony_folders,
@@ -160,6 +163,9 @@ pub fn run() {
             commands::ceremony_save_list,
             commands::normalize_clear,
             commands::normalize_apply_from_photo,
+            commands::batch_edit_apply,
+            commands::batch_edit_undo,
+            commands::batch_edit_reports,
             commands::skin_batch_targets,
             commands::skin_batch_apply,
             commands::skin_batch_undo,

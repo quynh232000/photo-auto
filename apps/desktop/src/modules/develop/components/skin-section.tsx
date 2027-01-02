@@ -20,6 +20,7 @@ import {
 } from "@photo-auto/gl-pipeline";
 import { useEffect, useMemo, useRef } from "react";
 import { Button, SliderRow } from "@/core/ui";
+import type { Change } from "../lib/live-edit";
 import { clearPerson, leftToRight, levelOf, setPerson } from "../lib/skin-people";
 import { useDevelopStore } from "../store/develop.store";
 import { CollapsibleSection } from "./collapsible-section";
@@ -34,8 +35,10 @@ export interface SkinSectionProps {
   fileHash: string | null;
   /** Bắt đầu một thao tác kéo (ghi mốc Hoàn tác). */
   onCommitStart: () => void;
-  /** Sửa recipe. */
-  onEdit: (updater: (prev: EditRecipe) => EditRecipe, label: string) => void;
+  /** Sửa mức chung; các ảnh đang chỉnh cùng đổi theo. */
+  onEdit: (updater: Change, label: string) => void;
+  /** Sửa mức của từng người, chỉ ở ảnh này. */
+  onEditOwn: (updater: Change, label: string) => void;
   /** Mở hộp thoại áp mức da của ảnh này cho nhiều ảnh. */
   onApplyToMany: () => void;
   /** Mở hộp thoại áp mức da của một người cho mọi ảnh có người đó. */
@@ -64,6 +67,7 @@ export function SkinSection({
   fileHash,
   onCommitStart,
   onEdit,
+  onEditOwn,
   onApplyToMany,
   onApplyToPerson,
 }: SkinSectionProps) {
@@ -89,13 +93,14 @@ export function SkinSection({
   /** Người đang chọn chưa có mức nào để áp. Mức riêng bằng 0 vẫn áp được: đó là tắt chỉnh da cho người này. */
   const unset = !shown.own && shown.smooth === 0 && shown.even === 0;
 
-  const editSkin = (change: (skin: SkinRetouch) => SkinRetouch, label: string) =>
-    onEdit((p) => ({ ...p, skin: change(skinOf(p)) }), label);
+  const editSkin = (change: (skin: SkinRetouch) => SkinRetouch, label: string, edit = onEdit) =>
+    edit((p) => ({ ...p, skin: change(skinOf(p)) }), label);
   const set = (change: Partial<SkinLevel>, label: string) =>
     person && place
       ? editSkin(
           (s) => setPerson(s, person.face, place, change),
           `${label} (người ${person.number})`,
+          onEditOwn,
         )
       : editSkin((s) => ({ ...s, ...change }), label);
 
@@ -166,6 +171,7 @@ export function SkinSection({
             editSkin(
               (s) => clearPerson(s, person.face, place),
               `Da về mức chung (người ${person.number})`,
+              onEditOwn,
             );
           }}
         />
@@ -175,7 +181,7 @@ export function SkinSection({
           action="Bỏ mức riêng"
           onAction={() => {
             onCommitStart();
-            editSkin(({ smooth, even }) => ({ smooth, even }), "Bỏ mức da riêng");
+            editSkin(({ smooth, even }) => ({ smooth, even }), "Bỏ mức da riêng", onEditOwn);
           }}
         />
       ) : null}

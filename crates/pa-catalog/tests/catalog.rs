@@ -2,7 +2,8 @@
 //! Việt để kiểm tra đường dẫn Unicode).
 
 use pa_catalog::{
-    Catalog, CatalogError, ColorLabel, Flag, FlagSource, NewAnalysis, NewPhoto, Page, PhotoFilter, PhotoId,
+    Catalog, CatalogError, ColorLabel, Flag, FlagSource, HistoryChange, NewAnalysis, NewPhoto, NewRecipe, Page,
+    PhotoFilter, PhotoId,
 };
 use serde_json::json;
 use std::path::PathBuf;
@@ -177,6 +178,48 @@ async fn recipes_and_history() {
         cat.photo(PhotoId(999)).await,
         Err(CatalogError::Missing("photo"))
     ));
+}
+
+/// Đọc nhiều ảnh một lần, và so mỗi mục lịch sử của một lượt ghi với mục ngay trước nó.
+#[tokio::test]
+async fn many_recipes_and_their_changes_are_read_at_once() {
+    let (_tmp, dir) = project_dir();
+    let cat = Catalog::create(&dir, "p").await.unwrap();
+    let src = cat.add_source(std::path::Path::new("E:/Ảnh")).await.unwrap();
+    let photos = ["a", "b", "c"].map(|name| photo(name, Some(1)));
+    let ids = cat.upsert_photos(src, &photos).await.unwrap();
+    cat.save_recipe(ids[0], 1, "2.0.0", &json!({ "v": 1 }), "Tay")
+        .await
+        .unwrap();
+
+    let row = |photo_id, v: i32| NewRecipe {
+        photo_id,
+        schema_version: 1,
+        engine_version: "2.0.0".into(),
+        recipe: json!({ "v": v }),
+    };
+    let rows = [row(ids[1], 20), row(ids[0], 10)];
+    let entries = cat.save_recipes(&rows, "Hàng loạt", None).await.unwrap();
+    assert_eq!(entries, [1, 2]);
+    cat.save_recipe(ids[0], 1, "2.0.0", &json!({ "v": 99 }), "Tay")
+        .await
+        .unwrap();
+
+    let found = cat.recipes_of(&[ids[2], ids[1], ids[0], PhotoId(999)]).await.unwrap();
+    assert_eq!(found.len(), 2, "ảnh chưa chỉnh không có trong kết quả");
+    assert_eq!(found[&ids[0]].recipe, json!({ "v": 99 }));
+    assert_eq!(found[&ids[1]].recipe, json!({ "v": 20 }));
+
+    let changes = cat
+        .history_changes(&[(ids[1], 1), (ids[0], 2), (ids[2], 1)])
+        .await
+        .unwrap();
+    let change = |photo_id, before: Option<i32>, after: i32| HistoryChange {
+        photo_id,
+        after: json!({ "v": after }),
+        before: before.map(|v| json!({ "v": v })),
+    };
+    assert_eq!(changes, [change(ids[0], Some(1), 10), change(ids[1], None, 20)]);
 }
 
 /// Đếm theo recipe hiện tại của từng ảnh, không tính các mốc lịch sử.

@@ -9,6 +9,7 @@ import {
   type LocalValues,
   localOf,
   MAX_LOCAL_AREAS,
+  withLocal,
 } from "@photo-auto/gl-pipeline";
 import type { ReactNode } from "react";
 import { useKeyHints } from "@/core/hotkeys";
@@ -24,7 +25,7 @@ import {
 } from "../lib/local-geometry";
 import { brushToSlider, sliderToBrush } from "../lib/retouch-geometry";
 import { TOOL_COMMANDS } from "../lib/shortcuts";
-import { type LocalBrush, useDevelopStore, withLocal } from "../store/develop.store";
+import { type LocalBrush, useDevelopStore } from "../store/develop.store";
 import { CollapsibleSection } from "./collapsible-section";
 import { Working } from "./section-header";
 
@@ -101,7 +102,7 @@ export function LocalPanel() {
       title="Chỉnh từng vùng"
       modified={areas.length > 0}
       trailing={finding && <Working>Đang tìm…</Working>}
-      onReset={() => updateRecipe((p) => withLocal(p, []), "Bỏ mọi vùng chỉnh", true)}
+      onReset={() => updateRecipe((p) => withLocal(p, []), "Bỏ mọi vùng chỉnh", true, "none")}
     >
       <div className="flex flex-col gap-3">
         <div className="flex gap-1">
@@ -211,7 +212,7 @@ function AreaControls({ area }: { area: LocalArea }) {
   const noOne = useDevelopStore((s) => s.personStatus.state === "no-one");
   const { updateRecipe, updateLocal, setLocalBrush, setLocalRadius, toggleLocalShown } =
     useDevelopStore.getState();
-  const startEdit = (label: string) => () => updateRecipe((p) => p, label, true);
+  const startEdit = (label: string) => () => updateRecipe((p) => p, label, true, "none");
   const { shape } = area;
   const empty = shape.kind === "brush" && !area.invert && area.strokes.length === 0;
   const pick = (kind: LocalBrush) => () => setLocalBrush(brush === kind ? null : kind);

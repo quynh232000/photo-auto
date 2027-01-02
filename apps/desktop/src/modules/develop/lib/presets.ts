@@ -1,7 +1,7 @@
 /**
  * @module modules/develop/lib/presets
- * Áp preset lên recipe, đổi độ đậm của preset đang dùng, và nhận ra ảnh đang dùng preset nào. Cùng quy tắc với
- * `EditRecipe::apply_preset` ở Rust (05-pipeline-spec §3).
+ * Áp preset lên recipe, đổi độ đậm của preset đang dùng, và nhận ra ảnh đang dùng preset nào. Preset mang theo những
+ * phần nào thì giống `EditPart::of_preset` ở Rust (05-pipeline-spec §3.1).
  */
 import {
   type ColorGrade,
@@ -10,7 +10,6 @@ import {
   effectsOf,
   type GradeZone,
   gradeOf,
-  mergeEffects,
   NO_EFFECTS,
   NO_GRADE,
   sampleToneCurve1024,
@@ -18,7 +17,9 @@ import {
   withEffects,
   withGrade,
 } from "@photo-auto/gl-pipeline";
+import type { EditPart } from "@/modules/batch-edit";
 import type { PresetItem } from "../types";
+import { takeParts } from "./parts";
 
 /** Phần của preset quyết định màu. */
 type PresetLook = Pick<PresetItem, "id" | "recipe" | "includeWbExposure">;
@@ -108,26 +109,21 @@ function faded(look: Look, strength: number): Look {
   };
 }
 
+/** Những phần mà preset nào cũng mang, và khi preset gồm cả phơi sáng, cân bằng trắng. */
+const LOOK_PARTS: readonly EditPart[] = ["tone", "color", "effects"];
+const LOOK_AND_LIGHT_PARTS: readonly EditPart[] = [...LOOK_PARTS, "exposure", "white_balance"];
+
 /**
  * Recipe sau khi áp preset. Phơi sáng, cân bằng trắng và khử nhiễu là của từng ảnh nên giữ nguyên, trừ khi preset có
- * mang theo phơi sáng và cân bằng trắng; vùng cắt, da, vật đã xoá và vùng chỉnh riêng không đổi.
+ * mang theo; vùng cắt, da, vật đã xoá và vùng chỉnh riêng không đổi.
  * @param recipe recipe của ảnh
  * @param preset preset cần áp
  * @param strength độ đậm (0..1)
  */
 export function applyPreset(recipe: EditRecipe, preset: PresetLook, strength = 1): EditRecipe {
-  const look = faded(preset.recipe, strength);
-  const { exposure, temp_offset, tint_offset } = recipe.basic;
-  return {
-    ...withGrade(withEffects(recipe, mergeEffects(look, recipe)), gradeOf(look)),
-    basic: preset.includeWbExposure
-      ? look.basic
-      : { ...look.basic, exposure, temp_offset, tint_offset },
-    tone_curve: look.tone_curve,
-    hsl: look.hsl,
-    lut_ref: look.lut_ref,
-    preset_ref: { id: preset.id, strength },
-  };
+  const look = { ...preset.recipe, ...faded(preset.recipe, strength) };
+  const parts = preset.includeWbExposure ? LOOK_AND_LIGHT_PARTS : LOOK_PARTS;
+  return { ...takeParts(recipe, look, parts), preset_ref: { id: preset.id, strength } };
 }
 
 /**

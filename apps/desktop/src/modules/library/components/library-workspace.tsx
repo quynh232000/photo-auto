@@ -5,7 +5,7 @@
  * phím tắt.
  */
 import { useCallback, useMemo, useState } from "react";
-import { Button, EmptyState } from "@/core/ui";
+import { Button, EmptyState, useCardInset } from "@/core/ui";
 import { BurstReview, useScoreMap } from "@/modules/culling";
 import {
   useCurrentProject,
@@ -28,6 +28,9 @@ export interface LibraryWorkspaceProps {
   /** Mở hộp thoại Xuất (module `export`, nối ở tầng `app`) cho bộ sưu tập đang xem, nếu có. */
   onExport: (collectionId?: number) => void;
 }
+
+/** Chỗ của thanh thao tác với ảnh đang chọn, ở dưới lưới (px). */
+const SELECTION_BAR_SPACE = 64;
 
 /** Thành phần chính của route `/library`. */
 export function LibraryWorkspace({ onExport }: LibraryWorkspaceProps) {
@@ -57,6 +60,7 @@ export function LibraryWorkspace({ onExport }: LibraryWorkspaceProps) {
   const { mutate: mutateFlag } = useSetFlag();
 
   useLibraryShortcuts(orderedIds, columns, burstOf, hasProject);
+  useCardInset(0, SELECTION_BAR_SPACE);
 
   if (projectQuery.isPending) {
     return (

@@ -5,8 +5,8 @@
  */
 import type { EditRecipe } from "@photo-auto/gl-pipeline";
 import { createContext, use, useEffect, useRef, useState } from "react";
+import type { Tile, TileRenderer, TileStatus } from "@/core/gl";
 import { basename } from "../lib/labels";
-import type { Tile, TileRenderer, TileStatus } from "../lib/tile-renderer";
 import type { ScenePhotoView } from "../types";
 
 /** Bộ vẽ dùng chung của màn hình; `null` khi nằm ngoài màn Cảnh. */

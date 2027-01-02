@@ -10,7 +10,6 @@
 import {
   type BasicAdjust,
   defaultRecipe,
-  type EditRecipe,
   type HslAdjust,
   hasSkinRetouch,
   localOf,
@@ -19,13 +18,14 @@ import {
   type SkinFace,
   type SkinLevel,
 } from "@photo-auto/gl-pipeline";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useKeyHints } from "@/core/hotkeys";
 import { deepEqual } from "@/core/lib/deep-equal";
 import { SliderRow } from "@/core/ui";
 import { pickCubeLut } from "../api/develop.api";
 import { toActiveLut, useSeedLutCache } from "../hooks/use-creative-lut-sync";
 import type { Size } from "../lib/crop-geometry";
+import type { Change, FollowMode } from "../lib/live-edit";
 import { DEVELOP_COMMANDS } from "../lib/shortcuts";
 import { TEMPERATURE_SCALE } from "../lib/temperature";
 import { useDevelopStore } from "../store/develop.store";
@@ -62,6 +62,8 @@ export interface DevelopControlsProps {
   onApplySkin: () => void;
   /** Mở hộp thoại áp mức da của một người cho mọi ảnh có người đó. */
   onApplyPersonSkin: (face: SkinFace, skin: SkinLevel) => void;
+  /** Dòng nhắc ở đầu panel, vd. đang chỉnh cùng lúc nhiều ảnh. */
+  banner?: ReactNode;
 }
 
 type HslChannelKey = keyof HslAdjust;
@@ -111,6 +113,15 @@ const DEFAULTS = defaultRecipe();
 const LIGHT_KEYS = ["exposure", "contrast", "highlights", "shadows", "whites", "blacks"] as const;
 /** Các thanh của mục Màu sắc. */
 const COLOR_KEYS = ["temp_offset", "tint_offset", "vibrance", "saturation"] as const;
+/**
+ * Khi chỉnh cùng lúc nhiều ảnh, kéo các thanh này làm mọi ảnh đổi thêm một lượng như nhau, vì mỗi ảnh đang có số riêng;
+ * các thanh khác đưa mọi ảnh về cùng một số.
+ */
+const SHIFTED_KEYS: ReadonlySet<keyof BasicAdjust> = new Set([
+  "exposure",
+  "temp_offset",
+  "tint_offset",
+]);
 
 /** Panel phải chứa toàn bộ công cụ chỉnh màu của màn hình Develop. */
 export function DevelopControls({
@@ -121,6 +132,7 @@ export function DevelopControls({
   onApplyToScene,
   onApplySkin,
   onApplyPersonSkin,
+  banner,
 }: DevelopControlsProps) {
   const { hint } = useKeyHints();
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -156,23 +168,35 @@ export function DevelopControls({
   const creativeLutError = useDevelopStore((s) => s.creativeLutError);
   const seedLutCache = useSeedLutCache();
   const resetRecipe = useDevelopStore((s) => s.resetRecipe);
+  const live = useDevelopStore((s) => s.companions.live.size > 0);
 
   const startEdit = () => {
     commitNext.current = true;
   };
-  /** Áp một thay đổi từ thanh trượt; chỉ thay đổi đầu tiên sau `startEdit` ghi mốc Undo. */
-  const applyEdit = (updater: (prev: EditRecipe) => EditRecipe, label: string) => {
-    updateRecipe(updater, label, commitNext.current);
+  /**
+   * Áp một thay đổi từ thanh trượt; chỉ thay đổi đầu tiên sau `startEdit` ghi mốc Undo.
+   * @param mode các ảnh đang chỉnh cùng đổi theo thế nào; mặc định là về cùng một số
+   */
+  const applyEdit = (updater: Change, label: string, mode?: FollowMode) => {
+    updateRecipe(updater, label, commitNext.current, mode);
     commitNext.current = false;
   };
+  /** Thay đổi của riêng ảnh đang mở. */
+  const applyOwnEdit = (updater: Change, label: string) => applyEdit(updater, label, "none");
+  /** Đặt một số của nhóm `basic`. */
+  const setBasic = (key: keyof BasicAdjust, value: number, label: string) =>
+    applyEdit(
+      (p) => ({ ...p, basic: { ...p.basic, [key]: value } }),
+      label,
+      SHIFTED_KEYS.has(key) ? "shift" : "same",
+    );
 
   /** Tạo props chung cho một thanh trượt thuộc nhóm `basic`. */
   const basicSlider = (key: keyof BasicAdjust, label: string) => ({
     label,
     value: recipe.basic[key],
     onCommitStart: startEdit,
-    onChange: (v: number) =>
-      applyEdit((p) => ({ ...p, basic: { ...p.basic, [key]: v } }), `${label} ${v}`),
+    onChange: (v: number) => setBasic(key, v, `${label} ${v}`),
     onReset: () =>
       updateRecipe(
         (p) => ({ ...p, basic: { ...p.basic, [key]: DEFAULTS.basic[key] } }),
@@ -240,11 +264,17 @@ export function DevelopControls({
 
   return (
     <aside className="bg-panel flex w-[300px] shrink-0 flex-col border-l border-black/40">
+      {banner}
       <PhotoSummary photo={photo} />
 
       <ToolStrip ready={size !== null} />
 
       <div ref={scrollRef} className="flex-1 overflow-y-auto">
+        {tool !== null && live ? (
+          <p className="text-lamp-200 px-3 pt-2.5 text-[12px] leading-4">
+            Công cụ này chỉ đổi ảnh đang mở, các ảnh khác trong nhóm giữ nguyên.
+          </p>
+        ) : null}
         {tool === "crop" ? <CropPanel size={size} sourceSize={sourceSize} /> : null}
         {tool === "retouch" ? <RetouchPanel /> : null}
         {tool === "waist" ? <WaistPanel /> : null}
@@ -278,12 +308,7 @@ export function DevelopControls({
               max={4}
               step={0.05}
               display={`${recipe.basic.exposure > 0 ? "+" : ""}${recipe.basic.exposure.toFixed(2)}`}
-              onChange={(v) =>
-                applyEdit(
-                  (p) => ({ ...p, basic: { ...p.basic, exposure: v } }),
-                  `Phơi sáng ${v.toFixed(2)} EV`,
-                )
-              }
+              onChange={(v) => setBasic("exposure", v, `Phơi sáng ${v.toFixed(2)} EV`)}
             />
             <SliderRow
               {...basicSlider("contrast", "Tương phản")}
@@ -353,10 +378,7 @@ export function DevelopControls({
               track="linear-gradient(to right, #3b6fd6, #d9d9d9, #e0b331)"
               onChange={(v) => {
                 const kelvin = TEMPERATURE_SCALE.fromPosition(v);
-                applyEdit(
-                  (p) => ({ ...p, basic: { ...p.basic, temp_offset: kelvin - baseTemp } }),
-                  `Nhiệt độ ${kelvin} K`,
-                );
+                setBasic("temp_offset", kelvin - baseTemp, `Nhiệt độ ${kelvin} K`);
               }}
             />
             <SliderRow
@@ -389,6 +411,7 @@ export function DevelopControls({
           fileHash={photo?.fileHash ?? null}
           onCommitStart={startEdit}
           onEdit={applyEdit}
+          onEditOwn={applyOwnEdit}
           onApplyToMany={onApplySkin}
           onApplyToPerson={onApplyPersonSkin}
         />
@@ -400,7 +423,7 @@ export function DevelopControls({
         <SceneSection
           recipe={recipe}
           onCommitStart={startEdit}
-          onEdit={applyEdit}
+          onEdit={applyOwnEdit}
           onApplyToScene={onApplyToScene}
         />
 
@@ -534,9 +557,12 @@ export function DevelopControls({
       <div className="flex shrink-0 items-center gap-2 border-t border-neutral-800/70 p-2">
         <button
           type="button"
-          disabled={!anyModified}
+          disabled={!anyModified && !live}
           onClick={resetRecipe}
-          title={hint("Đặt lại toàn bộ chỉnh sửa", DEVELOP_COMMANDS.reset)}
+          title={hint(
+            live ? "Bỏ chỉnh sửa của mọi ảnh đang chỉnh cùng lúc" : "Đặt lại toàn bộ chỉnh sửa",
+            DEVELOP_COMMANDS.reset,
+          )}
           className="flex-1 rounded-md border border-neutral-700/70 py-1.5 text-[12.5px] text-neutral-300 transition-colors hover:border-neutral-500 hover:bg-neutral-800 hover:text-white disabled:opacity-35 disabled:hover:bg-transparent"
         >
           Đặt lại tất cả

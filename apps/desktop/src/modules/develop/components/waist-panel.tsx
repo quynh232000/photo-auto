@@ -31,6 +31,7 @@ export function WaistPanel() {
           (p) => ({ ...p, retouch_ops: retouchOf(p).filter((op) => op.kind !== "waist") }),
           "Bỏ mọi chỗ bóp eo",
           true,
+          "none",
         )
       }
     >
@@ -66,7 +67,7 @@ function Sliders({ op }: { op: WaistOp }) {
         value={op.amount}
         min={0}
         max={100}
-        onCommitStart={() => updateRecipe((p) => p, "Bóp eo", true)}
+        onCommitStart={() => updateRecipe((p) => p, "Bóp eo", true, "none")}
         onChange={(amount) => updateWaist(op.id, { amount }, `Bóp eo ${amount}`)}
         onReset={() => updateWaist(op.id, { amount: DEFAULT_AMOUNT }, "Đặt lại mức bóp eo", true)}
       />

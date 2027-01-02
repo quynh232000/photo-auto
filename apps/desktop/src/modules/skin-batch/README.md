@@ -19,7 +19,7 @@ Mức mới có hiệu lực ngay và chỉ đổi phần da, mọi chỉnh sử
 | `api/people.api.ts` | Lệnh `people_*`: nhận diện khuôn mặt, tìm và áp cho một người, xoá dữ liệu khuôn mặt |
 | `api/skin-batch.keys.ts` | Khoá React Query |
 | `lib/plan.ts` | Tính những ảnh sẽ đổi, mức chung của các ảnh, mức gợi ý |
-| `hooks/use-skin-batch.ts` | Đọc ảnh có thể áp, áp, hoàn tác, theo dõi các lượt; làm mới dữ liệu phụ thuộc recipe ở module khác |
+| `hooks/use-skin-batch.ts` | Đọc ảnh có thể áp, áp, hoàn tác, theo dõi các lượt |
 | `lib/person.ts` | Tách khuôn mặt sẽ áp và khuôn mặt đoán nhầm theo lựa chọn của người dùng |
 | `hooks/use-person.ts` | Tiến độ nhận diện, tìm, áp cho một người |
 | `components/dialog-shell.tsx` | Khung chung của hai hộp thoại |
@@ -29,7 +29,7 @@ Mức mới có hiệu lực ngay và chỉ đổi phần da, mọi chỉnh sử
 
 ## Phụ thuộc
 
-`@/core/ui`, `@/core/ipc`, `@photo-auto/gl-pipeline` (kiểu). Không import module khác; `develop` và `library` import module này, thẻ kết quả gắn ở `app/layout.tsx`.
+`@/core/ui`, `@/core/ipc`, `@/core/lib` (lưu chỉnh sửa đang dở trước khi áp, báo các màn đọc lại sau đó), `@photo-auto/gl-pipeline` (kiểu). Không import module khác; `develop` và `library` import module này, thẻ kết quả gắn ở `app/layout.tsx`.
 
 ## Chạy
 

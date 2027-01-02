@@ -7,7 +7,8 @@
 | Đường dẫn | Vai trò |
 | --- | --- |
 | `src/lib.rs` | Export công khai và tóm tắt thứ tự pipeline |
-| `src/recipe.rs` | Schema `EditRecipe` v1 (`normalize`, `basic`, `tone_curve`, `hsl`, `grade`, `lut_ref`, `preset_ref`, `effects`, `crop`, `skin`, `retouch_ops`, `local`) và quy tắc `apply_preset` |
+| `src/recipe.rs` | Schema `EditRecipe` v1 (`normalize`, `basic`, `tone_curve`, `hsl`, `grade`, `lut_ref`, `preset_ref`, `effects`, `crop`, `skin`, `retouch_ops`, `local`) |
+| `src/parts.rs` | `EditPart` và quy tắc mang từng phần chỉnh sửa sang ảnh khác: `take_parts` (dán, áp cho nhiều ảnh, áp preset), `set_parts` và `same_parts` (hoàn tác) |
 | `src/matrix.rs` | Ma trận Rec.2020 ↔ Rec.709/XYZ, WB Bradford từ Temp/Tint (Kim 2002) gộp Exposure; chiều ngược cho Smart Normalize (`neutral_to_temp_tint`, `temp_tint_to_neutral`) và `invert_mat` |
 | `src/tone.rs` | Bước 5–6: `Engine` (suy từ `engine_version`), `ToneMap` (đường cong của engine 1 và 2, cả chiều ngược), `NOMINAL_BASELINE_EV`, các hàm quy đổi phơi sáng khi chuyển engine |
 | `src/highlight.rs` | Bước 0: `HighlightRecovery` đưa vùng cháy về trắng trung tính (không ám hồng), chạy trên camera RGB đã nhân WB as-shot |

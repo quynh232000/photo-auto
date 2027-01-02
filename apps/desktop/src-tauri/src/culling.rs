@@ -158,12 +158,7 @@ fn signals(
     let bad = |e: serde_json::Error| format!("Ảnh #{}: kết quả phân tích hỏng: {e}", p.id.0);
     let faces: Vec<Face> = serde_json::from_value(faces.payload["faces"].clone()).map_err(bad)?;
     let quality: GlobalQuality = serde_json::from_value(quality.payload).map_err(bad)?;
-    // EXIF 5–8 xoay 90°: rộng và cao đổi chỗ so với cảm biến.
-    let (w, h) = if p.orientation >= 5 {
-        (p.height, p.width)
-    } else {
-        (p.width, p.height)
-    };
+    let (w, h) = p.upright_size();
     Ok(PhotoSignals {
         id: p.id.0,
         camera: p.camera_key(),

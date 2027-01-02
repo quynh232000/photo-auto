@@ -31,6 +31,7 @@ export function RetouchPanel() {
           (p) => ({ ...p, retouch_ops: retouchOf(p).filter((op) => op.kind !== "inpaint") }),
           "Khôi phục mọi vật đã xoá",
           true,
+          "none",
         )
       }
     >

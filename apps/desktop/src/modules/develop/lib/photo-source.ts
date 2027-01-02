@@ -173,10 +173,25 @@ function guessSize(photo: DevelopPhoto): Size | null {
   return { width: Math.round(width * scale), height: Math.round(height * scale) };
 }
 
+/** Chiều rộng chia chiều cao của ảnh theo chiều hiển thị; `null` khi không đọc được metadata. */
+export function aspectOf(photo: DevelopPhoto): number | null {
+  const { width, height } = uprightSize(photo);
+  return width > 0 && height > 0 ? width / height : null;
+}
+
 /** Hai ảnh cùng tỉ lệ khung trong phạm vi {@link MAX_ASPECT_DIFF}. */
 function sameAspect(a: Size, b: Size): boolean {
   return Math.abs((a.width * b.height) / (a.height * b.width) - 1) <= MAX_ASPECT_DIFF;
 }
+
+/**
+ * Vẽ được ảnh theo recipe này từ JPEG của máy. Engine cũ đọc ảnh nguồn JPEG theo cách khác, dựng từ bản thu nhỏ sẽ sai
+ * độ sáng.
+ */
+export const drawsFromJpeg = (
+  { decodeSupport }: Pick<DevelopPhoto, "decodeSupport">,
+  recipe: Pick<EditRecipe, "engine_version">,
+) => decodeSupport === "full" || engineOf(recipe) !== 1;
 
 /**
  * Nguồn hình của một ảnh cho recipe sắp vẽ.
@@ -188,8 +203,6 @@ export function photoSource(
   recipe: Pick<EditRecipe, "engine_version" | "retouch_ops">,
 ): PhotoSource {
   const expectedSize = guessSize(photo);
-  // Engine cũ đọc ảnh nguồn JPEG theo cách khác, bản nháp dựng cho engine mới sẽ sai độ sáng.
-  const hasDraft = photo.decodeSupport === "full" || engineOf(recipe) !== 1;
   return {
     key: imageKey(photo, recipe),
     photoId: photo.id,
@@ -197,7 +210,7 @@ export function photoSource(
     retouchOps: retouchOf(recipe),
 
     loadDraft: async (signal) => {
-      if (!hasDraft) return null;
+      if (!drawsFromJpeg(photo, recipe)) return null;
       // Tham số riêng để không nhận lại bản thẻ `<img>` đã nhớ, vốn không cho WebGL đọc điểm ảnh.
       const res = await fetch(`${paAssetUrl("previews", photo.fileHash)}?gl`, { signal });
       if (!res.ok) return null;

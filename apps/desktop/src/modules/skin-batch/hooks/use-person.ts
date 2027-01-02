@@ -4,6 +4,7 @@
  */
 import type { SkinLevel } from "@photo-auto/gl-pipeline";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { savePendingEdits } from "@/core/lib/recipe-sync";
 import {
   applyToPerson,
   findPerson,
@@ -14,7 +15,7 @@ import {
 } from "../api/people.api";
 import { skinBatchKeys } from "../api/skin-batch.keys";
 import type { FaceAt } from "../types";
-import { recipesChanged } from "./use-skin-batch";
+import { skinChanged } from "./use-skin-batch";
 
 /** Nhịp đọc tiến độ khi đang nhận diện (ms). */
 const POLL_MS = 400;
@@ -60,8 +61,10 @@ export function usePerson(of: FaceAt, enabled: boolean) {
 export function useApplyPerson(of: FaceAt, skin: SkinLevel) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ faces, not }: { faces: FaceAt[]; not: FaceAt[] }) =>
-      applyToPerson(of, faces, not, skin),
-    onSuccess: () => recipesChanged(qc),
+    mutationFn: async ({ faces, not }: { faces: FaceAt[]; not: FaceAt[] }) => {
+      await savePendingEdits();
+      return applyToPerson(of, faces, not, skin);
+    },
+    onSuccess: () => skinChanged(qc),
   });
 }

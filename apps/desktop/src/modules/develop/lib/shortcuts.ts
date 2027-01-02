@@ -20,6 +20,17 @@ export const DEVELOP_COMMANDS = {
   copy: { id: "develop.copy", label: "Sao chép chỉnh sửa", keys: [["Ctrl", "Shift", "C"]] },
   paste: { id: "develop.paste", label: "Dán chỉnh sửa", keys: [["Ctrl", "Shift", "V"]] },
   reset: { id: "develop.reset", label: "Đặt lại tất cả", keys: [["Ctrl", "Shift", "R"]] },
+  selectAll: { id: "develop.selectAll", label: "Chọn mọi ảnh ở dải ảnh", keys: [["Ctrl", "A"]] },
+  apply: {
+    id: "develop.apply",
+    label: "Áp chỉnh sửa cho các ảnh đang chọn",
+    keys: [["Ctrl", "Shift", "S"]],
+  },
+  live: {
+    id: "develop.live",
+    label: "Bật hoặc tắt Chỉnh cùng lúc",
+    keys: [["Ctrl", "Shift", "A"]],
+  },
   autoTone: { id: "develop.autoTone", label: "Tự động chỉnh sáng", keys: [["A"]] },
   white: { id: "develop.white", label: "Hút màu trắng để cân bằng trắng", keys: [["I"]] },
   crop: { id: "develop.crop", label: "Mở công cụ Cắt và xoay", keys: [["R"]] },
@@ -112,6 +123,18 @@ export const DEVELOP_SHORTCUTS: ShortcutScreen = {
       ],
     },
     {
+      title: "Nhiều ảnh cùng lúc",
+      items: [
+        { keys: [["Ctrl", "nhấp"]], label: "Thêm hoặc bớt một ảnh ở dải ảnh" },
+        { keys: [["Shift", "nhấp"]], label: "Chọn từ ảnh đang mở tới ảnh đó" },
+        C.selectAll,
+        C.apply,
+        C.live,
+        { keys: [["←"], ["→"]], label: "Ảnh trước, ảnh sau trong nhóm" },
+        { keys: [["Esc"]], label: "Bỏ chọn nhóm" },
+      ],
+    },
+    {
       title: "Xem",
       items: [
         { keys: [["←"], ["→"]], label: "Ảnh trước, ảnh sau" },
@@ -123,7 +146,7 @@ export const DEVELOP_SHORTCUTS: ShortcutScreen = {
         C.filmstrip,
         C.leftPanel,
         C.rightPanel,
-        { keys: [["Esc"]], label: "Thôi chỉnh da từng người, hoặc về màn trước" },
+        { keys: [["Esc"]], label: "Thôi chỉnh da từng người, bỏ chọn nhóm, rồi về màn trước" },
       ],
     },
     {

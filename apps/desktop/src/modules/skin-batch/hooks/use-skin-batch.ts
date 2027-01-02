@@ -6,6 +6,7 @@ import type { SkinLevel } from "@photo-auto/gl-pipeline";
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { subscribe } from "@/core/ipc";
+import { recipesChanged, savePendingEdits } from "@/core/lib/recipe-sync";
 import { applySkin, getSkinTargets, listSkinBatches, undoSkinBatch } from "../api/skin-batch.api";
 import { skinBatchKeys } from "../api/skin-batch.keys";
 import type { SkinBatchReport } from "../types";
@@ -17,19 +18,9 @@ const REFRESH_EVENTS = new Set(["started", "ended", "groupChanged"]);
 /** Loại job của module này (khớp `JOB_SKIN_MAP`). */
 const JOB_KIND = "skin_map";
 
-/** Dữ liệu của module khác phụ thuộc recipe. Viết thẳng khoá, vì `develop` import module này nên không import ngược. */
-const RECIPE_DATA = [
-  ["develop", "recipe"],
-  ["develop", "history"],
-  ["normalize", "results"],
-] as const;
-
-/** Recipe của nhiều ảnh vừa đổi: bỏ bản đang giữ của ảnh không mở, đọc lại phần đang hiện. */
-export function recipesChanged(qc: QueryClient) {
-  for (const queryKey of RECIPE_DATA) {
-    qc.removeQueries({ queryKey, type: "inactive" });
-    void qc.invalidateQueries({ queryKey });
-  }
+/** Mức da của nhiều ảnh vừa đổi: mọi màn đọc lại. */
+export function skinChanged(qc: QueryClient) {
+  recipesChanged(qc);
   void qc.invalidateQueries({ queryKey: skinBatchKeys.all });
 }
 
@@ -49,9 +40,11 @@ export function useSkinTargets(photoId: number | null) {
 export function useApplySkin() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ photoIds, skin }: { photoIds: number[]; skin: SkinLevel }) =>
-      applySkin(photoIds, skin),
-    onSuccess: () => recipesChanged(qc),
+    mutationFn: async ({ photoIds, skin }: { photoIds: number[]; skin: SkinLevel }) => {
+      await savePendingEdits();
+      return applySkin(photoIds, skin);
+    },
+    onSuccess: () => skinChanged(qc),
   });
 }
 
@@ -59,8 +52,11 @@ export function useApplySkin() {
 export function useUndoSkin() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (batchId: number) => undoSkinBatch(batchId),
-    onSuccess: () => recipesChanged(qc),
+    mutationFn: async (batchId: number) => {
+      await savePendingEdits();
+      return undoSkinBatch(batchId);
+    },
+    onSuccess: () => skinChanged(qc),
   });
 }
 

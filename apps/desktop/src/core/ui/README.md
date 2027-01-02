@@ -11,6 +11,8 @@ Design system của app, trung lập domain. Import qua `@/core/ui`.
 | `tile-size-slider.tsx` | thanh chỉnh cỡ ô của lưới ảnh |
 | `use-virtual-grid.ts` | hook lưới ảo hoá: chỉ dựng những hàng đang thấy, cho hàng nghìn ảnh |
 | `progress-bar.tsx` | thanh tiến độ mảnh đứng cạnh một dòng chữ |
+| `popover.tsx` | bảng nhỏ mở ra phía trên một nút, đóng khi bấm ra ngoài hoặc bấm `Esc` |
+| `floating-card.tsx` | một thẻ trong cột thẻ nổi ở góc dưới phải, tự ẩn sau một lúc trừ khi chuột đang ở trên nó; `useCardInset` để màn đang mở báo chỗ đã có panel, cho cột đứng tránh ra |
 | `kbd.tsx` | mũ phím |
 | `panel-card.tsx` | khối nội dung có tiêu đề (trang Cài đặt) |
 | `empty-state.tsx` | trạng thái trống kèm việc nên làm tiếp |

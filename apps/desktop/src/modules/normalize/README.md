@@ -47,7 +47,6 @@ Module Cân theo cảnh (W3, Smart Normalize): màn **Cảnh** (`/normalize`). A
 | `hooks/use-preview.ts` | Recipe để vẽ: đã lưu + phần đang kéo, theo Trước/Sau |
 | `hooks/use-scene-shortcuts.ts` | Bắt phím của màn |
 | `lib/preview.ts` | Đổi lớp `normalize` ở phía UI, khớp `combine` trong `normalize.rs` |
-| `lib/tile-renderer.ts` | Vẽ hàng chục ảnh nhỏ bằng **một** ngữ cảnh WebGL dùng chung rồi chép sang canvas của ô |
 | `lib/labels.ts` | Lý do cần duyệt, giờ chụp, định dạng số |
 | `lib/shortcuts.ts` | Lệnh và phím mặc định của màn Cảnh |
 | `components/normalize-workspace.tsx` | Component gốc: chưa mở dự án / chưa cân / duyệt cảnh |
@@ -69,13 +68,13 @@ Module Cân theo cảnh (W3, Smart Normalize): màn **Cảnh** (`/normalize`). A
 
 Kéo thanh trượt ở cảnh 60 ảnh với 22 ô đang vẽ: trung vị 16,6 ms, P95 20 ms một khung hình (i5-10300H, đồ hoạ tích hợp Intel UHD, bản release). Giữ được vậy nhờ:
 
-- ảnh đo và mask chỉ tải một lần lên GPU (LRU trong `TileRenderer`), kéo thanh trượt chỉ chạy lại shader;
+- ảnh đo và mask chỉ tải một lần lên GPU (LRU trong `TileRenderer` của `@/core/gl`), kéo thanh trượt chỉ chạy lại shader;
 - mọi yêu cầu vẽ trong một khung hình được gộp, ảnh dùng chung đường cong / HSL / LUT vẽ liền nhau;
 - phần đang kéo ở Zustand, không ghi xuống Rust cho tới khi thả tay.
 
 ## Phụ thuộc
 
-- `@/core/ui`, `@/core/ipc`, `@/core/lib`, `@photo-auto/gl-pipeline`.
+- `@/core/ui`, `@/core/gl`, `@/core/ipc`, `@/core/lib`, `@photo-auto/gl-pipeline`.
 - `@/modules/develop`: chỉ `developKeys`, để Chỉnh màu đọc lại recipe sau khi cân. `develop` không import ngược lại.
 - `@/modules/engine`: dải nhắc chuyển nền màu, và khoá để đếm lại sau khi cân (Cân lại chuyển các cảnh chưa khoá sang nền mới).
 - Ảnh đo và mask tải từ `FrameServer` (ADR-09), không qua `invoke`.

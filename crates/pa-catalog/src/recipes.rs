@@ -5,6 +5,7 @@ use crate::catalog::{Catalog, now_ms};
 use crate::error::{CatalogError, Result};
 use crate::model::{HistoryEntry, PhotoId, StoredRecipe};
 use sqlx::SqliteConnection;
+use std::collections::HashMap;
 use std::time::Duration;
 
 /// Recipe cần lưu cho một ảnh.
@@ -18,6 +19,29 @@ pub struct NewRecipe {
     pub engine_version: String,
     /// Nội dung recipe.
     pub recipe: serde_json::Value,
+}
+
+/// Recipe của một ảnh tại một mục lịch sử, và ngay trước mục đó.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HistoryChange {
+    /// Ảnh.
+    pub photo_id: PhotoId,
+    /// Recipe lúc ghi mục này.
+    pub after: serde_json::Value,
+    /// Recipe của mục liền trước; `None` khi đây là mục đầu tiên của ảnh.
+    pub before: Option<serde_json::Value>,
+}
+
+/// Các cột của `edit_recipe` mà [`StoredRecipe`] cần.
+type RecipeRow = (i64, String, String, i64);
+
+fn stored((schema_version, engine_version, recipe, updated_at): RecipeRow) -> Result<StoredRecipe> {
+    Ok(StoredRecipe {
+        schema_version,
+        engine_version,
+        recipe: serde_json::from_str(&recipe)?,
+        updated_at,
+    })
 }
 
 /// Ghi một recipe và mục lịch sử của nó trên kết nối `conn` (thường là một giao dịch đang mở). Trả
@@ -83,21 +107,30 @@ pub(crate) async fn write_recipe(
 impl Catalog {
     /// Recipe hiện tại của ảnh; `None` nếu ảnh chưa được chỉnh.
     pub async fn recipe(&self, photo: PhotoId) -> Result<Option<StoredRecipe>> {
-        let row: Option<(i64, String, String, i64)> = sqlx::query_as(
+        let row: Option<RecipeRow> = sqlx::query_as(
             "SELECT schema_version, engine_version, recipe, updated_at FROM edit_recipe WHERE photo_id = ?",
         )
         .bind(photo)
         .fetch_optional(&self.pool)
         .await?;
-        row.map(|(schema_version, engine_version, recipe, updated_at)| {
-            Ok(StoredRecipe {
-                schema_version,
-                engine_version,
-                recipe: serde_json::from_str(&recipe)?,
-                updated_at,
-            })
-        })
-        .transpose()
+        row.map(stored).transpose()
+    }
+
+    /// Recipe hiện tại của những ảnh này, đọc một lần; ảnh chưa được chỉnh thì không có trong kết quả.
+    ///
+    /// # Errors
+    /// Lỗi SQLite hoặc JSON đã lưu hỏng.
+    pub async fn recipes_of(&self, photos: &[PhotoId]) -> Result<HashMap<PhotoId, StoredRecipe>> {
+        let rows: Vec<(PhotoId, i64, String, String, i64)> = sqlx::query_as(
+            "SELECT photo_id, schema_version, engine_version, recipe, updated_at FROM edit_recipe
+             WHERE photo_id IN (SELECT value FROM json_each(?))",
+        )
+        .bind(serde_json::to_string(photos)?)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .map(|(photo, schema, engine, recipe, at)| Ok((photo, stored((schema, engine, recipe, at))?)))
+            .collect()
     }
 
     /// Lưu recipe mới cho ảnh và thêm một mục lịch sử nhãn `label`, trong một giao dịch.
@@ -130,17 +163,25 @@ impl Catalog {
     /// `merge_within`: nếu mục lịch sử mới nhất của ảnh có cùng nhãn và mới hơn khoảng này thì ghi đè
     /// lên nó thay vì thêm mục mới, để kéo một thanh trượt không sinh hàng chục mục.
     ///
+    /// Trả `seq` của mục lịch sử của từng ảnh, theo thứ tự của `recipes`.
+    ///
     /// # Errors
     /// [`CatalogError::Missing`] nếu một ảnh không tồn tại; lỗi SQLite hoặc JSON. Khi lỗi, không ảnh
     /// nào bị đổi.
-    pub async fn save_recipes(&self, recipes: &[NewRecipe], label: &str, merge_within: Option<Duration>) -> Result<()> {
+    pub async fn save_recipes(
+        &self,
+        recipes: &[NewRecipe],
+        label: &str,
+        merge_within: Option<Duration>,
+    ) -> Result<Vec<i64>> {
         let now = now_ms();
         let mut tx = self.pool.begin().await?;
+        let mut entries = Vec::with_capacity(recipes.len());
         for r in recipes {
-            write_recipe(&mut tx, r, label, now, merge_within).await?;
+            entries.push(write_recipe(&mut tx, r, label, now, merge_within).await?);
         }
         tx.commit().await?;
-        Ok(())
+        Ok(entries)
     }
 
     /// Recipe của mọi ảnh đã có recipe, theo id ảnh tăng dần. Dùng cho thao tác hàng loạt, thay vì
@@ -205,5 +246,33 @@ impl Catalog {
             .await?
             .ok_or(CatalogError::Missing("history entry"))?;
         Ok(serde_json::from_str(&json)?)
+    }
+
+    /// Recipe tại các mục lịch sử `entries` (ảnh và `seq`) và ngay trước chúng, đọc một lần, để hoàn tác một lượt ghi
+    /// nhiều ảnh. Mục không còn thì không có trong kết quả.
+    ///
+    /// # Errors
+    /// Lỗi SQLite hoặc JSON đã lưu hỏng.
+    pub async fn history_changes(&self, entries: &[(PhotoId, i64)]) -> Result<Vec<HistoryChange>> {
+        let rows: Vec<(PhotoId, String, Option<String>)> = sqlx::query_as(
+            "SELECT h.photo_id, h.recipe,
+                    (SELECT b.recipe FROM edit_history b
+                     WHERE b.photo_id = h.photo_id AND b.seq < h.seq ORDER BY b.seq DESC LIMIT 1)
+             FROM json_each(?) e
+             JOIN edit_history h ON h.photo_id = json_extract(e.value, '$[0]') AND h.seq = json_extract(e.value, '$[1]')
+             ORDER BY h.photo_id",
+        )
+        .bind(serde_json::to_string(entries)?)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .map(|(photo_id, after, before)| {
+                Ok(HistoryChange {
+                    photo_id,
+                    after: serde_json::from_str(&after)?,
+                    before: before.map(|json| serde_json::from_str(&json)).transpose()?,
+                })
+            })
+            .collect()
     }
 }

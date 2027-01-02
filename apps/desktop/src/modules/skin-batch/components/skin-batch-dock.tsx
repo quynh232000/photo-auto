@@ -6,8 +6,8 @@
  * Hiện lượt mới nhất của phiên và mọi lượt chưa xong. Lượt xong mà không có gì cần xem thì tự ẩn.
  */
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
-import { Button, IconButton, ProgressBar } from "@/core/ui";
+import { useRef, useState } from "react";
+import { Button, FloatingCard, IconButton, ProgressBar } from "@/core/ui";
 import { retrySkinBatch, stopSkinBatch } from "../api/skin-batch.api";
 import { skinBatchKeys } from "../api/skin-batch.keys";
 import { useSkinBatches, useUndoSkin } from "../hooks/use-skin-batch";
@@ -60,27 +60,18 @@ function BatchCard({ batch: b, onDismiss }: { batch: SkinBatchReport; onDismiss:
   const undo = useUndoSkin();
   const stop = useMutation({ mutationFn: () => stopSkinBatch(b.batchId), onSettled: refresh });
   const retry = useMutation({ mutationFn: () => retrySkinBatch(b.batchId), onSettled: refresh });
-  const [hovered, setHovered] = useState(false);
 
   const busy = undo.isPending || stop.isPending || retry.isPending;
   const error = undo.error ?? stop.error ?? retry.error;
   const quiet = b.finished && b.failed === 0 && b.cancelled === 0 && !error && !busy;
-  const linger = undo.isSuccess ? UNDONE_MS : quiet ? LINGER_MS : null;
-  const dismiss = useRef(onDismiss);
-  dismiss.current = onDismiss;
-  useEffect(() => {
-    if (linger === null || hovered) return;
-    const timer = window.setTimeout(() => dismiss.current(), linger);
-    return () => window.clearTimeout(timer);
-  }, [linger, hovered]);
 
   if (undo.isSuccess) {
     return (
-      <Card>
+      <FloatingCard lingerMs={UNDONE_MS} onExpire={onDismiss}>
         <p role="status" className="text-neutral-100">
           Đã trả {count(undo.data)} ảnh về mức da cũ
         </p>
-      </Card>
+      </FloatingCard>
     );
   }
 
@@ -97,7 +88,7 @@ function BatchCard({ batch: b, onDismiss }: { batch: SkinBatchReport; onDismiss:
           : null;
 
   return (
-    <Card onHover={setHovered}>
+    <FloatingCard lingerMs={quiet ? LINGER_MS : null} onExpire={onDismiss}>
       <div className="flex items-start gap-2">
         <p role="status" className="flex-1 font-medium text-neutral-100">
           {title}
@@ -149,25 +140,6 @@ function BatchCard({ batch: b, onDismiss }: { batch: SkinBatchReport; onDismiss:
           Hoàn tác
         </Button>
       </div>
-    </Card>
-  );
-}
-
-/** Khung thẻ nổi. */
-function Card({
-  onHover,
-  children,
-}: {
-  onHover?: (hovered: boolean) => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <div
-      onPointerEnter={() => onHover?.(true)}
-      onPointerLeave={() => onHover?.(false)}
-      className="bg-bar pointer-events-auto w-[320px] shrink-0 rounded-lg border border-neutral-700/70 px-3.5 py-3 shadow-[0_12px_32px_rgba(0,0,0,0.5)] transition-opacity duration-200 starting:opacity-0"
-    >
-      {children}
-    </div>
+    </FloatingCard>
   );
 }

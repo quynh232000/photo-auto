@@ -453,7 +453,7 @@ export function DevelopCanvas({ sources, sourceSize, problem }: DevelopCanvasPro
                   aspect={cropAspect}
                   guide={cropGuide}
                   onChange={(value, commit, label) =>
-                    updateRecipe((p) => ({ ...p, crop: value }), label, commit)
+                    updateRecipe((p) => ({ ...p, crop: value }), label, commit, "none")
                   }
                   onCommit={finishCrop}
                 />
