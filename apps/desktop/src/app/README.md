@@ -15,6 +15,6 @@ Tầng **định tuyến và ghép module**: không gọi Rust trực tiếp, kh
 | `routes/export-page.tsx`    | `/export` = module `export` |
 | `routes/settings-page.tsx`  | `/settings` = module `settings` + lối vào bảng phím tắt                                             |
 | `routes/not-found-page.tsx` | đường dẫn không tồn tại                                                     |
-| `shortcuts/` | bảng phím tắt của cả app (`?` / `F1`) |
+| `shortcuts/` | bảng phím tắt của cả app (`?` / `F1`): xem, tìm và đổi phím |
 
 Màn mở được từ nhiều nơi (`/develop/:photoId`) nhận nơi quay về qua state của React Router, xem `core/lib/back-target`. Glue chỉ dùng cho một route đặt ở `routes/_components/`.

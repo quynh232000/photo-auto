@@ -8,6 +8,7 @@
  */
 import type { BrushStroke, CropRect, InpaintOp, RetouchOp } from "@photo-auto/gl-pipeline";
 import { type PointerEvent, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useKeyHints } from "@/core/hotkeys";
 import { deepEqual } from "@/core/lib/deep-equal";
 import { Icon, type IconName } from "@/core/ui";
 import type { RetouchBrush } from "../hooks/use-retouch-brush";
@@ -20,6 +21,7 @@ import {
   strokesBounds,
   viewTransform,
 } from "../lib/retouch-geometry";
+import { TOOL_COMMANDS } from "../lib/shortcuts";
 import { useDevelopStore } from "../store/develop.store";
 
 /** Thuộc tính của {@link RetouchOverlay}. */
@@ -284,6 +286,7 @@ export function Pin({
  * "Cách khác" nhiều lần liền mà không phải đuổi theo nút.
  */
 export function RetouchActions({ ops }: { ops: readonly InpaintOp[] }) {
+  const { hint } = useKeyHints();
   const selected = useDevelopStore((s) => s.retouchSelected);
   const shown = useDevelopStore((s) => s.retouchStatus.shown);
   const varyRetouch = useDevelopStore((s) => s.varyRetouch);
@@ -304,7 +307,7 @@ export function RetouchActions({ ops }: { ops: readonly InpaintOp[] }) {
         </ActionButton>
         <ActionButton
           icon="undo"
-          title="Trả lại vật đã xoá (Delete)"
+          title={hint("Trả lại vật đã xoá", TOOL_COMMANDS.remove)}
           onClick={() => removeRetouch(op.id)}
         >
           Khôi phục

@@ -6,11 +6,13 @@
  */
 import { useState } from "react";
 import { useNavigate } from "react-router";
+import { useKeyHints } from "@/core/hotkeys";
 import { paAssetUrl } from "@/core/ipc";
 import { Button, Icon, IconButton } from "@/core/ui";
 import { explainParts, explainSuggestion, scorePoints, useScoreMap } from "@/modules/culling";
 import { usePhotoAnalysis } from "../hooks/use-analysis";
 import { basename, formatShutter } from "../lib/format";
+import { LIBRARY_COMMANDS } from "../lib/shortcuts";
 import { useLibraryStore } from "../store/library.store";
 import type { Photo } from "../types";
 import { FaceOverlay } from "./face-overlay";
@@ -26,6 +28,7 @@ export interface PhotoLoupeProps {
 
 /** Cửa sổ phủ toàn màn hình xem preview 2048 px của một ảnh. */
 export function PhotoLoupe({ photos, photoId }: PhotoLoupeProps) {
+  const { hint } = useKeyHints();
   const setLoupePhotoId = useLibraryStore((s) => s.setLoupePhotoId);
   const selectSingle = useLibraryStore((s) => s.selectSingle);
   const setBurstReviewId = useLibraryStore((s) => s.setBurstReviewId);
@@ -76,7 +79,7 @@ export function PhotoLoupe({ photos, photoId }: PhotoLoupeProps) {
           {score && burstId !== null ? (
             <Button
               icon="stack"
-              title="Duyệt nhóm chụp liên tiếp (G)"
+              title={hint("Duyệt nhóm chụp liên tiếp", LIBRARY_COMMANDS.burst)}
               onClick={() => {
                 setLoupePhotoId(null);
                 setBurstReviewId(burstId);
@@ -87,7 +90,7 @@ export function PhotoLoupe({ photos, photoId }: PhotoLoupeProps) {
           ) : null}
           <Button
             icon="sliders"
-            title="Chỉnh màu (D)"
+            title={hint("Chỉnh màu", LIBRARY_COMMANDS.develop)}
             onClick={() => {
               setLoupePhotoId(null);
               void navigate(`/develop/${photo.id}`);

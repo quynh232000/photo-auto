@@ -2,7 +2,7 @@
  * @module app/shortcuts/keyboard-map
  * Sơ đồ bàn phím: phím có chức năng ở màn đang xem được tô sáng, rê chuột vào để xem chức năng.
  */
-import type { KeyName } from "@/core/lib/shortcuts";
+import type { KeyName } from "@/core/hotkeys";
 
 /** Một phím trên sơ đồ: tên, và bề rộng theo đơn vị phím chữ (mặc định 1). */
 type MapKey = KeyName | [KeyName, number];

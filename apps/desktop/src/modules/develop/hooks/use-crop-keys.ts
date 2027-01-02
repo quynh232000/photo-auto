@@ -3,13 +3,14 @@
  * Phím của công cụ Cắt & Xoay: `Enter`/`R` xong, `Esc` huỷ, `X` đảo dọc/ngang, `O` đổi lưới, mũi tên dịch khung
  * một điểm ảnh màn hình (`Shift` ×10).
  *
- * Bắt ở pha capture và chặn lại, để `Esc` và mũi tên không chạy phím tắt của màn (quay lại, chuyển ảnh). Mô tả
- * phím nằm ở `lib/shortcuts`: đổi phím thì sửa cả hai.
+ * Bắt ở pha capture và chặn lại, để `Esc` và mũi tên không chạy phím tắt của màn (quay lại, chuyển ảnh).
+ * Phím mặc định khai báo ở `lib/shortcuts`; người dùng đổi được, trừ `Enter`, `Esc` và mũi tên.
  */
 import { FULL_CROP } from "@photo-auto/gl-pipeline";
 import { useEffect, useEffectEvent } from "react";
-import { isTyping } from "@/core/lib/shortcuts";
+import { hasModifier, isTyping, pressed, sliderOwns } from "@/core/hotkeys";
 import { boxToCrop, cropToBox, moveBox, type Size, swapOrientation } from "../lib/crop-geometry";
+import { CROP_COMMANDS } from "../lib/shortcuts";
 import { useDevelopStore } from "../store/develop.store";
 
 /** Hướng dịch khung của từng phím mũi tên. */
@@ -28,18 +29,19 @@ const ARROWS: Record<string, { x: number; y: number }> = {
  */
 export function useCropKeys(active: boolean, size: Size, scale: number): void {
   const onKeyDown = useEffectEvent((e: KeyboardEvent) => {
-    if (isTyping(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (isTyping(e.target) || sliderOwns(e)) return;
     const { recipe, updateRecipe, finishCrop, cancelCrop, cycleCropGuide } =
       useDevelopStore.getState();
     const crop = recipe.crop ?? FULL_CROP;
     const box = cropToBox(crop, size);
-    const arrow = ARROWS[e.key];
-    const key = e.key.toLowerCase();
+    const command = pressed(e, CROP_COMMANDS);
+    const plain = !hasModifier(e);
+    const arrow = plain ? ARROWS[e.key] : undefined;
 
-    if (key === "enter" || key === "r") finishCrop();
-    else if (key === "escape") cancelCrop();
-    else if (key === "o") cycleCropGuide();
-    else if (key === "x") {
+    if (command === "finish") finishCrop();
+    else if (plain && e.key === "Escape") cancelCrop();
+    else if (command === "guide") cycleCropGuide();
+    else if (command === "swap") {
       const next = boxToCrop(swapOrientation(box, crop.angle, size), crop.angle, size);
       updateRecipe((p) => ({ ...p, crop: next }), "Đảo hướng khung cắt", true);
     } else if (arrow && !(e.target instanceof HTMLInputElement)) {

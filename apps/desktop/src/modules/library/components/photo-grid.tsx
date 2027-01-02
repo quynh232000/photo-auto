@@ -4,6 +4,7 @@
  * hàng nghìn ảnh RAW ở 60 fps. Ảnh đã lọc tự động có thêm điểm AI và nút mở nhóm chụp liên tiếp.
  */
 import { useEffect, useMemo, useRef } from "react";
+import { useKeyHints } from "@/core/hotkeys";
 import { paAssetUrl } from "@/core/ipc";
 import { Icon, useVirtualGrid } from "@/core/ui";
 import {
@@ -15,6 +16,7 @@ import {
 } from "@/modules/culling";
 import { useSetFlag } from "../hooks/use-library";
 import { basename, colorLabelBarClass } from "../lib/format";
+import { LIBRARY_COMMANDS } from "../lib/shortcuts";
 import { useLibraryStore } from "../store/library.store";
 import type { Flag, Photo } from "../types";
 
@@ -43,6 +45,7 @@ export interface PhotoGridProps {
 
 /** Lưới ảnh ảo hoá hỗ trợ chọn đơn, Ctrl/Cmd-click, Shift-click và nhấp đúp mở xem lớn. */
 export function PhotoGrid({ photos, scores, onColumnsChange }: PhotoGridProps) {
+  const { hint } = useKeyHints();
   /** Ảnh đang trỏ vừa đổi do bấm chuột. */
   const pointerRef = useRef(false);
   const setFlag = useSetFlag();
@@ -200,7 +203,7 @@ export function PhotoGrid({ photos, scores, onColumnsChange }: PhotoGridProps) {
                     selectSingle(photo.id);
                     setBurstReviewId(burstId);
                   }}
-                  title={`${score.isBest ? "Ảnh tốt nhất nhóm. " : ""}Duyệt nhóm chụp liên tiếp (G)`}
+                  title={`${score.isBest ? "Ảnh tốt nhất nhóm. " : ""}${hint("Duyệt nhóm chụp liên tiếp", LIBRARY_COMMANDS.burst)}`}
                   style={{ bottom: `${FOOTER_HEIGHT + 7}px` }}
                   className={`hover:bg-lamp-400 absolute right-1.5 flex items-center gap-1 rounded-md bg-black/70 px-1.5 py-0.5 text-[12px] font-medium transition-colors hover:text-neutral-950 ${
                     score.isBest ? "text-emerald-300" : "text-neutral-200"

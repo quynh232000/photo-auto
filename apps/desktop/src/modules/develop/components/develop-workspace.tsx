@@ -17,7 +17,7 @@
  *
  * Component này không đọc `recipe` đang kéo, để kéo thanh trượt chỉ dựng lại vùng ảnh và panel phải.
  *
- * Phím tắt: `←`/`→` ảnh trước/sau, `\` Trước/Sau toàn ảnh, `Y` thanh quét Trước/Sau,
+ * Phím tắt mặc định (khai báo ở `lib/shortcuts`, người dùng đổi được): `←`/`→` ảnh trước/sau, `\` Trước/Sau toàn ảnh, `Y` thanh quét Trước/Sau,
  * `Z` Vừa khung ↔ 100%, `Ctrl+Z`/`Ctrl+Y`,
  * `Ctrl+Shift+C`/`V` sao chép/dán chỉnh sửa, `Ctrl+Shift+R` đặt lại, `Ctrl+Shift+E` xuất, `Tab` ẩn/hiện hai panel,
  * `F6` filmstrip, `F7` panel trái, `F8` panel phải, `Esc` về màn trước, `R` công cụ Cắt & Xoay,
@@ -38,6 +38,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
+import { hasModifier, isTyping, pressed, sliderOwns } from "@/core/hotkeys";
 import type { BackState, BackTarget } from "@/core/lib/back-target";
 import { deepEqual } from "@/core/lib/deep-equal";
 import {
@@ -45,7 +46,6 @@ import {
   getCopiedRecipe,
   subscribeRecipeClipboard,
 } from "@/core/lib/recipe-clipboard";
-import { isTyping } from "@/core/lib/shortcuts";
 import { EngineBanner, engineKeys } from "@/modules/engine";
 import {
   PersonSkinDialog,
@@ -72,6 +72,7 @@ import { usePhotoSources } from "../hooks/use-photo-sources";
 import { applyAutoTone } from "../lib/auto-edit";
 import { pasteAreas } from "../lib/local-geometry";
 import { uprightSize } from "../lib/photo-source";
+import { DEVELOP_COMMANDS, WHILE_CROPPING } from "../lib/shortcuts";
 import { pasteLevel } from "../lib/skin-people";
 import { useDevelopStore, withLocal } from "../store/develop.store";
 import type { DevelopPhoto, StoredRecipe } from "../types";
@@ -417,61 +418,47 @@ export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (isTyping(e.target)) return;
-      const store = useDevelopStore.getState();
-      const mod = e.ctrlKey || e.metaKey;
-      const key = e.key.toLowerCase();
       // Thanh trượt được chọn bằng phím Tab thì mũi tên chỉnh giá trị và Tab chuyển focus như bình thường.
-      const onSlider = e.target instanceof HTMLInputElement;
-
-      if (mod && key === "z") {
+      if (sliderOwns(e)) return;
+      const store = useDevelopStore.getState();
+      // Công cụ Cắt tự xử lý phím của nó (hooks/use-crop-keys, pha capture), ở đây chỉ còn vài lệnh chung.
+      const command = pressed(e, store.cropMode ? WHILE_CROPPING : DEVELOP_COMMANDS);
+      if (command) {
+        const action: (() => void) | undefined = {
+          undo: store.undo,
+          redo: store.redo,
+          copy: copyEdits,
+          paste: pasteEdits,
+          reset: store.resetRecipe,
+          export: openExport,
+          autoTone,
+          before: store.toggleBeforeMode,
+          panels: () =>
+            setPanels((p) => {
+              const show = !(p.left || p.right);
+              return { ...p, left: show, right: show };
+            }),
+          filmstrip: () => togglePanel("filmstrip"),
+          leftPanel: () => togglePanel("left"),
+          rightPanel: () => togglePanel("right"),
+          // Thuộc về vùng xem (`develop-canvas`).
+          white: undefined,
+          crop: undefined,
+          retouch: undefined,
+          waist: undefined,
+          local: undefined,
+          split: undefined,
+          zoom: undefined,
+        }[command];
+        if (!action) return;
         e.preventDefault();
-        if (e.shiftKey) store.redo();
-        else store.undo();
-      } else if (mod && key === "y") {
-        e.preventDefault();
-        store.redo();
-      } else if (mod && e.shiftKey && key === "c") {
-        e.preventDefault();
-        copyEdits();
-      } else if (mod && e.shiftKey && key === "v") {
-        e.preventDefault();
-        pasteEdits();
-      } else if (mod && e.shiftKey && key === "e") {
-        e.preventDefault();
-        openExport();
-      } else if (mod && e.shiftKey && key === "r") {
-        e.preventDefault();
-        store.resetRecipe();
-      } else if (mod || e.altKey) {
-        // Các tổ hợp khác để hệ thống xử lý.
-      } else if (store.cropMode) {
-        // Công cụ Cắt tự xử lý phím của nó (hooks/use-crop-keys, pha capture).
-      } else if (key === "a") {
-        e.preventDefault();
-        autoTone();
-      } else if (e.key === "\\") {
-        e.preventDefault();
-        store.toggleBeforeMode();
+        action();
+      } else if (store.cropMode || hasModifier(e)) {
+        // Để hệ thống xử lý.
       } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-        if (onSlider) return;
+        if (e.target instanceof HTMLInputElement) return;
         e.preventDefault();
         stepPhoto(e.key === "ArrowLeft" ? -1 : 1);
-      } else if (e.key === "Tab") {
-        if (onSlider) return;
-        e.preventDefault();
-        setPanels((p) => {
-          const show = !(p.left || p.right);
-          return { ...p, left: show, right: show };
-        });
-      } else if (e.key === "F6") {
-        e.preventDefault();
-        togglePanel("filmstrip");
-      } else if (e.key === "F7") {
-        e.preventDefault();
-        togglePanel("left");
-      } else if (e.key === "F8") {
-        e.preventDefault();
-        togglePanel("right");
       } else if (e.key === "Escape") {
         if (store.skinByPerson) store.setSkinByPerson(false);
         else void navigate(back.path);

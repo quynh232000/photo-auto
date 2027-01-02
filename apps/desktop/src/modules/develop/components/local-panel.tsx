@@ -11,6 +11,7 @@ import {
   MAX_LOCAL_AREAS,
 } from "@photo-auto/gl-pipeline";
 import type { ReactNode } from "react";
+import { useKeyHints } from "@/core/hotkeys";
 import { Button, Icon, type IconName, PERCENT, SliderRow } from "@/core/ui";
 import {
   areaName,
@@ -22,6 +23,7 @@ import {
   newArea,
 } from "../lib/local-geometry";
 import { brushToSlider, sliderToBrush } from "../lib/retouch-geometry";
+import { TOOL_COMMANDS } from "../lib/shortcuts";
 import { type LocalBrush, useDevelopStore, withLocal } from "../store/develop.store";
 import { CollapsibleSection } from "./collapsible-section";
 import { Working } from "./section-header";
@@ -167,6 +169,7 @@ function AreaRow({
   onSelect: () => void;
   onRemove: () => void;
 }) {
+  const { hint } = useKeyHints();
   return (
     <li
       className={`group/area flex items-center rounded-md transition-colors ${
@@ -187,7 +190,7 @@ function AreaRow({
       <button
         type="button"
         aria-label={`Bỏ vùng ${name}`}
-        title="Bỏ vùng này (Delete)"
+        title={hint("Bỏ vùng này", TOOL_COMMANDS.remove)}
         onClick={onRemove}
         className={`flex h-7 w-7 items-center justify-center rounded-md text-neutral-400 transition-opacity group-hover/area:opacity-100 hover:text-neutral-100 focus-visible:opacity-100 ${
           selected ? "" : "opacity-0"
@@ -201,6 +204,7 @@ function AreaRow({
 
 /** Thanh trượt, cọ và cách xem của vùng đang chọn. */
 function AreaControls({ area }: { area: LocalArea }) {
+  const { hint } = useKeyHints();
   const brush = useDevelopStore((s) => s.localBrush);
   const radius = useDevelopStore((s) => s.localRadius);
   const shown = useDevelopStore((s) => s.localShown);
@@ -296,7 +300,7 @@ function AreaControls({ area }: { area: LocalArea }) {
           <Toggle
             on={shown}
             icon="inspect"
-            title="Tô đỏ để xem vùng phủ tới đâu (H)"
+            title={hint("Tô đỏ để xem vùng phủ tới đâu", TOOL_COMMANDS.marks)}
             onClick={toggleLocalShown}
           >
             Xem vùng

@@ -19,11 +19,13 @@ import {
   type SkinLevel,
 } from "@photo-auto/gl-pipeline";
 import { useEffect, useRef, useState } from "react";
+import { useKeyHints } from "@/core/hotkeys";
 import { deepEqual } from "@/core/lib/deep-equal";
 import { SliderRow } from "@/core/ui";
 import { pickCubeLut } from "../api/develop.api";
 import { toActiveLut, useSeedLutCache } from "../hooks/use-creative-lut-sync";
 import type { Size } from "../lib/crop-geometry";
+import { DEVELOP_COMMANDS } from "../lib/shortcuts";
 import { TEMPERATURE_SCALE } from "../lib/temperature";
 import { useDevelopStore } from "../store/develop.store";
 import type { DevelopPhoto } from "../types";
@@ -125,6 +127,7 @@ export function DevelopControls({
   onApplySkin,
   onApplyPersonSkin,
 }: DevelopControlsProps) {
+  const { hint } = useKeyHints();
   const scrollRef = useRef<HTMLDivElement>(null);
   const cropMode = useDevelopStore((s) => s.cropMode);
   const retouchMode = useDevelopStore((s) => s.retouchMode);
@@ -263,7 +266,10 @@ export function DevelopControls({
             <QuickButton
               icon="sparkle"
               disabled={size === null}
-              title="Tự chỉnh Phơi sáng, Vùng sáng, Vùng tối, Điểm trắng, Điểm đen cho ảnh này (A)"
+              title={hint(
+                "Tự chỉnh Phơi sáng, Vùng sáng, Vùng tối, Điểm trắng, Điểm đen cho ảnh này",
+                DEVELOP_COMMANDS.autoTone,
+              )}
               onClick={onAutoTone}
             >
               Tự động
@@ -332,7 +338,10 @@ export function DevelopControls({
               icon="pipette"
               active={whiteMode}
               disabled={size === null}
-              title="Bấm vào chỗ phải là màu trắng trên ảnh để hết ám vàng, ám xanh (I)"
+              title={hint(
+                "Bấm vào chỗ phải là màu trắng trên ảnh để hết ám vàng, ám xanh",
+                DEVELOP_COMMANDS.white,
+              )}
               onClick={whiteMode ? finishWhite : enterWhite}
             >
               Lấy màu trắng
@@ -606,7 +615,7 @@ export function DevelopControls({
           type="button"
           disabled={!anyModified}
           onClick={resetRecipe}
-          title="Đặt lại toàn bộ chỉnh sửa (Ctrl+Shift+R)"
+          title={hint("Đặt lại toàn bộ chỉnh sửa", DEVELOP_COMMANDS.reset)}
           className="flex-1 rounded-md border border-neutral-700/70 py-1.5 text-[12.5px] text-neutral-300 transition-colors hover:border-neutral-500 hover:bg-neutral-800 hover:text-white disabled:opacity-35 disabled:hover:bg-transparent"
         >
           Đặt lại tất cả

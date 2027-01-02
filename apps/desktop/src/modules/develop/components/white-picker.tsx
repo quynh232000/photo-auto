@@ -1,15 +1,17 @@
 /**
  * @module modules/develop/components/white-picker
  * Ống hút cân bằng trắng: phủ lên ảnh, bấm vào chỗ đáng lẽ phải trắng hoặc xám thì cả ảnh được cân theo. Xong là tự
- * đóng; điểm không dùng được thì nói lý do và cho bấm lại. `Esc` hoặc `I` để thôi.
+ * đóng; điểm không dùng được thì nói lý do và cho bấm lại. `Esc` hoặc phím đã mở nó (`I`) để thôi.
  */
 import type { CropRect } from "@photo-auto/gl-pipeline";
 import { type PointerEvent, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { hasModifier, pressed } from "@/core/hotkeys";
 import { Button } from "@/core/ui";
 import { pickWhite } from "../lib/auto-edit";
 import type { Size } from "../lib/crop-geometry";
 import { viewTransform } from "../lib/retouch-geometry";
+import { DEVELOP_COMMANDS } from "../lib/shortcuts";
 import { useDevelopStore } from "../store/develop.store";
 
 /** Thuộc tính của {@link WhitePicker}. */
@@ -34,8 +36,8 @@ export function WhitePicker({ size, crop, content, hintHost }: WhitePickerProps)
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" && e.key.toLowerCase() !== "i") return;
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const close = e.key === "Escape" && !hasModifier(e);
+      if (!close && !pressed(e, { white: DEVELOP_COMMANDS.white })) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       finish();

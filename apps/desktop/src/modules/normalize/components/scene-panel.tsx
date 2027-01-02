@@ -3,9 +3,12 @@
  * Panel phải của màn Cảnh: chỉnh cảnh đang xem (phần lễ, phơi sáng, ấm / lạnh, tint, khoá, gộp), số ảnh từng phần lễ và mục tiêu
  * chung của cả buổi chụp. Kéo thanh trượt thì ảnh đổi ngay; giá trị được ghi khi thả tay.
  */
+
+import { useKeyHints } from "@/core/hotkeys";
 import { Button, Icon, IconButton, PERCENT, SliderRow } from "@/core/ui";
 import type { SceneActions } from "../hooks/use-normalize";
 import { basename, count, ISSUE_TEXT, needsReview, signed, timeRange } from "../lib/labels";
+import { SCENE_COMMANDS } from "../lib/shortcuts";
 import { useNormalizeStore } from "../store/normalize.store";
 import {
   DEFAULT_SETTINGS,
@@ -64,6 +67,7 @@ function CurrentScene({
   onMergePrevious,
   onMergeNext,
 }: ScenePanelProps) {
+  const { hint } = useKeyHints();
   const draft = useNormalizeStore((s) => s.draft);
   const dragScene = useNormalizeStore((s) => s.dragScene);
   const settleDraft = useNormalizeStore((s) => s.settleDraft);
@@ -127,8 +131,8 @@ function CurrentScene({
           icon={review ? "check" : "lock"}
           title={
             scene.locked
-              ? "Lần Cân lại sau sẽ tính lại cảnh này từ đầu (L)"
-              : "Giữ nguyên cảnh này trong những lần Cân lại sau (L)"
+              ? hint("Lần Cân lại sau sẽ tính lại cảnh này từ đầu", SCENE_COMMANDS.lock)
+              : hint("Giữ nguyên cảnh này trong những lần Cân lại sau", SCENE_COMMANDS.lock)
           }
           onClick={onToggleLock}
         >

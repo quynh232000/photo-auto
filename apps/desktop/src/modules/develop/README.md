@@ -97,7 +97,7 @@ Module này import `engine` (dải nhắc chuyển nền màu) và `skin-batch` 
 | `lib/local-geometry.ts` | Vùng chỉnh: vùng mới đặt ở đâu, kéo tay nắm, tên gọi, dán sang ảnh khác |
 | `lib/crop-geometry.ts` | Hình học vùng cắt thuần (không React): đổi `CropRect` ↔ khung theo pixel, ràng buộc khung trong ảnh xoay, resize/di chuyển/xoay, tỉ lệ khung, nhãn kích thước |
 | `lib/temperature.ts` | Thang của thanh Nhiệt độ: chạy theo log₂ Kelvin, 2000–25000 K, làm tròn 10 K |
-| `lib/shortcuts.ts` | Mô tả phím tắt cho bảng phím tắt; sửa cùng chỗ xử lý phím |
+| `lib/shortcuts.ts` | Lệnh và phím mặc định của Chỉnh màu và các công cụ |
 | `lib/photo-source.ts` | Hai nguồn hình của một ảnh: bản nháp từ JPEG xem trước, bản đầy đủ từ `FrameServer` |
 | `lib/photo-images.ts` | Kho hình trên GPU của ảnh đang mở và ảnh kề: thứ tự tải, bỏ ảnh lâu không xem |
 | `lib/motion.ts` | Đọc cài đặt giảm chuyển động của hệ điều hành |

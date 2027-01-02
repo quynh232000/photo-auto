@@ -1,8 +1,28 @@
 /**
  * @module modules/normalize/lib/shortcuts
- * Mô tả phím tắt của màn Cảnh cho bảng phím tắt. Xử lý phím nằm ở `hooks/use-scene-shortcuts`.
+ * Phím tắt của màn Cảnh. Xử lý phím nằm ở `hooks/use-scene-shortcuts`.
  */
-import type { ShortcutScreen } from "@/core/lib/shortcuts";
+import type { Command, ShortcutScreen } from "@/core/hotkeys";
+
+/** Lệnh của màn Cảnh. */
+export const SCENE_COMMANDS = {
+  before: { id: "normalize.before", label: "Xem ảnh trước khi cân", keys: [["\\"]] },
+  lock: { id: "normalize.lock", label: "Khoá hoặc mở khoá cảnh", keys: [["L"]] },
+  split: { id: "normalize.split", label: "Tách cảnh từ ảnh đang trỏ", keys: [["S"]] },
+  reference: {
+    id: "normalize.reference",
+    label: "Lấy ảnh đang trỏ làm màu da chuẩn",
+    keys: [["R"]],
+  },
+  develop: {
+    id: "normalize.develop",
+    label: "Mở ảnh để chỉnh màu",
+    keys: [["D"]],
+    fixed: [["Enter"]],
+  },
+} satisfies Record<string, Command>;
+
+const C = SCENE_COMMANDS;
 
 /** Phím tắt của màn Cảnh. */
 export const NORMALIZE_SHORTCUTS: ShortcutScreen = {
@@ -11,11 +31,7 @@ export const NORMALIZE_SHORTCUTS: ShortcutScreen = {
   groups: [
     {
       title: "Duyệt cảnh",
-      items: [
-        { keys: [["↑"], ["↓"]], label: "Cảnh trước, cảnh sau" },
-        { keys: [["\\"]], label: "Xem ảnh trước khi cân" },
-        { keys: [["L"]], label: "Khoá hoặc mở khoá cảnh" },
-      ],
+      items: [{ keys: [["↑"], ["↓"]], label: "Cảnh trước, cảnh sau" }, C.before, C.lock],
     },
     {
       title: "Ảnh trong cảnh",
@@ -23,9 +39,9 @@ export const NORMALIZE_SHORTCUTS: ShortcutScreen = {
         { keys: [["←"], ["→"]], label: "Chuyển ảnh đang trỏ" },
         { keys: [["Shift", "bấm chuột"]], label: "Chọn cả dải ảnh" },
         { keys: [["Ctrl", "bấm chuột"]], label: "Chọn thêm từng ảnh" },
-        { keys: [["S"]], label: "Tách cảnh từ ảnh đang trỏ" },
-        { keys: [["R"]], label: "Lấy ảnh đang trỏ làm màu da chuẩn" },
-        { keys: [["D"], ["Enter"]], label: "Mở ảnh để chỉnh màu" },
+        C.split,
+        C.reference,
+        C.develop,
         { keys: [["Esc"]], label: "Bỏ chọn" },
       ],
     },

@@ -24,4 +24,4 @@ Token nằm ở [`styles.css`](../../styles.css).
 - **Một màu nhấn `lamp`** (hổ phách) cho việc nên làm tiếp theo, vùng đang chọn và sao. Mỗi màn chỉ có một nút `primary`.
 - Lục/đỏ chỉ dùng cho giữ/loại và lỗi. Huy hiệu nền đặc là người dùng đã chọn, viền rỗng là AI gợi ý.
 - Chữ Be Vietnam Pro, nhỏ nhất 11 px. Số thay đổi liên tục dùng `tabular-nums`.
-- Nút có phím tắt thì ghi phím trong `title`, và khai báo trong `lib/shortcuts.ts` của module.
+- Nút có phím tắt thì ghi phím trong `title` bằng `useKeyHints()` ([hotkeys](../hotkeys/README.md)), không viết cứng, vì người dùng đổi được phím.
