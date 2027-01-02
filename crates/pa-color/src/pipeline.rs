@@ -3,7 +3,7 @@
 //! 1. Input: điểm ảnh Rec.2020 tuyến tính (`f32`).
 //! 2. Bước 2 + 3: nhân ma trận gộp WB (Bradford) × Exposure (`2^EV`, EV gồm nền phơi sáng của ảnh).
 //! 3. Bước 4: Highlights / Shadows cục bộ (nếu có, xem [`Self::local_tone`](ColorPipeline::local_tone)),
-//!    rồi Whites / Blacks theo từng kênh (module `zones`).
+//!    rồi chỉnh từng vùng (module `local`, cũng cần vị trí), rồi Whites / Blacks theo từng kênh (module `zones`).
 //! 4. Bước 5 + 6: Contrast và tone map theo engine của recipe (module `tone`) → Rec.2020→Rec.709
 //!    tuyến tính → cắt `[0, 1]` → gamma `1 / 2.4`.
 //! 5. Bước 7–10: tra LUT nướng 65³ bằng nội suy tứ diện (ADR-03).
@@ -20,6 +20,7 @@
 //! Bản tính trực tiếp vẫn giữ ở [`ColorPipeline::process_pixel_exact`] để kiểm chứng.
 
 use crate::delta_e::linear_to_srgb;
+use crate::local::LocalAdjust;
 use crate::lut::{Lut3D, bake_display_lut};
 use crate::matrix::{Mat3, REC2020_TO_SRGB, mul_mat, mul_vec, wb_exposure_matrix};
 use crate::recipe::{EditRecipe, HslAdjust, LutRef, ToneCurve};
@@ -262,11 +263,19 @@ impl ColorPipeline {
     ///
     /// - `width`: số điểm mỗi hàng; `src` xếp theo hàng, 3 `f32` mỗi điểm.
     /// - `mask`: mask của chính ảnh này (chỉ được đọc khi recipe có Highlights / Shadows).
+    /// - `areas`: các vùng chỉnh riêng của recipe trên ảnh này, `None` = không có.
     /// - `dst`: 3 byte mỗi điểm.
     ///
     /// # Panics
     /// Khi `src.len() != dst.len()` hoặc độ dài không chia hết cho `3 · width`.
-    pub fn process_image_u8(&self, width: usize, src: &[f32], mask: &ToneMask, dst: &mut [u8]) {
+    pub fn process_image_u8(
+        &self,
+        width: usize,
+        src: &[f32],
+        mask: &ToneMask,
+        areas: Option<&LocalAdjust<'_>>,
+        dst: &mut [u8],
+    ) {
         assert_eq!(src.len(), dst.len());
         let row_len = width * 3;
         assert_eq!(src.len() % row_len, 0);
@@ -284,7 +293,14 @@ impl ColorPipeline {
                         .collect();
                     local.apply(&mut px, &coeffs);
                 }
-                self.process_batch_with_matrix(&self.wb_exp_mat, &mut px);
+                if let Some(areas) = areas {
+                    for (x, p) in px.iter_mut().enumerate() {
+                        *p = mul_vec(&self.wb_exp_mat, *p);
+                        areas.apply(p, [(x as f32 + 0.5) / width as f32, (y as f32 + 0.5) / height as f32]);
+                    }
+                }
+                let fused = if areas.is_some() { &IDENTITY } else { &self.wb_exp_mat };
+                self.process_batch_with_matrix(fused, &mut px);
                 for (d, p) in dst.iter_mut().zip(px.iter().flatten()) {
                     *d = (p.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
                 }
@@ -481,7 +497,7 @@ mod tests {
             recipe.basic.highlights = highlights;
             recipe.basic.shadows = shadows;
             let mut out = vec![0u8; src.len()];
-            ColorPipeline::build(&recipe, BASELINE, None).process_image_u8(w, &src, &mask, &mut out);
+            ColorPipeline::build(&recipe, BASELINE, None).process_image_u8(w, &src, &mask, None, &mut out);
             let at = |x: usize| i32::from(out[(50 * w + x) * 3]);
             (at(20), at(180))
         };

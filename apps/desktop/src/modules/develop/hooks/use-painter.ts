@@ -54,6 +54,8 @@ export interface Painting {
   before: boolean;
   /** Đang mở thanh quét, cần ảnh "Trước" ở `beforeRef`. */
   split: boolean;
+  /** Vùng chỉnh riêng cần tô đỏ cho người dùng thấy, `null` = không tô. */
+  shownArea: string | null;
 }
 
 /** Chép nguyên một canvas sang canvas 2D khác. */
@@ -83,7 +85,7 @@ export function usePainter(
     const canvas = canvasRef.current;
     if (!gpu || !canvas || !painting) return;
     const { pipeline, images, countHistogram } = gpu;
-    const { key, image, recipe, lut, crop, width, height, before, split } = painting;
+    const { key, image, recipe, lut, crop, width, height, before, split, shownArea } = painting;
     const { draft, full } = image;
     const picture = full ?? draft;
     if (!picture) return;
@@ -97,6 +99,7 @@ export function usePainter(
       canvas.height = height;
     }
     pipeline.setCrop(crop);
+    pipeline.setShownArea(null);
     const original: EditRecipe = { ...defaultRecipe(), engine_version: recipe.engine_version };
     const active = before ? original : recipe;
 
@@ -132,6 +135,7 @@ export function usePainter(
       }
     }
     pipeline.showRetouch(picture, !before);
+    pipeline.setShownArea(before ? null : shownArea);
     pipeline.render(active);
     countHistogram(active);
   }, [gpu, painting, canvasRef, fadeRef, beforeRef]);

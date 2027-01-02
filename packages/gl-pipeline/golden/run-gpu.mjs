@@ -42,6 +42,7 @@ const manifest = JSON.parse(await readFile(join(dir, "manifest.json"), "utf8"));
 const inputB64 = (await readFile(join(dir, "input.f16"))).toString("base64");
 const maskB64 = (await readFile(join(dir, "mask.f32"))).toString("base64");
 const skinB64 = (await readFile(join(dir, "skin.rgba"))).toString("base64");
+const personB64 = (await readFile(join(dir, "person.r8"))).toString("base64");
 
 const bundle = await build({
   entryPoints: [resolve(here, "../src/index.ts")],
@@ -76,7 +77,7 @@ try {
 
   // Nạp ảnh vào trang một lần, tạo pipeline.
   const renderer = await page.evaluate(
-    ({ b64, mask, skin, width, height }) => {
+    ({ b64, mask, skin, person, width, height }) => {
       const decode = (text) => {
         const bin = atob(text);
         const bytes = new Uint8Array(bin.length);
@@ -119,6 +120,7 @@ try {
         data: new Uint8Array(decode(skin.b64)),
         faces: skin.faces,
       };
+      const personMask = { ...person, data: new Uint8Array(decode(person.b64)) };
       const packed = toRgb9e5(half);
       window.__golden = {
         pipeline,
@@ -130,6 +132,7 @@ try {
           [half, packed].map((data) => {
             const image = pipeline.createImage({ width, height, data, baselineEv }, toneMask);
             pipeline.setImageSkin(image, skinMap);
+            pipeline.setImagePerson(image, personMask);
             return image;
           }),
       };
@@ -146,6 +149,7 @@ try {
         height: manifest.skinHeight,
         faces: manifest.skinFaces,
       },
+      person: { b64: personB64, width: manifest.personWidth, height: manifest.personHeight },
       width: manifest.width,
       height: manifest.height,
     },

@@ -309,6 +309,75 @@ vec3 skinGain(vec2 uv) {
 }
 `;
 
+/** Số vùng chỉnh riêng tối đa shader nhận. Khớp `MAX_LOCAL_AREAS` ở `crates/pa-color/src/local.rs`. */
+export const MAX_LOCAL_AREAS = 8;
+
+/** Chỉnh từng vùng (khớp `crates/pa-color/src/local.rs`, cùng hằng số). Cần `REC2020_LUMA` của `ZONES_GLSL`. */
+const LOCAL_GLSL = `
+uniform int uLocalCount;
+// (loại: 0 cọ, 1 người, 2 dải chuyển, 3 tròn; đảo; tầng nét cọ hoặc -1; chỗ bắt đầu tan của hình tròn).
+uniform vec4 uLocalKind[${MAX_LOCAL_AREAS}];
+// Dải chuyển: (điểm đậm, hướng / độ dài²). Tròn: (tâm, 1 / hai bán kính). Đơn vị cạnh dài của ảnh.
+uniform vec4 uLocalShape[${MAX_LOCAL_AREAS}];
+// (phơi sáng EV, tương phản, ấm/lạnh, độ màu), ba số sau ở -1..1.
+uniform vec4 uLocalAmount[${MAX_LOCAL_AREAS}];
+uniform vec2 uLocalAspect;
+// Mức sáng mà phép làm sáng không đẩy quá.
+uniform float uLocalWhite;
+// Vùng tô đỏ cho người dùng thấy, -1 = không.
+uniform int uLocalShown;
+uniform sampler2D uPersonMask;
+// Mỗi tầng là nét cọ của một vùng: (giữ, thêm).
+uniform sampler2DArray uLocalStrokes;
+
+float localWeight(int i, vec2 uv) {
+  vec4 kind = uLocalKind[i];
+  vec4 shape = uLocalShape[i];
+  vec2 p = uv * uLocalAspect;
+  float w = 0.0;
+  if (kind.x == 1.0) {
+    w = textureLod(uPersonMask, uv, 0.0).r;
+  } else if (kind.x == 2.0) {
+    w = 1.0 - smoothstep(0.0, 1.0, dot(p - shape.xy, shape.zw));
+  } else if (kind.x == 3.0) {
+    w = 1.0 - smoothstep(kind.w, 1.0, length((p - shape.xy) * shape.zw));
+  }
+  if (kind.y > 0.0) w = 1.0 - w;
+  if (kind.z >= 0.0) {
+    vec2 s = textureLod(uLocalStrokes, vec3(uv, kind.z), 0.0).rg;
+    w = max(w * s.x, s.y);
+  }
+  return w;
+}
+
+// Màu tô vùng đang chọn.
+const vec3 LOCAL_TINT = vec3(1.0, 0.16, 0.2);
+const float LOCAL_TINT_MAX = 0.55;
+
+vec3 localAdjust(vec3 c, vec4 amount) {
+  float k = exp2(amount.x);
+  if (k > 1.0) {
+    vec3 up = max(c, c * k / (1.0 + (k - 1.0) * max(c, vec3(0.0)) / uLocalWhite));
+    c = mix(c * k, up, step(vec3(0.0), c));
+  } else {
+    c *= k;
+  }
+  if (amount.y != 0.0) {
+    float stops = log2(max(dot(REC2020_LUMA, c), MIN_LUMINANCE) / 0.18);
+    c *= exp2(amount.y * 0.5 * 3.0 * tanh(stops / 3.0));
+  }
+  if (amount.z != 0.0) {
+    vec3 tint = vec3(exp2(amount.z * 0.35), 1.0, exp2(-amount.z * 0.35));
+    c *= tint / dot(REC2020_LUMA, tint);
+  }
+  if (amount.w != 0.0) {
+    float y = dot(REC2020_LUMA, c);
+    c = y + (c - y) * (1.0 + amount.w);
+  }
+  return c;
+}
+`;
+
 /** Bước 5–6: Tương phản + tone map từng kênh (khớp `crates/pa-color/src/tone.rs`). */
 const TONE_GLSL = `
 // 1 = Reinhard mở rộng, 2 = đường cong có nền phơi sáng.
@@ -337,6 +406,7 @@ vec3 toneMap(vec3 c) {
 /** Fragment shader hiển thị chính (bước 2–6 + tra LUT 65³ tứ diện + bước 12 sRGB). */
 export const DISPLAY_FRAG = `#version 300 es
 precision highp float;
+precision highp sampler2DArray;
 
 const int BAKED_SIZE = 65;
 // Lệch về mức thu nhỏ nét hơn khi vẽ ảnh nhỏ lại. Đo trên ảnh cưới 6 MP vẽ còn 1000 px: ở mức này độ nét bằng
@@ -366,6 +436,7 @@ out vec4 fragColor;
 ${TETRAHEDRAL_GLSL}
 ${ZONES_GLSL}
 ${SKIN_GLSL}
+${LOCAL_GLSL}
 ${TONE_GLSL}
 
 float linearToSrgb(float v) {
@@ -390,8 +461,18 @@ void main() {
   // Bước 2 + 3: WB + Exposure trên Rec.2020 tuyến tính.
   c = uWbExpMat * c;
 
-  // Bước 4: Highlights / Shadows (nhân đều ba kênh), rồi Whites / Blacks theo từng kênh.
+  // Bước 4: Highlights / Shadows (nhân đều ba kênh), chỉnh từng vùng, rồi Whites / Blacks theo từng kênh.
   c *= gain;
+  float shown = 0.0;
+  if (uLocalCount > 0) {
+    vec4 amount = vec4(0.0);
+    for (int i = 0; i < uLocalCount; i++) {
+      float w = localWeight(i, uv);
+      amount += w * uLocalAmount[i];
+      if (i == uLocalShown) shown = w;
+    }
+    if (any(notEqual(amount, vec4(0.0)))) c = localAdjust(c, amount);
+  }
   c = vec3(endpoints(c.r), endpoints(c.g), endpoints(c.b));
 
   // Bước 5 + 6: Contrast và tone map từng kênh.
@@ -406,7 +487,8 @@ void main() {
 
   // Bước 12: gamma 2.4 → sRGB OETF từng đoạn.
   vec3 outLin = pow(clamp(graded, 0.0, 1.0), vec3(2.4));
-  fragColor = vec4(linearToSrgb(outLin.r), linearToSrgb(outLin.g), linearToSrgb(outLin.b), 1.0);
+  vec3 color = vec3(linearToSrgb(outLin.r), linearToSrgb(outLin.g), linearToSrgb(outLin.b));
+  fragColor = vec4(mix(color, LOCAL_TINT, LOCAL_TINT_MAX * shown), 1.0);
 }
 `;
 

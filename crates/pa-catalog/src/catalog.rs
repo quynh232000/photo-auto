@@ -7,6 +7,7 @@
 //!   cache/thumbs/               thumbnail 320 px
 //!   cache/previews/             preview 2048 px
 //!   cache/skin/                 bản đồ làm mịn da (PNG)
+//!   cache/person/               mask người (PNG)
 //!   cache/faces/                ảnh nhỏ từng khuôn mặt, để xem lại khi tìm người (JPEG)
 //!   cache/retouch/              miếng vá của các vật đã xoá
 //!   cache/develop/              ảnh làm việc f16 nén zstd (LRU)
@@ -44,6 +45,8 @@ pub struct CatalogPaths {
     pub normalize: PathBuf,
     /// Bản đồ làm mịn da.
     pub skin: PathBuf,
+    /// Mask người, cho phần chỉnh riêng Người và Nền.
+    pub person: PathBuf,
     /// Ảnh nhỏ từng khuôn mặt; trống khi người dùng chưa yêu cầu tìm người.
     pub faces: PathBuf,
     /// Miếng vá của các vật đã xoá.
@@ -64,6 +67,7 @@ impl CatalogPaths {
             develop: cache.join("develop"),
             normalize: cache.join("normalize"),
             skin: cache.join("skin"),
+            person: cache.join("person"),
             faces: cache.join("faces"),
             retouch: cache.join("retouch"),
             masks: root.join("masks"),
@@ -79,6 +83,7 @@ impl CatalogPaths {
             &self.develop,
             &self.normalize,
             &self.skin,
+            &self.person,
             &self.faces,
             &self.retouch,
             &self.masks,

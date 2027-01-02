@@ -3,7 +3,7 @@
  * State UI cục bộ của màn hình Develop (Zustand): recipe đang kéo trực tiếp ở 60 fps,
  * chế độ so sánh Trước/Sau, LUT 3D đang nạp trên GPU, ngăn xếp Undo/Redo cục bộ và trạng thái
  * hai công cụ vẽ thẳng lên ảnh: Cắt & Xoay (đang mở, tỉ lệ khoá, lưới hướng dẫn) và Xoá vật thể (đang mở, cỡ cọ,
- * vùng đang chọn); cùng công cụ Bóp eo và ống hút cân bằng trắng. Mỗi lúc chỉ mở một công cụ.
+ * vùng đang chọn); cùng công cụ Bóp eo, Chỉnh từng vùng và ống hút cân bằng trắng. Mỗi lúc chỉ mở một công cụ.
  *
  * `photoId` cho biết `recipe` là của ảnh nào. Lúc vừa chuyển ảnh, recipe của ảnh mới còn đang đọc thì store vẫn
  * giữ ảnh cũ: chỗ nào vẽ hoặc lưu đều theo `photoId` này, không theo đường dẫn đang mở.
@@ -16,7 +16,11 @@ import {
   defaultRecipe,
   type EditRecipe,
   type HistogramData,
+  type LocalArea,
+  type LocalStroke,
   type Lut3DData,
+  localOf,
+  MAX_LOCAL_AREAS,
   type RetouchOp,
   retouchOf,
   type ScenePixels,
@@ -25,7 +29,15 @@ import {
 import { create } from "zustand";
 import { deepEqual } from "@/core/lib/deep-equal";
 import { type AspectId, normalizeCrop, type Size } from "../lib/crop-geometry";
-import { RETOUCH_IDLE, type RetouchStatus, SKIN_IDLE, type SkinStatus } from "../lib/photo-images";
+import { DEFAULT_LOCAL_BRUSH } from "../lib/local-geometry";
+import {
+  PERSON_IDLE,
+  type PersonStatus,
+  RETOUCH_IDLE,
+  type RetouchStatus,
+  SKIN_IDLE,
+  type SkinStatus,
+} from "../lib/photo-images";
 import { clampBrush, DEFAULT_BRUSH } from "../lib/retouch-geometry";
 
 /** Lưới hướng dẫn bố cục trong công cụ Cắt (phím `O` để đổi). */
@@ -33,6 +45,9 @@ export type CropGuide = "thirds" | "grid" | "golden" | "diagonal" | "none";
 
 /** Thứ tự xoay vòng của lưới hướng dẫn. */
 export const CROP_GUIDES: readonly CropGuide[] = ["thirds", "grid", "golden", "diagonal", "none"];
+
+/** Cọ của công cụ Chỉnh từng vùng: tô thêm vào vùng, hoặc bớt đi. */
+export type LocalBrush = "add" | "erase";
 
 /** Dữ liệu LUT sáng tạo đang nạp trên phiên Develop hiện tại. */
 export interface ActiveCreativeLut {
@@ -110,6 +125,20 @@ export interface DevelopState {
   brushRadius: number;
   /** Đang mở công cụ Bóp eo; giữ nguyên khi sang ảnh khác. */
   waistMode: boolean;
+  /** Đang mở công cụ Chỉnh từng vùng; giữ nguyên khi sang ảnh khác. */
+  localMode: boolean;
+  /** Vùng đang chọn (`LocalArea.id`). */
+  localSelected: string | null;
+  /** Cọ đang cầm trong công cụ Chỉnh từng vùng, `null` = không cầm cọ. */
+  localBrush: LocalBrush | null;
+  /** Bán kính cọ của công cụ đó, theo tỉ lệ cạnh dài của ảnh. */
+  localRadius: number;
+  /** Tô đỏ vùng đang chọn cả khi nó đã được chỉnh. */
+  localShown: boolean;
+  /** Mask người của ảnh đang hiện; do vùng xem ghi vào. */
+  personStatus: PersonStatus;
+  /** Số lần người dùng bấm thử tìm người lại. */
+  personRetries: number;
   /** Đang chờ người dùng bấm vào chỗ trắng để cân màu; tắt khi sang ảnh khác. */
   whiteMode: boolean;
   /**
@@ -180,6 +209,35 @@ export interface DevelopState {
   enterWaist: () => void;
   /** Đóng công cụ Bóp eo; các chỗ đã bóp giữ nguyên. */
   finishWaist: () => void;
+  /** Mở công cụ Chỉnh từng vùng (đóng các công cụ khác, tắt chế độ xem Trước). */
+  enterLocal: () => void;
+  /** Đóng công cụ Chỉnh từng vùng; các vùng giữ nguyên. */
+  finishLocal: () => void;
+  /** Thêm một vùng và chọn nó (ghi một mốc Undo); vùng trống thì cầm cọ luôn. Đã đủ số vùng thì không làm gì. */
+  addLocal: (area: LocalArea) => void;
+  /** Sửa một vùng; `commitUndo` ghi một mốc Undo. */
+  updateLocal: (
+    id: string,
+    change: Partial<Omit<LocalArea, "id">>,
+    label: string,
+    commitUndo?: boolean,
+  ) => void;
+  /** Nối một nét cọ vào một vùng (ghi một mốc Undo). */
+  addLocalStroke: (id: string, stroke: LocalStroke) => void;
+  /** Bỏ một vùng (ghi một mốc Undo). */
+  removeLocal: (id: string) => void;
+  /** Chọn một vùng và buông cọ. */
+  selectLocal: (id: string | null) => void;
+  /** Cầm cọ tô thêm, bớt đi, hoặc buông cọ. */
+  setLocalBrush: (brush: LocalBrush | null) => void;
+  /** Đổi cỡ cọ (tỉ lệ cạnh dài), tự giới hạn trong khoảng cho phép. */
+  setLocalRadius: (radius: number) => void;
+  /** Bật hoặc tắt tô đỏ vùng đang chọn. */
+  toggleLocalShown: () => void;
+  /** Ghi trạng thái tìm người. */
+  setPersonStatus: (status: PersonStatus) => void;
+  /** Thử tìm người lại. */
+  retryPerson: () => void;
   /** Mở ống hút cân bằng trắng (đóng các công cụ khác, tắt chế độ xem Trước). */
   enterWhite: () => void;
   /** Đóng ống hút cân bằng trắng. */
@@ -226,7 +284,29 @@ const untouched = () => ({
   skinFace: 0,
   skinPointed: null,
   retouchSelected: null,
+  localSelected: null,
+  localBrush: null,
 });
+
+/** Đóng mọi công cụ trừ Cắt ({@link closeCrop}), và tắt chế độ xem Trước. */
+const closeTools = {
+  retouchMode: false,
+  waistMode: false,
+  localMode: false,
+  whiteMode: false,
+  retouchSelected: null,
+  localSelected: null,
+  localBrush: null,
+  beforeMode: false,
+} as const;
+
+/** Recipe với các vùng chỉnh này. Hết vùng thì bỏ hẳn trường `local`, như Rust lưu, để bản đọc lại so ra vẫn bằng. */
+export function withLocal({ local: _, ...rest }: EditRecipe, local: readonly LocalArea[]) {
+  return local.length > 0 ? { ...rest, local: [...local] } : rest;
+}
+
+/** Vùng chọn sẵn khi mở công cụ Chỉnh từng vùng. */
+const firstArea = (recipe: EditRecipe) => localOf(recipe)[0]?.id ?? null;
 
 /** Đóng công cụ Cắt nếu đang mở, giữ vùng cắt. */
 const closeCrop = (s: DevelopState) =>
@@ -260,13 +340,19 @@ export const useDevelopStore = create<DevelopState>((set) => ({
   cropGuide: "thirds",
   retouchMode: false,
   waistMode: false,
+  localMode: false,
+  localRadius: DEFAULT_LOCAL_BRUSH,
+  localShown: false,
+  personStatus: PERSON_IDLE,
+  personRetries: 0,
   brushRadius: DEFAULT_BRUSH,
   retouchStatus: RETOUCH_IDLE,
   retouchRetries: 0,
   readScene: null,
   ...untouched(),
 
-  hydrate: (photoId, recipe) => set({ photoId, recipe, ...untouched() }),
+  hydrate: (photoId, recipe) =>
+    set({ photoId, recipe, ...untouched(), localSelected: firstArea(recipe) }),
   release: () =>
     set({
       photoId: null,
@@ -275,6 +361,7 @@ export const useDevelopStore = create<DevelopState>((set) => ({
       histogram: null,
       retouchMode: false,
       waistMode: false,
+      localMode: false,
       ...untouched(),
     }),
   setFrame: (frame) => set({ frame }),
@@ -339,13 +426,9 @@ export const useDevelopStore = create<DevelopState>((set) => ({
 
   enterCrop: () =>
     set((s) => ({
+      ...closeTools,
       cropMode: true,
       cropStart: s.recipe.crop,
-      beforeMode: false,
-      retouchMode: false,
-      waistMode: false,
-      whiteMode: false,
-      retouchSelected: null,
     })),
 
   finishCrop: () =>
@@ -383,32 +466,77 @@ export const useDevelopStore = create<DevelopState>((set) => ({
   enterRetouch: () =>
     set((s) => ({
       ...closeCrop(s),
+      ...closeTools,
       retouchMode: true,
-      waistMode: false,
-      whiteMode: false,
-      retouchSelected: null,
-      beforeMode: false,
     })),
   finishRetouch: () => set({ retouchMode: false, retouchSelected: null }),
   enterWaist: () =>
     set((s) => ({
       ...closeCrop(s),
-      retouchMode: false,
+      ...closeTools,
       waistMode: true,
-      whiteMode: false,
       // Đã có chỗ bóp thì chọn sẵn, để thanh trượt dùng được ngay.
       retouchSelected: retouchOf(s.recipe).find((op) => op.kind === "waist")?.id ?? null,
-      beforeMode: false,
     })),
   finishWaist: () => set({ waistMode: false, retouchSelected: null }),
+  enterLocal: () =>
+    set((s) => ({
+      ...closeCrop(s),
+      ...closeTools,
+      localMode: true,
+      localSelected: firstArea(s.recipe),
+    })),
+  finishLocal: () => set({ localMode: false, localBrush: null }),
+  addLocal: (area) =>
+    set((s) => {
+      const areas = localOf(s.recipe);
+      if (areas.length >= MAX_LOCAL_AREAS) return s;
+      return {
+        ...edited(s, { ...s.recipe, local: [...areas, area] }, "Thêm vùng chỉnh"),
+        localSelected: area.id,
+        localBrush: area.shape.kind === "brush" ? "add" : null,
+      };
+    }),
+  updateLocal: (id, change, label, commitUndo = false) =>
+    set((s) => {
+      const local = localOf(s.recipe).map((a) => (a.id === id ? { ...a, ...change } : a));
+      const recipe = { ...s.recipe, local };
+      return commitUndo ? edited(s, recipe, label) : { recipe, dirty: true, lastLabel: label };
+    }),
+  addLocalStroke: (id, stroke) =>
+    set((s) => {
+      const local = localOf(s.recipe).map((a) =>
+        a.id === id ? { ...a, strokes: [...a.strokes, stroke] } : a,
+      );
+      return edited(
+        s,
+        { ...s.recipe, local },
+        stroke.erase ? "Bớt khỏi vùng chỉnh" : "Tô vùng chỉnh",
+      );
+    }),
+  removeLocal: (id) =>
+    set((s) => {
+      const recipe = withLocal(
+        s.recipe,
+        localOf(s.recipe).filter((a) => a.id !== id),
+      );
+      return {
+        ...edited(s, recipe, "Bỏ vùng chỉnh"),
+        // Bỏ vùng khác với vùng đang chọn thì vẫn chỉnh tiếp vùng đó.
+        ...(s.localSelected === id ? { localSelected: firstArea(recipe), localBrush: null } : {}),
+      };
+    }),
+  selectLocal: (localSelected) => set({ localSelected, localBrush: null }),
+  setLocalBrush: (localBrush) => set({ localBrush }),
+  setLocalRadius: (radius) => set({ localRadius: clampBrush(radius) }),
+  toggleLocalShown: () => set((s) => ({ localShown: !s.localShown })),
+  setPersonStatus: (personStatus) => set({ personStatus }),
+  retryPerson: () => set((s) => ({ personRetries: s.personRetries + 1 })),
   enterWhite: () =>
     set((s) => ({
       ...closeCrop(s),
-      retouchMode: false,
-      waistMode: false,
+      ...closeTools,
       whiteMode: true,
-      retouchSelected: null,
-      beforeMode: false,
     })),
   finishWhite: () => set({ whiteMode: false }),
   setReadScene: (readScene) => set({ readScene }),

@@ -11,6 +11,8 @@
  *
  * Bản đồ làm mịn da chỉ tải khi có người cần ({@link PhotoImages.loadSkin}), và sống cùng bản đầy đủ của ảnh.
  *
+ * Mask người ({@link PhotoImages.loadPerson}), cho phần chỉnh riêng Người và Nền, cũng vậy.
+ *
  * Vật thể đã xoá và eo đã bóp ({@link PhotoImages.retouch}) dán thẳng lên bản đầy đủ. Mở một ảnh đã xoá vật từ trước thì miếng vá
  * lấy từ cache và dán xong mới cho ảnh lên màn hình, nên không thấy vật vừa xoá nháy qua.
  *
@@ -31,6 +33,19 @@ export type SkinStatus =
   | { readonly state: "ready"; readonly place: SkinPlace }
   /** Ảnh không có khuôn mặt nào. */
   | { readonly state: "no-face" }
+  /** Không tìm được; `message` hiện được cho người dùng. */
+  | { readonly state: "error"; readonly message: string };
+
+/** Mask người của một ảnh đang ở bước nào. */
+export type PersonStatus =
+  /** Chưa ai cần tới. */
+  | { readonly state: "idle" }
+  /** Đang tìm người. */
+  | { readonly state: "loading" }
+  /** Đã nằm trên GPU cùng bản đầy đủ. */
+  | { readonly state: "ready" }
+  /** Trong ảnh không có ai; mask trống đã nằm trên GPU, nên Nền là cả ảnh. */
+  | { readonly state: "no-one" }
   /** Không tìm được; `message` hiện được cho người dùng. */
   | { readonly state: "error"; readonly message: string };
 
@@ -56,12 +71,17 @@ export interface PhotoImage {
   readonly error: string | null;
   /** Bản đồ làm mịn da của bản đầy đủ. */
   readonly skin: SkinStatus;
+  /** Mask người của bản đầy đủ. */
+  readonly person: PersonStatus;
   /** Các vật thể đã xoá khỏi bản đầy đủ. */
   readonly retouch: RetouchStatus;
 }
 
 /** Chưa ai cần bản đồ da. */
 export const SKIN_IDLE: SkinStatus = { state: "idle" };
+
+/** Chưa ai cần mask người. */
+export const PERSON_IDLE: PersonStatus = { state: "idle" };
 
 /** Chưa xoá vật nào. */
 export const RETOUCH_IDLE: RetouchStatus = {
@@ -77,6 +97,7 @@ export const NO_IMAGE: PhotoImage = {
   full: null,
   error: null,
   skin: SKIN_IDLE,
+  person: PERSON_IDLE,
   retouch: RETOUCH_IDLE,
 };
 
@@ -110,6 +131,8 @@ interface Entry {
   amountsMoved: boolean;
   /** Số thứ tự của lượt tìm vùng da sau cùng. */
   skinSent: number;
+  /** Số thứ tự của lượt tìm người sau cùng. */
+  personSent: number;
   /** Huỷ các lượt tải của ảnh này. */
   abort: AbortController;
 }
@@ -233,6 +256,36 @@ export class PhotoImages {
   }
 
   /**
+   * Tải mask người cho bản đầy đủ của một ảnh, kết quả báo qua {@link PhotoImage.person}. Không làm gì khi chưa có bản
+   * đầy đủ, đang tải, hoặc đã xong; lần trước lỗi thì thử lại.
+   */
+  loadPerson(key: string): void {
+    const entry = this.entries.get(key);
+    const full = entry?.image.full;
+    if (!entry || !full) return;
+    if (entry.image.person.state !== "idle" && entry.image.person.state !== "error") return;
+    this.update(entry, { person: { state: "loading" } });
+    void this.fillPerson(entry, full);
+  }
+
+  /** Tìm người trên ảnh đang hiện rồi đặt mask lên `full`. Mask đang có vẫn dùng cho tới khi bản mới về. */
+  private async fillPerson(entry: Entry, full: GpuImage): Promise<void> {
+    const { signal } = entry.abort;
+    const turn = ++entry.personSent;
+    let person: PersonStatus;
+    try {
+      const pixels = await entry.source.loadPerson(signal, entry.image.retouch.shown);
+      if (!pixels || signal.aborted || turn !== entry.personSent) return;
+      this.pipeline.setImagePerson(full, pixels.mask);
+      person = { state: pixels.found ? "ready" : "no-one" };
+    } catch (e) {
+      if (signal.aborted || turn !== entry.personSent) return;
+      person = { state: "error", message: messageOf(e) };
+    }
+    this.update(entry, { person });
+  }
+
+  /**
    * Đặt các vật cần xoá khỏi một ảnh; phần chưa có thì dựng, kết quả báo qua {@link PhotoImage.retouch}. Gọi lại với
    * danh sách như cũ thì không làm gì. Chưa có bản đầy đủ thì ghi nhớ, dựng ngay khi có.
    * @param key khoá hình
@@ -314,9 +367,10 @@ export class PhotoImages {
       return;
     }
     // Da được làm mịn trên ảnh đã xoá vật, nên bản đồ da phải tính lại.
-    if (entry.image.skin.state !== "idle" && !deepEqual(before, shown)) {
-      void this.fillSkin(entry, full);
-    }
+    if (deepEqual(before, shown)) return;
+    if (entry.image.skin.state !== "idle") void this.fillSkin(entry, full);
+    // Dáng người đổi theo (bóp eo), nên mask người cũng vậy.
+    if (entry.image.person.state !== "idle") void this.fillPerson(entry, full);
   }
 
   /** Bỏ bản nháp của một ảnh đã có bản đầy đủ. */
@@ -448,6 +502,7 @@ export class PhotoImages {
       opsSent: [],
       amountsMoved: false,
       skinSent: 0,
+      personSent: 0,
       abort: new AbortController(),
     };
     entry.source = source;
@@ -464,6 +519,9 @@ export class PhotoImages {
     entry.fullJob = null;
     entry.draftTried = entry.image.draft !== null;
     if (entry.image.skin.state === "loading") entry.image = { ...entry.image, skin: SKIN_IDLE };
+    if (entry.image.person.state === "loading") {
+      entry.image = { ...entry.image, person: PERSON_IDLE };
+    }
     entry.amountsMoved = false;
     const { retouch } = entry.image;
     if (retouch.busy) {

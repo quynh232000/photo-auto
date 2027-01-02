@@ -30,6 +30,8 @@
 | **Xoá vật thể** (`InpaintOp`) | Một lần xoá: các nét cọ (`BrushStroke`) và lần thử (`variant`). Kết quả là **miếng vá** (`Patch`) ở cỡ gốc, cache dựng lại được ([05 §6.2](./05-pipeline-spec.md#62-xoá-vật-thể)). |
 | **Bóp eo** (`WaistOp`) | Một lần bóp cho một người: đường ngang eo người dùng kéo, tầm ảnh hưởng, mức 0–100 (100 = hẹp đi 12%). Kết quả là miếng vá như Xoá vật thể ([05 §7](./05-pipeline-spec.md)). |
 | **Làm mịn da** (`SkinRetouch`) | Hai mức 0–100 trong EditRecipe: làm mịn và đều màu. Áp qua **bản đồ da** (`SkinMap`) của ảnh, là cache dựng lại được ([05 §6.1](./05-pipeline-spec.md#61-làm-mịn-da)). |
+| **Vùng chỉnh** (`LocalArea`) | Một phần ảnh được chỉnh riêng, nằm trong EditRecipe: hình (người, dải chuyển, tròn, hoặc chỉ tô cọ), có thể đảo, các nét cọ thêm bớt, và bốn mức chỉnh ([05 §2.1](./05-pipeline-spec.md#21-chỉnh-từng-vùng)). |
+| **Mask người** (`PersonMask`) | Ảnh xám cho biết chỗ nào là người, do AI tìm, dùng cho vùng Người và Nền. Là cache dựng lại được. |
 | **Mask** | Ảnh 8-bit xác định vùng tác động, do AI sinh hoặc người dùng vẽ. Tham chiếu theo hash. |
 | **Phân tích** (`Analysis`) | Kết quả AI chưa phải chỉnh sửa (embedding, bbox mặt, landmark, pose, mask matting). Lưu để dùng lại. |
 | **Profile xuất** (`ExportProfile`) | Định dạng (JPEG, TIFF 16-bit, hoặc **file gốc**: chép nguyên RAW, không áp EditRecipe), kích thước, chất lượng, không gian màu, mẫu tên file, thư mục đích. |

@@ -38,6 +38,7 @@ Thứ tự **cố định**. Preview (GLSL) và export (Rust) đều phải theo
 | 2 | **White balance** | scene-linear | `normalize.temp/tint` + `basic.temp_offset/tint_offset` | dùng Bradford CAT. Temp/Tint quy đổi qua quỹ tích Planck |
 | 3 | **Exposure** | scene-linear | `normalize.ev` + `basic.exposure` | nhân `2^EV`, `EV = nền phơi sáng + normalize.ev × strength + exposure`. Nền đo theo từng ảnh, xem dưới bảng (engine 1: không có nền) |
 | 4 | Highlights / Shadows, rồi Whites / Blacks | scene-linear | `basic.*` | Highlights / Shadows chỉnh **cục bộ** theo mask luminance (guided filter, giữ biên nên không có quầng sáng). Whites / Blacks là phép **toàn ảnh** theo từng kênh. Công thức: xem dưới bảng |
+| 4a | **Chỉnh từng vùng** | scene-linear | `local` | chen giữa Highlights / Shadows và Whites / Blacks, xem [§2.1](#21-chỉnh-từng-vùng) |
 | 5 | Contrast | số mũ của đường cong bước 6 | `basic.contrast` | ghim hai đầu đen, trắng và xám 0,18 |
 | 6 | **Tone mapping** → display-referred | scene → display | cố định theo `engine_version` | đường cong có vai mềm, trắng = mức cảm biến bão hoà. Công thức: xem dưới bảng |
 | 7 | Tone Curve (tham số + điểm) | display Rec.709 gamma 2.4 | `tone_curve` | spline đơn điệu (Fritsch–Carlson) để không bị đảo tông |
@@ -117,6 +118,28 @@ y = gain · x^c / (x^c + knee)
 
 Spike D3 đã dùng **giá trị tạm v0** cho các mục trên, liệt kê trong [README của spike](../../spikes/color-equivalence/README.md#pipeline-v0). Phase 1 tinh chỉnh tiếp bằng cách so với ảnh photographer đã chỉnh. ΔE2000 trung bình ≤ 0,5, P99 ≤ 1,5. Shader dùng `highp float` và texture RGBA16F. LUT được nạp dạng 3D texture **có nội suy tứ diện tự viết** (không dùng trilinear của phần cứng, vì sẽ lệch khỏi bản CPU).
 
+### 2.1 Chỉnh từng vùng
+Cài đặt 2027-01-02: `pa-color/src/local.rs` và `gl-pipeline/src/local.ts` + `LOCAL_GLSL`. Mỗi ảnh có tối đa 8 vùng, mỗi vùng có bốn thanh: Sáng (EV), Tương phản, Ấm / lạnh, Độ màu.
+
+**Trọng số** 0..1 của một vùng tại mỗi điểm, tính theo thứ tự:
+1. Hình: `person` (mask người), `linear` (dải chuyển, `1 − S(0; 1; t)` từ `from` tới `to`), `radial` (bầu dục, tan dần trong phần `feather` ngoài cùng), `brush` (trống).
+2. Đảo nếu `invert`. "Nền" là `person` đảo lại.
+3. Nét cọ theo thứ tự tô: nét thêm `w = max(w, s)`, nét bớt `w = w·(1 − s)`. Gộp lại đúng bằng `w = max(w₀·giữ, thêm)` nên mỗi vùng chỉ cần một lưới `RG8`, cạnh dài 1024. Nét đậm đều tới nửa bán kính rồi tan dần.
+
+Mọi kích thước tính theo cạnh dài của ảnh đã xoay EXIF, **chưa cắt**, nên cắt hay xuất cỡ khác không làm vùng xê dịch.
+
+**Áp:** cộng `trọng số × mức` của mọi vùng rồi áp một lần, với `k = 2^EV`:
+- Sáng: `k ≤ 1` thì nhân `k`. `k > 1` thì `max(x, x·k / (1 + (k − 1)·x / W))`, `W = max(2^EV_ảnh, 1,2)` là mức cảm biến bão hoà (engine 1: 16), nên áo trắng không cháy thêm.
+- Tương phản `c`: nhân `2^(0,5·c·3·tanh(s / 3))`, `s` là số EV so với xám 0,18.
+- Ấm / lạnh `t`: nhân đỏ `2^(0,35·t)`, lam `2^(−0,35·t)`, rồi chia để màu trung tính giữ độ sáng.
+- Độ màu `d`: `Y + (x − Y)·(1 + d)`.
+
+**Mask người** (`pa-retouch/src/person.rs`): model tách người của Bóp eo ([§7.1](#71-bóp-eo)) chỉ nhìn 256 × 256, nên chạy một lượt cả ảnh rồi từng khung quanh mỗi cụm người và mỗi khuôn mặt (tối đa 10 khung), làm sắc mép theo chính ảnh rồi ghép lại. Lưu một lần ở `cache/person/`, màn Chỉnh màu và bản xuất đọc cùng file. Ảnh không có ai thì Nền là cả ảnh. Không dựng được mask thì bản xuất báo lỗi ảnh đó, không xuất thiếu vùng.
+
+- Đo trên 15 ảnh cưới thật, máy dev (i5-10300H, GTX 1650 Ti): 86–657 ms mỗi ảnh, 1–6 lượt. Cụm mà model chỉ ngờ ngợ (không ô nào đạt 0,9) bị bỏ.
+- Còn yếu: người cắt sát khung, người tối và mờ ở tiền cảnh, hoa hay bình trắng sát người, bàn tay với ra xa; thỉnh thoảng nhận nhầm một mảng trên cánh cửa tối và nhòe. Người dùng sửa bằng cọ Tô thêm / Bớt đi.
+- Lưới ảnh ở màn Cảnh **chưa** tải mask người, nên vùng Người và Nền không hiện ở đó; các loại vùng khác có.
+
 ## 3. EditRecipe — schema
 
 ```jsonc
@@ -144,13 +167,22 @@ Spike D3 đã dùng **giá trị tạm v0** cho các mục trên, liệt kê tro
     { "kind": "inpaint", "id": "3f9a1c02", "variant": 0,   // nét cọ; miếng vá là cache (§6.2)
       "strokes": [{ "radius": 0.012, "fill": true, "points": [[0.31, 0.22], [0.35, 0.24]] }] },
     { "kind": "body_reshape", "target": { "face_embedding_ref": "…" }, "params": { "waist": 0.3, "legs": 0.2 }, "model_ref": "rtmpose@1+modnet@1", "enabled": true }
+  ],
+  "local": [                                // thiếu = không có vùng nào (§2.1)
+    { "id": "7c1e02aa", "shape": { "kind": "person" }, "invert": false,
+      "strokes": [{ "erase": true, "radius": 0.04, "points": [[0.5, 0.4]] }],
+      "exposure": 0.5, "contrast": 0, "warmth": 0, "saturation": 0 },
+    { "id": "b20d9f31", "shape": { "kind": "linear", "from": [0.5, 0.1], "to": [0.5, 0.5] }, "invert": false,
+      "strokes": [], "exposure": -0.8, "contrast": 0, "warmth": -10, "saturation": 0 }
   ]
 }
 ```
 
 **`normalize`:** `ev` theo stop, tính từ nền phơi sáng của ảnh (engine 2); `temp` neo ở **6500 = WB lúc chụp** (lớn hơn là ấm hơn), `tint` cộng thêm vào WB lúc chụp. `strength` nhân vào cả ba. Giá trị cuối của ảnh là `normalize` cộng `basic`.
 
-**Quy tắc merge Preset → Recipe:** Preset chỉ chứa `basic` (trừ `exposure`, `temp_offset`, `tint_offset`, trừ khi preset được đánh dấu `include_wb_exposure`), `tone_curve`, `hsl`, `lut_ref`. Không bao giờ đụng tới `normalize`, `crop`, `skin`, `retouch_ops`.
+**Quy tắc merge Preset → Recipe:** Preset chỉ chứa `basic` (trừ `exposure`, `temp_offset`, `tint_offset`, trừ khi preset được đánh dấu `include_wb_exposure`), `tone_curve`, `hsl`, `lut_ref`. Không bao giờ đụng tới `normalize`, `crop`, `skin`, `retouch_ops`, `local`.
+
+**Sao chép chỉnh sửa** mang theo thêm các vùng Người và Nền đang chỉnh mà chưa tô cọ, vì mỗi ảnh tự tìm người của nó; chúng thay cho vùng cùng loại ở ảnh nhận. Vùng vẽ tay của ảnh nhận giữ nguyên.
 
 **Migration:** mỗi lần tăng `schema_version` có một hàm `migrate_vN_to_vN+1` thuần, có test. `engine_version` tăng major khi thuật toán làm đổi pixel. Recipe cũ vẫn render bằng nhánh tương thích, ra đúng từng điểm ảnh như trước.
 

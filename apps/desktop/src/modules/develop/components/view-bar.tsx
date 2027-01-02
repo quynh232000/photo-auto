@@ -6,6 +6,7 @@
  */
 import type { ReactNode } from "react";
 import { Kbd } from "@/core/ui";
+import type { DrawTool } from "../hooks/use-retouch-keys";
 import type { ZoomControl } from "../hooks/use-zoom";
 import type { Size } from "../lib/crop-geometry";
 
@@ -15,8 +16,8 @@ export interface ViewBarProps {
   zoom: ZoomControl;
   /** Đang mở công cụ Cắt. */
   cropping: boolean;
-  /** Đang mở công cụ Xoá vật thể. */
-  tool: "retouch" | "waist" | null;
+  /** Công cụ vẽ lên ảnh đang mở, không kể Cắt. */
+  tool: DrawTool | null;
   /** Đang hiện JPEG của máy trong lúc file gốc chưa giải mã xong. */
   opening: boolean;
   /** Kích thước ảnh khi xuất đủ cỡ (px); `null` khi chưa có ảnh. */
@@ -59,6 +60,8 @@ export function ViewBar({
           <ToolHints title="Cắt & Xoay" keys={CROP_KEYS} />
         ) : tool === "waist" ? (
           <ToolHints title="Bóp eo" keys={WAIST_KEYS} />
+        ) : tool === "local" ? (
+          <ToolHints title="Chỉnh từng vùng" keys={LOCAL_KEYS} />
         ) : tool === "retouch" ? (
           <ToolHints title="Xoá vật thể" keys={RETOUCH_KEYS} />
         ) : (
@@ -166,6 +169,13 @@ const RETOUCH_KEYS = [
 const WAIST_KEYS = [
   ["Enter", "xong"],
   ["Del", "bỏ đường đang chọn"],
+  ["Space", "kéo ảnh"],
+] as const;
+
+const LOCAL_KEYS = [
+  ["Enter", "xong"],
+  ["H", "tô đỏ vùng"],
+  ["Del", "bỏ vùng đang chọn"],
   ["Space", "kéo ảnh"],
 ] as const;
 

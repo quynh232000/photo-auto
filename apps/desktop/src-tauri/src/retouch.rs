@@ -615,7 +615,10 @@ mod tests {
                 if suffix == "a" && dest.exists() {
                     continue;
                 }
-                let layers = pa_render::PhotoLayers { skin: None, patches };
+                let layers = pa_render::PhotoLayers {
+                    patches,
+                    ..Default::default()
+                };
                 let recipe = pa_color::EditRecipe::default();
                 let profile = pa_render::ExportProfile::default();
                 let source = Path::new(&photo.source_path);

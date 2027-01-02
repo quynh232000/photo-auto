@@ -162,6 +162,61 @@ export interface WaistOp {
 /** Một phép sửa điểm ảnh; các phép áp lần lượt, phép sau thấy kết quả của phép trước. */
 export type RetouchOp = InpaintOp | WaistOp;
 
+/** Một nét cọ thêm vào hoặc bớt khỏi vùng chỉnh, trên ảnh đã xoay theo EXIF, chưa cắt. */
+export interface LocalStroke {
+  /** `true` = bớt khỏi vùng, `false` = thêm vào. */
+  erase: boolean;
+  /** Bán kính cọ, theo tỉ lệ cạnh dài của ảnh; nửa ngoài tan dần. */
+  radius: number;
+  /** Các điểm `[x, y]` nối tiếp nhau, 0..1 theo chiều rộng và chiều cao ảnh. */
+  points: Array<[number, number]>;
+}
+
+/** Hình của một vùng chỉnh, trước khi đảo và tô thêm. Toạ độ 0..1 theo ảnh đã xoay theo EXIF, chưa cắt. */
+export type LocalShape =
+  /** Trống: vùng chỉ gồm những chỗ được tô cọ. */
+  | { kind: "brush" }
+  /** Mọi người trong ảnh, do AI tìm. Đảo lại thành nền. */
+  | { kind: "person" }
+  /** Dải chuyển: đậm hoàn toàn từ `from` trở ra sau, tắt hẳn từ `to` trở đi. */
+  | { kind: "linear"; from: [number, number]; to: [number, number] }
+  /** Hình tròn hoặc bầu dục: hai bán kính (ngang, dọc) theo tỉ lệ **cạnh dài**, `feather` 0..1 là phần tan dần. */
+  | { kind: "radial"; center: [number, number]; radius: [number, number]; feather: number };
+
+/** Các thanh trượt của một vùng. */
+export interface LocalValues {
+  /** Sáng hơn hoặc tối đi (EV). */
+  exposure: number;
+  /** Tương phản (-100..100). */
+  contrast: number;
+  /** Ấm (dương) hoặc lạnh (âm), -100..100. */
+  warmth: number;
+  /** Độ màu (-100..100); -100 là đen trắng. */
+  saturation: number;
+}
+
+/** Một vùng chỉnh riêng (05-pipeline-spec §2.1). */
+export interface LocalArea extends LocalValues {
+  /** Định danh trong recipe. */
+  id: string;
+  /** Hình của vùng. */
+  shape: LocalShape;
+  /** Chỉnh phần nằm **ngoài** hình. */
+  invert: boolean;
+  /** Các nét cọ thêm bớt, áp sau khi đảo, nét sau đè nét trước. */
+  strokes: LocalStroke[];
+}
+
+/** Mask người của một ảnh, do AI tìm (`pa_color::PersonMask`). Bản xuất dùng đúng mask này. */
+export interface PersonMaskData {
+  /** Số cột. */
+  width: number;
+  /** Số hàng. */
+  height: number;
+  /** Một byte mỗi điểm, 255 = người. Hàng trên cùng trước. */
+  data: Uint8Array;
+}
+
 /** Tham chiếu LUT sáng tạo (`.cube`, bước 10). */
 export interface LutRef {
   /** Băm hoặc định danh LUT. */
@@ -210,6 +265,8 @@ export interface EditRecipe {
   skin?: SkinRetouch;
   /** Các lần xoá vật thể và bóp eo của riêng ảnh này; recipe lưu trước khi có công cụ này thì thiếu (xem `retouchOf`). */
   retouch_ops?: RetouchOp[];
+  /** Các vùng chỉnh riêng của ảnh này; thiếu khi không có vùng nào (xem `localOf`). */
+  local?: LocalArea[];
   /** Vùng cắt/xoay nếu có. */
   crop: CropRect | null;
 }

@@ -28,6 +28,7 @@ mod normalize;
 #[cfg(test)]
 mod normalize_report;
 mod people;
+mod person;
 mod photo_codes;
 mod preset_upload;
 mod presets;
@@ -105,6 +106,7 @@ pub fn run() {
             commands::jobs_counts,
             commands::develop_prepare_frame,
             commands::develop_skin_map,
+            commands::develop_person_mask,
             commands::develop_retouch,
             commands::develop_retouch_prepare,
             commands::develop_get_recipe,

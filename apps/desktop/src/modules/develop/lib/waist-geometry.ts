@@ -6,7 +6,7 @@
  */
 import type { WaistOp } from "@photo-auto/gl-pipeline";
 import type { Size } from "./crop-geometry";
-import type { Point } from "./retouch-geometry";
+import { type Point, roundShare } from "./retouch-geometry";
 
 /** Hai mép eo (px ảnh làm việc). */
 export interface Line {
@@ -22,8 +22,6 @@ export const DEFAULT_REACH = 0.8;
 export const REACH_RANGE = { min: 0.4, max: 1.6 } as const;
 /** Đường ngắn hơn chừng này (px màn hình) là bấm nhầm, không phải kẻ. */
 export const MIN_LINE = 16;
-
-const round = (v: number) => Math.round(v * 1e5) / 1e5;
 
 /** Độ dài đường eo (px). */
 export const lengthOf = ({ from, to }: Line) => Math.hypot(to[0] - from[0], to[1] - from[1]);
@@ -42,8 +40,8 @@ export const lineOf = ({ from, to }: WaistOp, { width, height }: Size): Line => 
 
 /** Đường eo ở dạng lưu trong recipe. */
 export const toStored = ({ from, to }: Line, size: Size): Pick<WaistOp, "from" | "to"> => ({
-  from: [round(from[0] / size.width), round(from[1] / size.height)],
-  to: [round(to[0] / size.width), round(to[1] / size.height)],
+  from: [roundShare(from[0] / size.width), roundShare(from[1] / size.height)],
+  to: [roundShare(to[0] / size.width), roundShare(to[1] / size.height)],
 });
 
 /** Dời cả đường đi `(dx, dy)` px, giữ trong ảnh. */

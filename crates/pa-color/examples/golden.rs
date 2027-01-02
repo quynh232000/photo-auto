@@ -20,6 +20,8 @@
 //!
 //! Bản đồ da cũng vậy: một bản đồ giả lập nhỏ hơn ảnh, dùng cho mọi ca; chỉ ca có chỉnh da mới thấy nó.
 //!
+//! Mask người của phần chỉnh từng vùng cũng là một mask giả lập nhỏ hơn ảnh, dùng chung cho mọi ca.
+//!
 //! Ngưỡng (ADR-03): ΔE2000 trung bình ≤ [`MAX_MEAN`] và P99 ≤ [`MAX_P99`] cho **từng** recipe.
 //!
 //! Định dạng thư mục:
@@ -27,6 +29,7 @@
 //!   `baselineEv`, `lut` tuỳ chọn)
 //! - `input.f16`: `width × height × 4` số `u16` little-endian (RGBA half, hàng trên cùng trước)
 //! - `skin.rgba`: `skinWidth × skinHeight × 4` byte, bản đồ làm mịn da (`SkinMap::to_rgba8`)
+//! - `person.r8`: `personWidth × personHeight` byte, mask người (255 = người)
 //! - `mask.f32`: `maskWidth × maskHeight × 2` số `f32` little-endian (hệ số `a, b`, hàng trên trước)
 //! - `lut-<tên>.json`: LUT sáng tạo `{ size, data }` (`data` phẳng `size³ × 3`, R chạy nhanh nhất)
 //! - `cpu/<ca>.rgb`: kết quả CPU sRGB 8-bit `width × height × 3`
@@ -34,8 +37,9 @@
 //! - `report.json`: kết quả so sánh (do lệnh `compare` ghi)
 
 use pa_color::{
-    ColorPipeline, EditRecipe, HslBand, Lut3D, LutRef, NOMINAL_BASELINE_EV, SRGB_TO_REC2020, SkinFace, SkinMap,
-    SkinPerson, SkinTone, ToneMask, delta_e_srgb, luminance_row, mul_vec, srgb_to_linear,
+    ColorPipeline, EditRecipe, HslBand, LocalAdjust, LocalArea, LocalShape, LocalStroke, Lut3D, LutRef,
+    NOMINAL_BASELINE_EV, PersonMask, SRGB_TO_REC2020, SkinFace, SkinMap, SkinPerson, SkinTone, ToneMask, delta_e_srgb,
+    luminance_row, mul_vec, srgb_to_linear,
 };
 use serde_json::{Value, json};
 use std::fs;
@@ -50,6 +54,8 @@ const HEIGHT: usize = 256;
 const MASK_EDGE: usize = 96;
 /// Kích thước bản đồ da của ảnh test (điểm).
 const SKIN_SIZE: (usize, usize) = (150, 100);
+/// Kích thước mask người của ảnh test (điểm).
+const PERSON_SIZE: (usize, usize) = (120, 80);
 /// Ngưỡng ΔE2000 trung bình của mỗi recipe (ADR-03).
 const MAX_MEAN: f32 = 0.5;
 /// Ngưỡng ΔE2000 bách phân vị 99 của mỗi recipe (ADR-03).
@@ -130,6 +136,9 @@ fn export(dir: &Path) -> Result<(), String> {
     let skin = skin_map();
     write(&dir.join("skin.rgba"), &skin.to_rgba8())?;
 
+    let person = person_mask();
+    write(&dir.join("person.r8"), person.data())?;
+
     let mut manifest_cases = Vec::new();
     for case in cases() {
         let pipe = ColorPipeline::build(&case.recipe, case.baseline_ev, case.lut.as_ref().map(|(_, l)| l));
@@ -141,7 +150,8 @@ fn export(dir: &Path) -> Result<(), String> {
                 tone.apply(px, [x / WIDTH as f32, y / HEIGHT as f32]);
             }
         }
-        pipe.process_image_u8(WIDTH, &pixels, &mask, &mut out);
+        let areas = LocalAdjust::new(&case.recipe, case.baseline_ev, Some(&person), (WIDTH, HEIGHT));
+        pipe.process_image_u8(WIDTH, &pixels, &mask, areas.as_ref(), &mut out);
         write(&dir.join("cpu").join(format!("{}.rgb", case.name)), &out)?;
 
         let lut_file = if let Some((lut_name, lut)) = &case.lut {
@@ -163,6 +173,7 @@ fn export(dir: &Path) -> Result<(), String> {
         "maskWidth": mask.width, "maskHeight": mask.height,
         "skinWidth": skin.width(), "skinHeight": skin.height(),
         "skinFaces": skin.faces().iter().map(|f| json!({ "at": f.at, "size": f.size })).collect::<Vec<_>>(),
+        "personWidth": person.width(), "personHeight": person.height(),
         "cases": manifest_cases,
     });
     let text = serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?;
@@ -390,6 +401,8 @@ fn cases() -> Vec<Case> {
     ];
     list.push(Case::new("skin-people", r));
 
+    list.extend(local_cases());
+
     // Recipe đã lưu ở engine 1 phải vẽ như cũ ở cả hai bên.
     let old: Vec<Case> = list
         .iter()
@@ -420,6 +433,108 @@ fn cases() -> Vec<Case> {
 
     list.extend(old);
     list
+}
+
+/// Mask người giả lập: một hình bầu dục mép mềm ở giữa ảnh.
+fn person_mask() -> PersonMask {
+    let (w, h) = PERSON_SIZE;
+    let data = (0..w * h)
+        .map(|i| {
+            let x = ((i % w) as f32 + 0.5) / w as f32 - 0.5;
+            let y = ((i / w) as f32 + 0.5) / h as f32 - 0.6;
+            let r = (x / 0.3).hypot(y / 0.45);
+            ((1.2 - r) / 0.4).clamp(0.0, 1.0).mul_add(255.0, 0.5) as u8
+        })
+        .collect();
+    PersonMask::new(w, h, data).expect("mask đủ điểm")
+}
+
+/// Các ca của phần chỉnh từng vùng: mỗi loại hình một ca, rồi một ca gộp cả tám vùng với các bước khác.
+fn local_cases() -> Vec<Case> {
+    let case = |name: &str, local: Vec<LocalArea>| {
+        let recipe = EditRecipe {
+            local,
+            ..EditRecipe::default()
+        };
+        Case::new(name, recipe)
+    };
+    let values = |exposure, contrast, warmth, saturation| LocalArea {
+        exposure,
+        contrast,
+        warmth,
+        saturation,
+        ..LocalArea::default()
+    };
+    let stroke = |erase, radius, points: &[[f32; 2]]| LocalStroke {
+        erase,
+        radius,
+        points: points.to_vec(),
+    };
+    let person = LocalArea {
+        shape: LocalShape::Person,
+        ..values(1.5, 20.0, 30.0, 15.0)
+    };
+    let background = LocalArea {
+        shape: LocalShape::Person,
+        invert: true,
+        ..values(-1.2, -60.0, -50.0, -70.0)
+    };
+    let sky = LocalArea {
+        shape: LocalShape::Linear {
+            from: [0.45, 0.1],
+            to: [0.6, 0.8],
+        },
+        strokes: vec![stroke(true, 0.08, &[[0.2, 0.3], [0.5, 0.35], [0.55, 0.6]])],
+        ..values(-2.0, 50.0, -100.0, 60.0)
+    };
+    let round = LocalArea {
+        shape: LocalShape::Radial {
+            center: [0.35, 0.55],
+            radius: [0.3, 0.18],
+            feather: 0.6,
+        },
+        ..values(2.0, -30.0, 100.0, -100.0)
+    };
+    let brush = LocalArea {
+        strokes: vec![
+            stroke(false, 0.06, &[[0.1, 0.2], [0.9, 0.3], [0.8, 0.9]]),
+            stroke(true, 0.03, &[[0.5, 0.1], [0.5, 0.9]]),
+            stroke(false, 0.02, &[[0.5, 0.25]]),
+        ],
+        ..values(2.0, 100.0, 40.0, 100.0)
+    };
+    let mut all = case(
+        "local-all",
+        vec![
+            person.clone(),
+            background.clone(),
+            sky.clone(),
+            round.clone(),
+            brush.clone(),
+            values(3.0, 0.0, 0.0, 0.0),
+            LocalArea {
+                invert: true,
+                ..round.clone()
+            },
+            values(0.0, 0.0, 0.0, 0.0),
+            // Vùng thứ chín: cả hai bên phải bỏ qua.
+            LocalArea {
+                invert: true,
+                ..values(4.0, 0.0, 0.0, 0.0)
+            },
+        ],
+    );
+    let basic = &mut all.recipe.basic;
+    (basic.exposure, basic.temp_offset, basic.contrast) = (0.4, 700.0, 15.0);
+    (basic.highlights, basic.shadows, basic.whites) = (-50.0, 40.0, 20.0);
+    vec![
+        case("local-person", vec![person]),
+        case("local-background", vec![background]),
+        case("local-linear", vec![sky]),
+        case("local-radial", vec![round]),
+        case("local-brush", vec![brush]),
+        all,
+    ]
 }
 
 /// LUT sáng tạo 17³ dựng bằng thuật toán: ấm, nâng đen, giảm bão hoà nhẹ (kiểu phim).

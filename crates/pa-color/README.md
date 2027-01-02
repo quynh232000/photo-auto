@@ -7,12 +7,13 @@
 | Đường dẫn | Vai trò |
 | --- | --- |
 | `src/lib.rs` | Export công khai và tóm tắt thứ tự pipeline |
-| `src/recipe.rs` | Schema `EditRecipe` v1 (`normalize`, `basic`, `tone_curve`, `hsl`, `lut_ref`, `crop`, `skin`, `retouch_ops`) và quy tắc `apply_preset` |
+| `src/recipe.rs` | Schema `EditRecipe` v1 (`normalize`, `basic`, `tone_curve`, `hsl`, `lut_ref`, `crop`, `skin`, `retouch_ops`, `local`) và quy tắc `apply_preset` |
 | `src/matrix.rs` | Ma trận Rec.2020 ↔ Rec.709/XYZ, WB Bradford từ Temp/Tint (Kim 2002) gộp Exposure; chiều ngược cho Smart Normalize (`neutral_to_temp_tint`, `temp_tint_to_neutral`) và `invert_mat` |
 | `src/tone.rs` | Bước 5–6: `Engine` (suy từ `engine_version`), `ToneMap` (đường cong của engine 1 và 2, cả chiều ngược), `NOMINAL_BASELINE_EV`, các hàm quy đổi phơi sáng khi chuyển engine |
 | `src/highlight.rs` | Bước 0: `HighlightRecovery` đưa vùng cháy về trắng trung tính (không ám hồng), chạy trên camera RGB đã nhân WB as-shot |
 | `src/zones.rs` | Bước 4: `ToneMask` (hệ số guided filter trên lưới 512, dùng chung cho preview và export, đọc theo dải bằng `MaskBand`), `LocalTone` (Highlights / Shadows cục bộ), Whites / Blacks theo từng kênh (mức nâng của Blacks theo engine) |
 | `src/skin.rs` | Làm mịn da (đầu bước 2): `SkinMap` (lượng đổi sáng và màu của từng điểm, 8-bit, ±0,75 EV) và `SkinTone` (nhân bản đồ theo hai thanh trượt, mức chung hoặc riêng từng khuôn mặt `SkinFace`); khớp `SKIN_GLSL` của `gl-pipeline` |
+| `src/local.rs` | Chỉnh từng vùng (giữa bước 4): `LocalAdjust` tính trọng số từng vùng (hình, đảo, nét cọ) rồi áp tổng mức chỉnh; `PersonMask`; `MAX_LOCAL_AREAS` |
 | `src/patch.rs` | Xoá vật thể và bóp eo (trước mọi bước màu): `Patch`, một vùng ảnh Rec.2020 tuyến tính f16 kèm độ che phủ ở cỡ gốc; `apply` cho bản xuất, `apply_scaled` cho ảnh làm việc nhỏ hơn; đọc, ghi nhị phân |
 | `src/curve.rs` | Đường cong tham số + spline Fritsch–Carlson đơn điệu (1024 mẫu) |
 | `src/oklch.rs` | Chuyển đổi Oklab/OkLCh, HSL 8 dải raised-cosine và Vibrance bảo vệ tông da |
@@ -22,7 +23,7 @@
 | `src/delta_e.rs` | Đo sai lệch màu CIEDE2000 (ΔE2000) và OETF sRGB |
 | `src/xmp.rs` | Bộ đọc preset Lightroom / Camera Raw (`.xmp`) quy đổi sang `EditRecipe` |
 | `src/error.rs` | Kiểu lỗi `ColorError` |
-| `examples/golden.rs` | Golden-image test ADR-03: `export` (ảnh test sinh bằng thuật toán, 36 ca của cả hai engine, mask tông, bản đồ da, kết quả CPU) và `compare` (ΔE2000 với kết quả GPU, `report.json`) |
+| `examples/golden.rs` | Golden-image test ADR-03: `export` (ảnh test sinh bằng thuật toán, 50 ca của cả hai engine, mask tông, bản đồ da, mask người, kết quả CPU) và `compare` (ΔE2000 với kết quả GPU, `report.json`) |
 
 ## Kiểm tra
 

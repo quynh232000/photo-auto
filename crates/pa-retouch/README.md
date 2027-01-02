@@ -24,8 +24,9 @@ Vì sao là bản đồ dựng sẵn chứ không phải shader: phép lọc c�
 | `src/inpaint.rs` | `build_patches`: khung quanh vùng, chạy model, ghép chi tiết, đổi về tuyến tính; `affects` cho biết hai lần xoá có ảnh hưởng nhau không; `PATCH_VERSION` |
 | `src/detail.rs` | tìm mảng ảnh thật giống nhất cho từng điểm (PatchMatch), thay màu lạ của model |
 | `src/waist.rs` | bóp eo: `build_waist_base` (tìm người, làm sắc mép theo ảnh, dựng nền; cần AI) và `reshape` (co lớp người ở một mức; không cần AI); `edge_is_unclear` báo mép không rõ; `WAIST_VERSION` |
+| `src/person.rs` | `build_person_mask`: mask mọi người trong ảnh cho phần chỉnh riêng Người và Nền, nhiều lượt model rồi ghép; `person_share`; `PERSON_VERSION` |
 | `src/patch_file.rs` | `read_patches` / `write_patches`: miếng vá trong cache của dự án, ghi `.tmp` rồi đổi tên |
-| `src/file.rs` | `read_map` / `write_map`: bản đồ trong cache của dự án, dạng PNG kèm vị trí các khuôn mặt, ghi `.tmp` rồi đổi tên |
+| `src/file.rs` | `read_map` / `write_map`: bản đồ trong cache của dự án, dạng PNG kèm vị trí các khuôn mặt; `read_person` / `write_person`: mask người, PNG xám; ghi `.tmp` rồi đổi tên |
 
 ## Lưu ý
 
@@ -37,6 +38,6 @@ Vì sao là bản đồ dựng sẵn chứ không phải shader: phép lọc c�
 cargo test -p pa-retouch
 ```
 
-Đo và xuất thử trên ảnh thật: test `skin_report` trong `apps/desktop/src-tauri/src/skin.rs` và `retouch_report` trong `retouch.rs` cạnh đó.
+Đo và xuất thử trên ảnh thật: test `skin_report` trong `apps/desktop/src-tauri/src/skin.rs` `retouch_report` trong `retouch.rs` và `person_report` trong `person.rs` cạnh đó.
 
 **Phụ thuộc:** `pa-ai` (kiểu `Face`, `INPAINT_EDGE`, `PERSON_EDGE`), `pa-color` (`SkinMap`, `Patch`, `ToneMap`), `half`, `rayon`, `png`. **Được dùng bởi:** `pa-desktop`.

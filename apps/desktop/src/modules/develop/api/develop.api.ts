@@ -9,6 +9,7 @@ import type {
   FrameDescriptor,
   HistoryEntry,
   LoadedCubeLut,
+  PersonMaskReply,
   PresetItem,
   PresetUploadReport,
   RetouchReply,
@@ -35,6 +36,19 @@ export const prepareFrame = (photoId: number, engineVersion: string) =>
  */
 export const prepareSkinMap = (photoId: number, engineVersion: string, ops: readonly RetouchOp[]) =>
   command<SkinMapReply | null>("develop_skin_map", { photoId, engineVersion, ops });
+
+/**
+ * Chuẩn bị mask người của ảnh (AI tìm người nếu chưa có trong cache) và trả nơi tải, dạng `R8`.
+ * @param photoId định danh ảnh trong catalog
+ * @param engineVersion `engine_version` của recipe sắp vẽ
+ * @param ops các phép sửa điểm ảnh đang có trên ảnh. Phải dựng xong bằng `retouch` trước
+ * @throws khi thiếu model hoặc AI không chạy được; thông điệp hiện được cho người dùng
+ */
+export const preparePersonMask = (
+  photoId: number,
+  engineVersion: string,
+  ops: readonly RetouchOp[],
+) => command<PersonMaskReply>("develop_person_mask", { photoId, engineVersion, ops });
 
 /**
  * Xoá các vật thể khỏi ảnh và trả những vùng phải vẽ lại. Mỗi vùng mới mất khoảng một tới vài giây; vùng đã xoá

@@ -15,11 +15,12 @@
 //! | `mask` | xác suất da → mask 0..1: chọn ngưỡng, chừa mắt, lông mày và môi (nội bộ) |
 //! | `blur` | lọc trung bình có trọng số, song song, chi phí không phụ thuộc bán kính (nội bộ) |
 //! | `smooth` | [`build_skin_map`]: tách lớp theo cỡ mặt, bỏ loang sáng tối và loang màu |
-//! | `file` | [`read_map`], [`write_map`]: bản đồ trong cache của dự án, dạng PNG |
+//! | `file` | [`read_map`], [`write_map`], [`read_person`], [`write_person`]: bản đồ da và mask người trong cache của dự án, dạng PNG |
 //! | `brush` | nét cọ → vùng cần xoá theo điểm ảnh: gom nét gần nhau, nới mép, viền mềm (nội bộ) |
 //! | `detail` | chọn chỗ lấy chi tiết và hạt nhiễu thật cho từng điểm của vùng dựng lại (nội bộ) |
 //! | `inpaint` | [`build_patches`]: khung quanh vật → model → ghép chi tiết ở cỡ gốc → miếng vá |
 //! | `waist` | [`build_waist_base`]: tách người, dựng nền sau lưng; [`reshape`]: bóp eo theo thanh trượt (05 §7) |
+//! | `person` | [`build_person_mask`]: mask mọi người trong ảnh, cho phần chỉnh riêng Người và Nền (05 §2.1) |
 //! | `patch_file` | [`read_patches`], [`write_patches`]: miếng vá trong cache của dự án |
 
 mod blur;
@@ -30,12 +31,14 @@ mod grid;
 mod inpaint;
 mod mask;
 mod patch_file;
+mod person;
 mod smooth;
 mod waist;
 
-pub use file::{read_map, write_map};
+pub use file::{read_map, read_person, write_map, write_person};
 pub use grid::{GRID_EDGE, LinearGrid};
 pub use inpaint::{PATCH_VERSION, affects, build_patches};
 pub use patch_file::{read_patches, write_patches};
+pub use person::{PERSON_VERSION, build_person_mask, person_share};
 pub use smooth::{MAP_VERSION, build_skin_map};
 pub use waist::{WAIST_VERSION, build_waist_base, edge_is_unclear, reshape};

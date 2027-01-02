@@ -99,8 +99,9 @@ pub fn save_preset(
     include_wb_exposure: bool,
     mut recipe: EditRecipe,
 ) -> Result<PresetItem, String> {
-    // Vị trí các vật đã xoá và các khuôn mặt chỉ đúng với ảnh đang chỉnh.
+    // Vị trí các vật đã xoá, các vùng chỉnh riêng và các khuôn mặt chỉ đúng với ảnh đang chỉnh.
     recipe.retouch_ops.clear();
+    recipe.local.clear();
     recipe.skin.people.clear();
     let trimmed = name.trim();
     if trimmed.is_empty() {

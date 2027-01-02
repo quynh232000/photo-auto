@@ -1,9 +1,9 @@
 /**
  * @module modules/develop/components/tool-strip
- * Hàng nút công cụ vẽ thẳng lên ảnh, đứng yên dưới histogram: Cắt (`R`), Xoá vật thể (`Q`), Bóp eo (`W`). Bấm để mở,
- * bấm lại để xong. Tuỳ chọn của công cụ đang mở hiện ở đầu phần cuộn bên dưới. Chấm màu: ảnh này đã dùng công cụ đó.
+ * Hàng nút công cụ vẽ thẳng lên ảnh, đứng yên dưới histogram: Cắt (`R`), Xoá vật thể (`Q`), Bóp eo (`W`),
+ * Từng vùng (`M`). Bấm để mở, bấm lại để xong. Tuỳ chọn của công cụ đang mở hiện ở đầu phần cuộn bên dưới. Chấm màu: ảnh này đã dùng công cụ đó.
  */
-import { retouchOf } from "@photo-auto/gl-pipeline";
+import { localOf, retouchOf } from "@photo-auto/gl-pipeline";
 import { Icon, type IconName } from "@/core/ui";
 import { useDevelopStore } from "../store/develop.store";
 
@@ -14,14 +14,25 @@ export function ToolStrip({ ready }: { ready: boolean }) {
   const cropMode = useDevelopStore((s) => s.cropMode);
   const retouchMode = useDevelopStore((s) => s.retouchMode);
   const waistMode = useDevelopStore((s) => s.waistMode);
+  const localMode = useDevelopStore((s) => s.localMode);
+  const areas = useDevelopStore((s) => localOf(s.recipe).length);
   const busy = useDevelopStore((s) => s.retouchStatus.busy);
-  const { enterCrop, finishCrop, enterRetouch, finishRetouch, enterWaist, finishWaist } =
-    useDevelopStore.getState();
+  const finding = useDevelopStore((s) => s.personStatus.state === "loading");
+  const {
+    enterCrop,
+    finishCrop,
+    enterRetouch,
+    finishRetouch,
+    enterWaist,
+    finishWaist,
+    enterLocal,
+    finishLocal,
+  } = useDevelopStore.getState();
   const erased = ops.filter((op) => op.kind === "inpaint").length;
   const waists = ops.length - erased;
 
   return (
-    <div className="grid grid-cols-3 gap-1.5 border-b border-neutral-800/70 px-3 py-2">
+    <div className="grid grid-cols-4 gap-1.5 border-b border-neutral-800/70 px-3 py-2">
       <ToolButton
         icon="crop"
         label="Cắt"
@@ -50,6 +61,16 @@ export function ToolStrip({ ready }: { ready: boolean }) {
         busy={busy && waists > 0 && !retouchMode}
         disabled={!ready}
         onClick={waistMode ? finishWaist : enterWaist}
+      />
+      <ToolButton
+        icon="local"
+        label="Từng vùng"
+        title={`Chỉnh riêng người, nền hoặc một chỗ trong ảnh (M)${areas > 0 ? `\nĐang có ${areas} vùng` : ""}`}
+        active={localMode}
+        used={areas > 0}
+        busy={finding}
+        disabled={!ready}
+        onClick={localMode ? finishLocal : enterLocal}
       />
     </div>
   );
@@ -93,7 +114,7 @@ function ToolButton({
       title={title}
       disabled={disabled}
       onClick={onClick}
-      className={`relative flex flex-col items-center gap-1 rounded-md py-1.5 text-[12px] transition-colors disabled:opacity-40 ${
+      className={`relative flex flex-col items-center gap-1 rounded-md py-1.5 text-[11.5px] whitespace-nowrap transition-colors disabled:opacity-40 ${
         active
           ? "bg-lamp-500/15 text-lamp-300"
           : "bg-neutral-800/70 text-neutral-300 hover:bg-neutral-700/70 hover:text-neutral-100"
