@@ -174,7 +174,7 @@ Khâu màu khi xuất trên máy dev (i5-10300H, ảnh 24 MP, hai file, một �
   "tone_curve": { "parametric": { "h": 0, "l": 0, "d": 0, "s": 0 }, "points_rgb": [[0,0],[1,1]] },
   "hsl": { "orange": { "h": -3, "s": -5, "l": 4 } },
   "lut_ref": { "hash": "sha256:…", "name": "Warm Film 01", "strength": 0.8, "input_space": "rec709_g24" },
-  "preset_ref": { "id": "pr_9", "version": 3 },
+  "preset_ref": { "id": "builtin-am-nhe", "strength": 0.6 }, // preset đang dùng; thiếu = không có, pipeline không đọc
   "crop": { "x": 0.02, "y": 0.0, "w": 0.96, "h": 1.0, "angle": 0.4 },
   "effects": { "clarity": 15, "vignette": -10, "grain": 0, "denoise": 30 }, // thiếu = không có (§2.2)
   "skin": { "smooth": 40, "even": 30,       // 0–100, thiếu = 0 (tắt); bản đồ da là cache, không nằm trong recipe
@@ -197,6 +197,12 @@ Khâu màu khi xuất trên máy dev (i5-10300H, ảnh 24 MP, hai file, một �
 **`normalize`:** `ev` theo stop, tính từ nền phơi sáng của ảnh (engine 2); `temp` neo ở **6500 = WB lúc chụp** (lớn hơn là ấm hơn), `tint` cộng thêm vào WB lúc chụp. `strength` nhân vào cả ba. Giá trị cuối của ảnh là `normalize` cộng `basic`.
 
 **Quy tắc merge Preset → Recipe:** Preset chỉ chứa `basic` (trừ `exposure`, `temp_offset`, `tint_offset`, trừ khi preset được đánh dấu `include_wb_exposure`), `tone_curve`, `hsl`, `lut_ref`, `effects` (trừ `denoise`, vì nhiễu tuỳ từng ảnh chụp). Không bao giờ đụng tới `normalize`, `crop`, `skin`, `retouch_ops`, `local`. Preset có sẵn trong app (`pa-color/src/looks.rs`) theo cùng quy tắc và không bao giờ đánh dấu `include_wb_exposure`; id bắt đầu bằng `builtin-`.
+
+**Độ đậm của preset:** `preset_ref` ghi ảnh đang dùng preset nào, ở độ đậm `k` nào (0–1). Các số trong recipe đã nhân sẵn với `k`, nên preview và bản xuất không cần đọc `preset_ref`.
+
+- Thanh trượt, HSL, hiệu ứng và `lut_ref.strength` nhân với `k`. Điểm đường cong dời về đường chéo: `y = x + (y₀ − x)·k`; preset cắt đen hoặc cắt trắng được ghim thêm điểm ở mép và cạnh chỗ gãy, vì ngoài điểm đầu và điểm cuối đường cong nằm ngang. Kết quả tính tới phần nghìn; `k = 1` giữ nguyên số của preset.
+- Đổi độ đậm chỉ đổi những số còn đúng bằng số của preset ở độ đậm cũ. Số khác đi là người dùng đã tự chỉnh, giữ nguyên.
+- Phép nhân chỉ có ở giao diện (`modules/develop/lib/presets.ts`). Rust chỉ chép `preset_ref` đi cùng các số khi áp hàng loạt hay dán, và bỏ nó khi tạo preset mới.
 
 **Sao chép chỉnh sửa** mang theo thêm `effects.denoise` nếu ảnh nguồn có khử nhiễu, và các vùng Người và Nền đang chỉnh mà chưa tô cọ, vì mỗi ảnh tự tìm người của nó; chúng thay cho vùng cùng loại ở ảnh nhận. Vùng vẽ tay của ảnh nhận giữ nguyên.
 

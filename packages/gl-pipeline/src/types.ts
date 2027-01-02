@@ -241,6 +241,17 @@ export interface LutRef {
   input_space: string;
 }
 
+/**
+ * Preset mà ảnh đang dùng. Chỉ để giao diện nhớ: các số của preset đã nằm sẵn trong recipe, pipeline không đọc phần
+ * này.
+ */
+export interface PresetRef {
+  /** Định danh preset. */
+  id: string;
+  /** Độ đậm (0..1): các số của preset trong recipe đã nhân với mức này. */
+  strength: number;
+}
+
 /** Vùng cắt và góc xoay chuẩn hoá (0..1). */
 export interface CropRect {
   /** Góc trái. */
@@ -273,6 +284,8 @@ export interface EditRecipe {
   hsl: HslAdjust;
   /** LUT sáng tạo nếu có. */
   lut_ref: LutRef | null;
+  /** Preset đang dùng; thiếu khi ảnh chưa áp preset nào. */
+  preset_ref?: PresetRef;
   /** Hiệu ứng cả ảnh; thiếu khi không có hiệu ứng nào (xem `effectsOf`). */
   effects?: Effects;
   /** Làm mịn da và đều màu da; recipe lưu trước khi có công cụ này thì thiếu (xem `skinOf`). */

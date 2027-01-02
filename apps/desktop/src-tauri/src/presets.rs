@@ -121,6 +121,8 @@ pub fn save_preset(
     recipe.skin.people.clear();
     // Nhiễu nhiều hay ít là tuỳ ISO của từng ảnh.
     recipe.effects.denoise = 0.0;
+    // Preset mới là của riêng nó, dù ảnh đang dùng một preset khác.
+    recipe.preset_ref = None;
     let trimmed = name.trim();
     if trimmed.is_empty() {
         return Err("Tên preset không được để trống".to_string());
@@ -227,15 +229,22 @@ pub fn import_xmp_paths(project_root: &Path, inputs: &[PathBuf]) -> Result<Vec<P
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pa_color::PresetRef;
 
-    /// Preset của người dùng đứng trước preset có sẵn; đọc lại từ file không bao giờ thành preset có sẵn.
+    /// Preset của người dùng đứng trước preset có sẵn; đọc lại từ file không bao giờ thành preset có sẵn. Tạo từ ảnh
+    /// đang dùng preset khác thì không mang theo tên preset đó.
     #[test]
     fn own_presets_come_before_builtin_ones() {
         let dir = tempfile::tempdir().unwrap();
         let only_builtin = list_presets(dir.path()).unwrap();
         assert!(only_builtin.len() > 5 && only_builtin.iter().all(|p| p.builtin && is_valid_id(&p.id)));
 
-        let saved = save_preset(dir.path(), "Cưới Huế", false, EditRecipe::default()).unwrap();
+        let photo = EditRecipe {
+            preset_ref: Some(PresetRef::default()),
+            ..EditRecipe::default()
+        };
+        let saved = save_preset(dir.path(), "Cưới Huế", false, photo).unwrap();
+        assert_eq!(saved.recipe.preset_ref, None);
         let all = list_presets(dir.path()).unwrap();
         assert_eq!((all[0].id.as_str(), all[0].builtin), (saved.id.as_str(), false));
         assert_eq!(all.len(), only_builtin.len() + 1);

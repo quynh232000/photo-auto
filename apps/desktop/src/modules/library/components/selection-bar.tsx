@@ -98,7 +98,8 @@ export function SelectionBar({ photos }: SelectionBarProps) {
     void report(async () => {
       const n = await applyRecipeBatch(
         selectedIds,
-        preset.recipe,
+        // Ghi lại tên preset, để màn Chỉnh màu biết ảnh đang dùng preset nào mà giảm độ đậm.
+        { ...preset.recipe, preset_ref: { id: preset.id, strength: 1 } },
         preset.includeWbExposure,
         `Áp preset ${preset.name}`,
       );

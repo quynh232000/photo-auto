@@ -29,7 +29,10 @@ Công cụ Cắt & Xoay: kéo cạnh/góc để đổi khung (`Shift` giữ tỉ
 
 ## Preset
 
-- Mỗi preset là một ô ảnh nhỏ của **chính ảnh đang mở**, cắt cho vừa ô. **Rê chuột** để xem thử trên ảnh lớn, **bấm** để áp; hoàn tác được. Ô có viền sáng là preset đang áp, kể cả sau khi chuyển ảnh hay hoàn tác.
+- Mỗi preset là một ô ảnh nhỏ của **chính ảnh đang mở**, cắt cho vừa ô. **Rê chuột** để xem thử trên ảnh lớn, **bấm** để áp; hoàn tác được. Ô có viền sáng là preset đang dùng, kể cả sau khi chuyển ảnh, hoàn tác, giảm độ đậm hay chỉnh thêm vài thanh; bấm lại ô đó thì về đúng preset.
+- **Độ đậm** (0–100%) ở đầu mục giảm bớt preset đang dùng khi màu hơi gắt: mọi số của preset nhân với mức đó, 0% là như ô Gốc. Thanh nào người dùng đã tự chỉnh sau khi áp thì giữ nguyên. Tên preset và độ đậm nằm ở `recipe.preset_ref`, nên đi theo ảnh và theo sao chép/dán ([05 §3](../../../../../docs/design/05-pipeline-spec.md#3-editrecipe--schema)).
+- Thanh Độ đậm dính lại khi cuộn. Chưa có preset nào để giảm thì nó mờ đi chứ không biến mất, để lúc áp các ô không xê dịch dưới con trỏ.
+- Chỉ xem thử khi con trỏ đã chậm lại trên ô, và bỏ qua ô mà tay lệch xuống lúc thả thanh Độ đậm: đưa chuột từ ô vừa bấm lên thanh thì ảnh lớn không nháy.
 - Preset của người dùng đứng trước, dưới là preset **có sẵn** (`builtin_looks` ở `crates/pa-color/src/looks.rs`, Thư viện cũng áp được hàng loạt). Ô **Gốc** bỏ màu của preset. Preset có sẵn không đụng tới phơi sáng và cân bằng trắng.
 - Các ô vẽ trên GPU của vùng xem (`GlColorPipeline.renderThumbnail`), từng ô một, chỉ những ô đang nhìn thấy. Ảnh đứng yên 200 ms mới vẽ lại; kéo thanh trượt mà preset quản thì không phải vẽ lại.
 - Nút xoá (chỉ ở preset của người dùng) phải bấm hai lần, vì xoá không hoàn tác được.
@@ -90,7 +93,7 @@ Module này import `engine` (dải nhắc chuyển nền màu) và `skin-batch` 
 | `api/develop.keys.ts` | Khoá React Query của module `develop` |
 | `api/develop.api.ts` | Hàm gọi lệnh Tauri (`develop_*`, gồm `prepareSkinMap`, `preparePersonMask`, `retouch`) qua `@/core/ipc` |
 | `store/develop.store.ts` | State UI cục bộ (Zustand): `recipe` đang chỉnh, `beforeMode`, LUT đang nạp (+ lỗi nạp LUT), ngăn xếp Undo/Redo, trạng thái bản đồ da của ảnh đang mở, trạng thái công cụ Cắt (`cropMode`, tỉ lệ khoá, lưới, vùng cắt lúc mở để Huỷ), công cụ Xoá vật thể (`retouchMode`, cỡ cọ, vùng đang chọn), Chỉnh từng vùng (`localMode`, vùng đang chọn, cọ đang cầm) và Lấy màu trắng (`whiteMode`, `readScene` do canvas cung cấp) |
-| `lib/presets.ts` | Áp preset lên recipe (cùng quy tắc với Rust), nhận ra preset đang áp |
+| `lib/presets.ts` | Áp preset lên recipe (cùng quy tắc với Rust), đổi độ đậm, nhận ra preset đang dùng |
 | `lib/auto-edit.ts` | Nút Tự động và Lấy màu trắng: đọc ảnh đang mở, tính giá trị, ghi vào recipe |
 | `lib/retouch-geometry.ts` | Hình học cọ xoá: cỡ cọ, làm gọn nét, nhận ra nét khoanh kín, đổi giữa ảnh và khung đang hiện |
 | `lib/waist-geometry.ts` | Hình học đường eo: đổi giữa recipe và ảnh, dời đường, vẽ vùng ảnh hưởng |
@@ -115,7 +118,7 @@ Module này import `engine` (dải nhắc chuyển nền màu) và `skin-batch` 
 | `components/develop-workspace.tsx` | Component gốc của route `/develop/:photoId`: ghép bố cục, tải dữ liệu, tự lưu (sau 800 ms, và ngay khi chuyển ảnh hoặc rời màn hình; các lần lưu chạy lần lượt, giữ nguyên ngăn xếp Hoàn tác), phím tắt, chuyển ảnh, quay về màn đã mở nó (`core/lib/back-target`) |
 | `components/develop-toolbar.tsx` | Thanh trên: quay lại, tên ảnh + vị trí, Undo/Redo, ẩn/hiện panel, sidecar, trạng thái lưu, nút "Xuất…" (mở hộp thoại Xuất qua prop `onExport`) |
 | `components/develop-left-panel.tsx` | Panel trái: ghép mục Preset, Lịch sử và nút Sao chép/Dán |
-| `components/preset-section.tsx` | Mục "Preset": ô ảnh xem trước, xem thử khi rê chuột, áp, tạo, nhập `.xmp`, tìm, xoá |
+| `components/preset-section.tsx` | Mục "Preset": ô ảnh xem trước, xem thử khi rê chuột, áp, thanh Độ đậm, tạo, nhập `.xmp`, tìm, xoá |
 | `components/develop-canvas.tsx` | Vùng ảnh WebGL2: ghép hình, khung, zoom, Trước/Sau, công cụ Cắt và Xoá vật thể; canvas lớn bằng chỗ ảnh chiếm trên màn hình |
 | `components/view-bar.tsx` | Thanh dưới vùng ảnh: Trước/Sau, thanh quét, mức phóng, kích thước file xuất; gợi ý phím khi đang mở một công cụ |
 | `components/base-info.tsx` | Nền phơi sáng của ảnh, hoặc lý do không có |

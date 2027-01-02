@@ -401,6 +401,26 @@ impl Default for LutRef {
     }
 }
 
+/// Preset mà ảnh đang dùng. Chỉ để giao diện nhớ: các số của preset đã nằm sẵn trong recipe, pipeline màu không đọc
+/// phần này.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PresetRef {
+    /// Định danh preset.
+    pub id: String,
+    /// Độ đậm (0..=1): các số của preset trong recipe đã nhân với mức này.
+    pub strength: f32,
+}
+
+impl Default for PresetRef {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            strength: 1.0,
+        }
+    }
+}
+
 /// Vùng cắt và góc xoay chuẩn hoá theo kích thước ảnh (0..=1).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -449,6 +469,9 @@ pub struct EditRecipe {
     pub hsl: HslAdjust,
     /// LUT sáng tạo nếu có.
     pub lut_ref: Option<LutRef>,
+    /// Preset đang dùng nếu có.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preset_ref: Option<PresetRef>,
     /// Độ trong, viền ảnh, hạt phim, khử nhiễu.
     #[serde(skip_serializing_if = "Effects::is_off")]
     pub effects: Effects,
@@ -475,6 +498,7 @@ impl Default for EditRecipe {
             tone_curve: ToneCurve::default(),
             hsl: HslAdjust::default(),
             lut_ref: None,
+            preset_ref: None,
             effects: Effects::default(),
             skin: SkinRetouch::default(),
             retouch_ops: Vec::new(),
@@ -567,6 +591,8 @@ impl EditRecipe {
     /// không đụng `engine_version`, `normalize`, `skin`, `retouch_ops` và `crop`; giữ `exposure`/`temp_offset`/`tint_offset`
     /// trừ khi `include_wb_exposure = true`.
     ///
+    /// `preset_ref` đi cùng các số của nguồn, nên ảnh nhận biết mình đang dùng preset nào, ở độ đậm nào.
+    ///
     /// Khử nhiễu chỉ đổi khi nguồn có khử nhiễu (sao chép từ ảnh khác), vì preset không mang theo mức này.
     ///
     /// Trong `local`, chỉ các vùng Người và Nền chưa tô cọ là mang sang được, vì mỗi ảnh tự tìm người của nó. Chúng thay
@@ -585,6 +611,7 @@ impl EditRecipe {
         self.tone_curve = preset.tone_curve.clone();
         self.hsl = preset.hsl.clone();
         self.lut_ref = preset.lut_ref.clone();
+        self.preset_ref = preset.preset_ref.clone();
         let denoise = self.effects.denoise;
         self.effects = preset.effects;
         if self.effects.denoise == 0.0 {
@@ -723,6 +750,22 @@ mod tests {
         preset.effects.denoise = 15.0;
         recipe.apply_preset(&preset, false);
         assert_eq!(recipe.effects.denoise, 15.0);
+    }
+
+    /// Recipe không dùng preset lưu y như trước; tên preset và độ đậm đi cùng các số của nguồn khi áp hay dán.
+    #[test]
+    fn preset_ref_is_optional_and_follows_the_source() {
+        let mut recipe = EditRecipe::default();
+        assert!(serde_json::to_value(&recipe).unwrap().get("preset_ref").is_none());
+        let faded: EditRecipe =
+            serde_json::from_str(r#"{"preset_ref":{"id":"builtin-am-nhe","strength":0.6},"basic":{"contrast":3.6}}"#)
+                .unwrap();
+        recipe.apply_preset(&faded, false);
+        assert_eq!(recipe.preset_ref, faded.preset_ref);
+        let json = serde_json::to_string(&recipe).unwrap();
+        assert_eq!(serde_json::from_str::<EditRecipe>(&json).unwrap(), recipe);
+        recipe.apply_preset(&EditRecipe::default(), false);
+        assert_eq!(recipe.preset_ref, None);
     }
 
     /// Các vật đã xoá lưu đúng dạng JSON của 05 §3, recipe cũ không có vẫn đọc được, preset không đụng tới.

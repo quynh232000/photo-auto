@@ -7,7 +7,7 @@
 | Đường dẫn | Vai trò |
 | --- | --- |
 | `src/index.ts` | Public API duy nhất của package |
-| `src/types.ts` | Kiểu `EditRecipe`, `HslBand`, `ToneCurve`, `Lut3DData`, `ToneMaskData`, `SkinRetouch`, `SkinMapData`, `RetouchOp`, `LocalArea`, `PersonMaskData` khớp `pa-color`; `RetouchTiles` (các vùng ảnh đã xoá vật thể); `SourceImage` (ảnh nguồn RGBA16F hoặc RGB9E5) |
+| `src/types.ts` | Kiểu `EditRecipe`, `HslBand`, `ToneCurve`, `Lut3DData`, `ToneMaskData`, `SkinRetouch`, `SkinMapData`, `RetouchOp`, `LocalArea`, `PresetRef`, `PersonMaskData` khớp `pa-color`; `RetouchTiles` (các vùng ảnh đã xoá vật thể); `SourceImage` (ảnh nguồn RGBA16F hoặc RGB9E5) |
 | `src/math.ts` | Ma trận WB Bradford + Exposure (Kim 2002), mức đổi sáng của Highlights / Shadows / Whites / Blacks đường cong tone map của hai engine (`engineOf`, `filmCurve`), `NOMINAL_BASELINE_EV` và lấy mẫu Tone Curve 1024 điểm (Fritsch–Carlson); `normalizedTemp`: nhiệt độ của ảnh sau lớp Smart Normalize, trước khi cộng phần chỉnh tay (K); `neutralOffsets`: phần chỉnh tay Nhiệt độ và Ngả màu để một màu thành trung tính |
 | `src/auto.ts` | `autoTone`: gợi ý Phơi sáng, Vùng sáng/tối, Điểm trắng/đen từ điểm ảnh; `averageAt`: màu trung bình quanh một điểm cho ống hút cân bằng trắng. Chỉ ra giá trị thanh trượt, không thêm bước màu |
 | `src/skin.ts` | Mức chỉnh da của từng người: ghép mức riêng với khuôn mặt (`skinPersonOf`), dựng uniform cho shader |
