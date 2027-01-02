@@ -6,7 +6,7 @@
 //! - Xoá vật thể: dán các miếng vá dựng sẵn ([`Patch`]) vào ảnh, trước mọi phép khác
 //! - Làm mịn da: nhân bản đồ da tính sẵn ([`SkinTone`]), trước cân bằng trắng
 //! - Bước 2–3: White Balance (Planck/Kim 2002 + Bradford CAT) + Exposure (`2^EV`, gồm nền phơi sáng của ảnh)
-//! - Bước 4: Highlights / Shadows cục bộ (guided filter) + Whites / Blacks theo từng kênh
+//! - Bước 4: Highlights / Shadows cục bộ (guided filter), rồi chỉnh từng vùng ([`LocalAdjust`]), rồi Whites / Blacks theo từng kênh
 //! - Bước 5–6: Contrast và tone map theo engine của recipe → Rec.709 gamma 2.4
 //! - Bước 7–10: Tone Curve (tham số + spline Fritsch–Carlson) + HSL 8 dải (OkLCh)
 //!   + Vibrance/Sat + Creative 3D LUT `.cube` — nướng thành LUT 3D 65³ tra nội suy tứ diện
@@ -21,6 +21,7 @@
 //! | `zones` | bước 4: [`ToneMask`] (mask luminance), [`LocalTone`] (Highlights / Shadows), Whites / Blacks |
 //! | `patch` | [`Patch`]: miếng vá của công cụ Xoá vật thể, dán ở cỡ gốc hoặc cỡ ảnh làm việc |
 //! | `skin` | [`SkinMap`] (bản đồ da tính sẵn), [`SkinFace`], [`SkinTone`] (làm mịn da và đều màu da, chung hoặc riêng từng người) |
+//! | `local` | [`LocalAdjust`]: chỉnh từng vùng (người, nền, dải chuyển, vùng tròn, cọ), [`PersonMask`] |
 //! | `curve` | [`ToneCurveLut`] 1024 mẫu (tham số + Fritsch–Carlson) |
 //! | `oklch` | Oklab/OkLCh, HSL 8 dải, Vibrance bảo vệ tông da |
 //! | `lut` | [`Lut3D`] đọc `.cube`, nội suy tứ diện, [`bake_display_lut`] 65³ |
@@ -33,6 +34,7 @@ mod curve;
 mod delta_e;
 mod error;
 mod highlight;
+mod local;
 mod lut;
 mod matrix;
 mod oklch;
@@ -49,6 +51,7 @@ pub use curve::{CURVE_SAMPLES, ToneCurveLut};
 pub use delta_e::{ciede2000, delta_e_srgb, linear_to_srgb, srgb_to_lab, srgb_to_linear};
 pub use error::{ColorError, Result};
 pub use highlight::HighlightRecovery;
+pub use local::{LocalAdjust, MAX_LOCAL_AREAS, PersonMask};
 pub use lut::{BAKED_LUT_SIZE, Lut3D, bake_display_lut, eval_display_steps_7_to_10};
 pub use matrix::{
     Mat3, NEUTRAL_TEMP_RANGE, REC2020_TO_SRGB, REC2020_TO_XYZ, SRGB_TO_REC2020, XYZ_TO_REC2020, camera_to_rec2020,
@@ -59,9 +62,9 @@ pub use oklch::{HSL_CENTERS_DEG, apply_hsl_and_vibrance, linear_rec709_to_oklab,
 pub use patch::Patch;
 pub use pipeline::{ColorPipeline, PipelineCache};
 pub use recipe::{
-    BasicAdjust, BrushStroke, CropRect, ENGINE_VERSION, EditRecipe, HslAdjust, HslBand, InpaintOp, LutRef,
-    MAX_WAIST_SQUEEZE, NormalizeAdjust, ParametricCurve, RetouchOp, SCHEMA_VERSION, SkinLevel, SkinPerson, SkinRetouch,
-    ToneCurve, WaistOp,
+    BasicAdjust, BrushStroke, CropRect, ENGINE_VERSION, EditRecipe, HslAdjust, HslBand, InpaintOp, LocalArea,
+    LocalShape, LocalStroke, LutRef, MAX_WAIST_SQUEEZE, NormalizeAdjust, ParametricCurve, RetouchOp, SCHEMA_VERSION,
+    SkinLevel, SkinPerson, SkinRetouch, ToneCurve, WaistOp,
 };
 pub use skin::{SKIN_RANGE_EV, SkinFace, SkinMap, SkinTone};
 pub use tone::{Engine, NOMINAL_BASELINE_EV, ToneMap, engine_upgrade_offset, engine_upgrade_shift, film_exposure_for};

@@ -68,9 +68,10 @@ import { developKeys } from "../api/develop.keys";
 import { useCreativeLutSync } from "../hooks/use-creative-lut-sync";
 import { usePhotoSources } from "../hooks/use-photo-sources";
 import { applyAutoTone } from "../lib/auto-edit";
+import { pasteAreas } from "../lib/local-geometry";
 import { uprightSize } from "../lib/photo-source";
 import { pasteLevel } from "../lib/skin-people";
-import { useDevelopStore } from "../store/develop.store";
+import { useDevelopStore, withLocal } from "../store/develop.store";
 import type { DevelopPhoto, StoredRecipe } from "../types";
 import { DevelopCanvas } from "./develop-canvas";
 import { DevelopControls } from "./develop-controls";
@@ -323,6 +324,7 @@ export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
     if (store.cropMode) store.finishCrop();
     if (store.retouchMode) store.finishRetouch();
     if (store.waistMode) store.finishWaist();
+    if (store.localMode) store.finishLocal();
     if (store.whiteMode) store.finishWhite();
     try {
       await flush();
@@ -387,10 +389,11 @@ export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
   const pasteEdits = useCallback(() => {
     const copied = getCopiedRecipe();
     if (!copied) return;
-    // Kết quả cân theo cảnh, nền màu, vật đã xoá và mức da từng người là của riêng từng ảnh: dán không được mang theo của ảnh nguồn.
+    // Kết quả cân theo cảnh, nền màu, vật đã xoá, vùng tự vẽ và mức da từng người là của riêng từng ảnh: dán không
+    // được mang theo của ảnh nguồn.
     updateRecipe(
       (own) => ({
-        ...copied,
+        ...withLocal(copied, pasteAreas(copied, own)),
         normalize: own.normalize,
         engine_version: own.engine_version,
         retouch_ops: [...retouchOf(own)],

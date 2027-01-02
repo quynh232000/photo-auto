@@ -1,8 +1,9 @@
 //! Bản đồ da trong cache của dự án: PNG 8-bit RGB. Phần lớn ảnh không phải da nên file chỉ vài trăm KB.
 //!
 //! Các khuôn mặt nằm trong một khối chữ (`tEXt`) của chính file đó: mỗi mặt ba số `x y cỡ`, cách nhau bằng dấu cách.
+//! Mask người là PNG xám 8-bit.
 
-use pa_color::{SkinFace, SkinMap};
+use pa_color::{PersonMask, SkinFace, SkinMap};
 use png::{BitDepth, ColorType, Compression, Decoder, Encoder, Filter};
 use std::fs::File;
 use std::io::{self, BufReader};
@@ -46,9 +47,6 @@ fn parse_faces(text: &str) -> Option<Vec<SkinFace>> {
 /// # Errors
 /// Lỗi I/O khi tạo thư mục, ghi hoặc đổi tên file.
 pub fn write_map(path: &Path, map: &SkinMap) -> io::Result<()> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
     let faces: Vec<String> = map
         .faces()
         .iter()
@@ -64,9 +62,47 @@ pub fn write_map(path: &Path, map: &SkinMap) -> io::Result<()> {
     let mut png = png.write_header()?;
     png.write_image_data(map.texels().as_flattened())?;
     png.finish()?;
+    replace(path, &bytes)
+}
+
+/// Ghi nguyên tử `bytes` vào `path`, tạo thư mục nếu chưa có.
+fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
     let tmp = path.with_extension("png.tmp");
     std::fs::write(&tmp, bytes)?;
     std::fs::rename(&tmp, path)
+}
+
+/// Đọc mask người đã lưu; `None` khi chưa có hoặc file hỏng (dựng lại là xong).
+pub fn read_person(path: &Path) -> Option<PersonMask> {
+    let mut reader = Decoder::new(BufReader::new(File::open(path).ok()?)).read_info().ok()?;
+    let info = reader.info();
+    if (info.color_type, info.bit_depth) != (ColorType::Grayscale, BitDepth::Eight) {
+        return None;
+    }
+    let (width, height) = (info.width as usize, info.height as usize);
+    let mut bytes = vec![0; reader.output_buffer_size()?];
+    reader.next_frame(&mut bytes).ok()?;
+    PersonMask::new(width, height, bytes)
+}
+
+/// Ghi mask người thành PNG xám 8-bit (nguyên tử: `.tmp` rồi đổi tên), tạo thư mục nếu chưa có.
+///
+/// # Errors
+/// Lỗi I/O khi tạo thư mục, ghi hoặc đổi tên file.
+pub fn write_person(path: &Path, mask: &PersonMask) -> io::Result<()> {
+    let mut bytes = Vec::new();
+    let mut png = Encoder::new(&mut bytes, mask.width() as u32, mask.height() as u32);
+    png.set_color(ColorType::Grayscale);
+    png.set_depth(BitDepth::Eight);
+    png.set_compression(Compression::Fast);
+    png.set_filter(Filter::Sub);
+    let mut png = png.write_header()?;
+    png.write_image_data(mask.data())?;
+    png.finish()?;
+    replace(path, &bytes)
 }
 
 #[cfg(test)]
@@ -94,5 +130,20 @@ mod tests {
         assert!(read_map(&path).is_none());
         std::fs::write(&path, b"hong").expect("ghi");
         assert!(read_map(&path).is_none());
+    }
+
+    #[test]
+    fn person_masks_roundtrip() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("người").join("ab12.png");
+        assert!(read_person(&path).is_none());
+        let mask = PersonMask::new(3, 2, vec![0, 128, 255, 7, 8, 9]).expect("mask");
+        write_person(&path, &mask).expect("ghi");
+        assert_eq!(read_person(&path), Some(mask));
+        // Nhầm file bản đồ da với mask thì coi như chưa có.
+        write_map(&path, &SkinMap::neutral()).expect("ghi");
+        assert!(read_person(&path).is_none());
+        std::fs::write(&path, b"hong").expect("ghi");
+        assert!(read_person(&path).is_none());
     }
 }

@@ -95,7 +95,12 @@ fn find_and_build(
 }
 
 /// Ảnh làm việc đã dán `patches`, thu về lưới của bản đồ: từ cache của màn Chỉnh màu, không có thì giải mã file gốc.
-fn working_grid(photo: &Photo, paths: &CatalogPaths, engine: Engine, patches: &[Patch]) -> Result<LinearGrid, String> {
+pub(crate) fn working_grid(
+    photo: &Photo,
+    paths: &CatalogPaths,
+    engine: Engine,
+    patches: &[Patch],
+) -> Result<LinearGrid, String> {
     let patched = |x: usize, y: usize, (w, h): (usize, usize), mut rgb: [f32; 3]| {
         for patch in patches {
             patch.apply_scaled(x, y, w, h, &mut rgb);
@@ -128,13 +133,14 @@ fn shown(grid: &LinearGrid, engine: Engine, baseline_ev: f32) -> RgbImage {
         grid.width,
         grid.rgb.as_flattened(),
         &ToneMask::neutral(),
+        None,
         &mut out,
     );
     RgbImage::from_raw(grid.width as u32, grid.height as u32, out).expect("đủ điểm ảnh")
 }
 
 /// JPEG xem trước có cùng khung hình với ảnh làm việc không.
-fn same_frame(preview: &Path, grid: &LinearGrid) -> bool {
+pub(crate) fn same_frame(preview: &Path, grid: &LinearGrid) -> bool {
     image::image_dimensions(preview).is_ok_and(|(w, h)| {
         let ratio = (w as f32 * grid.height as f32) / (h as f32 * grid.width as f32);
         (ratio - 1.0).abs() <= MAX_ASPECT_DIFF
@@ -142,13 +148,13 @@ fn same_frame(preview: &Path, grid: &LinearGrid) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::ai::AiConfig;
     use pa_catalog::{Catalog, DecodeSupport, NewPhoto};
 
     /// Dự án tạm có một ảnh nguồn JPEG và JPEG xem trước cùng khung.
-    async fn project(dir: &Path) -> (Catalog, Photo) {
+    pub(crate) async fn project(dir: &Path) -> (Catalog, Photo) {
         let catalog = Catalog::create(&dir.join("Dự án"), "p").await.expect("dự án");
         let source = dir.join("ảnh.jpg");
         let img = RgbImage::from_pixel(120, 80, image::Rgb([180, 140, 120]));
@@ -169,7 +175,7 @@ mod tests {
         (catalog, photo)
     }
 
-    fn broken_ai() -> AiService {
+    pub(crate) fn broken_ai() -> AiService {
         AiService::new(AiConfig {
             worker_exe: Some(PathBuf::from("D:/không có/pa-ai-worker.exe")),
             ..AiConfig::default()
@@ -310,7 +316,7 @@ mod tests {
                 let source = Path::new(&photo.source_path);
                 let layers = pa_render::PhotoLayers {
                     skin: Some(&map),
-                    patches: &[],
+                    ..Default::default()
                 };
                 pa_render::render_raw_to_file(source, &recipe, ev, None, layers, &dest, &profile).expect("xuất");
                 println!("  mức {name}: xuất {} ms", clock.elapsed().as_millis());

@@ -12,6 +12,7 @@ import {
   type EditRecipe,
   type HslAdjust,
   hasSkinRetouch,
+  localOf,
   normalizedTemp,
   retouchOf,
   type SkinFace,
@@ -30,6 +31,7 @@ import { BaseInfo } from "./base-info";
 import { CollapsibleSection } from "./collapsible-section";
 import { CropPanel } from "./crop-panel";
 import { HistogramChart } from "./histogram-chart";
+import { LocalPanel } from "./local-panel";
 import { RetouchPanel } from "./retouch-panel";
 import { SceneSection } from "./scene-section";
 import { SkinSection } from "./skin-section";
@@ -125,10 +127,19 @@ export function DevelopControls({
   const cropMode = useDevelopStore((s) => s.cropMode);
   const retouchMode = useDevelopStore((s) => s.retouchMode);
   const waistMode = useDevelopStore((s) => s.waistMode);
+  const localMode = useDevelopStore((s) => s.localMode);
   const whiteMode = useDevelopStore((s) => s.whiteMode);
   const enterWhite = useDevelopStore((s) => s.enterWhite);
   const finishWhite = useDevelopStore((s) => s.finishWhite);
-  const tool = cropMode ? "crop" : retouchMode ? "retouch" : waistMode ? "waist" : null;
+  const tool = cropMode
+    ? "crop"
+    : retouchMode
+      ? "retouch"
+      : waistMode
+        ? "waist"
+        : localMode
+          ? "local"
+          : null;
   // Tuỳ chọn của công cụ nằm ở đầu phần cuộn: mở công cụ thì đưa nó vào tầm mắt.
   useEffect(() => {
     if (tool !== null) scrollRef.current?.scrollTo({ top: 0 });
@@ -224,7 +235,8 @@ export function DevelopControls({
     hslModified ||
     recipe.lut_ref !== null ||
     hasSkinRetouch(recipe) ||
-    retouchOf(recipe).length > 0;
+    retouchOf(recipe).length > 0 ||
+    localOf(recipe).length > 0;
 
   return (
     <aside className="bg-panel flex w-[300px] shrink-0 flex-col border-l border-black/40">
@@ -236,6 +248,7 @@ export function DevelopControls({
         {tool === "crop" ? <CropPanel size={size} sourceSize={sourceSize} /> : null}
         {tool === "retouch" ? <RetouchPanel /> : null}
         {tool === "waist" ? <WaistPanel /> : null}
+        {tool === "local" ? <LocalPanel /> : null}
 
         {/* ── Ánh sáng ── */}
         <CollapsibleSection

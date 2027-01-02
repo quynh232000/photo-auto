@@ -19,16 +19,18 @@
 //!   thư mục đang chứa ảnh gốc của dự án, để chính sách "Ghi đè" không bao giờ đè lên ảnh gốc.
 //! - **Làm mịn da:** dùng đúng bản đồ da của màn Chỉnh màu ([`crate::skin`]); ảnh chưa có thì dựng ngay trong job.
 //!   Không dựng được (thiếu model, AI lỗi) thì ảnh đó báo lỗi, không lặng lẽ xuất bản chưa làm mịn.
+//! - **Chỉnh riêng Người, Nền:** cũng vậy, với mask người ([`crate::person`]).
 
 use crate::ai::{self, AiService};
 use crate::baseline;
 use crate::ceremony;
 use crate::develop::source_error;
 use crate::luts::LutCache;
+use crate::person;
 use crate::retouch::{self, Retouched};
 use crate::skin;
 use pa_catalog::{Catalog, DecodeSupport, JobGroup, JobGroupId, JobStatus, Photo, PhotoFilter, PhotoId};
-use pa_color::{EditRecipe, Lut3D, NOMINAL_BASELINE_EV, RetouchOp, SkinMap};
+use pa_color::{EditRecipe, Lut3D, NOMINAL_BASELINE_EV, PersonMask, RetouchOp, SkinMap};
 use pa_jobs::{JobContext, JobError, JobRunner, NewJob, ResourceClass};
 use pa_render::{
     ConflictPolicy, ExportFormat, ExportProfile, OutputSource, PhotoLayers, PlannedOutput, copy_original,
@@ -329,8 +331,13 @@ pub fn run_export_photo(
         true => Some(skin_map(catalog, ai, ctx, &photo, &recipe, baseline_ev, &retouched)?),
         false => None,
     };
+    let person = match recipe.needs_person_mask() {
+        true => Some(person_mask(catalog, ai, ctx, &photo, &recipe, baseline_ev, &retouched)?),
+        false => None,
+    };
     let layers = PhotoLayers {
         skin: skin.as_ref(),
+        person: person.as_ref(),
         patches: &retouched.patches,
     };
     ctx.check_cancelled()?;
@@ -374,6 +381,26 @@ pub(crate) fn skin_map(
     let analysis = ctx.block_on(ai::photo_analysis(catalog, photo.id)).map_err(fail)?;
     let (paths, engine) = (catalog.paths(), recipe.engine());
     skin::ensure(photo, paths, engine, baseline_ev, analysis.faces, retouched, ai).map_err(fail)
+}
+
+/// Mask người của ảnh trong một job: có sẵn nếu ảnh từng mở trong màn Chỉnh màu, không thì dựng tại đây.
+///
+/// # Errors
+/// [`JobError::fatal`] kèm đường dẫn ảnh, khi [`person::ensure`] lỗi.
+fn person_mask(
+    catalog: &Catalog,
+    ai: &AiService,
+    ctx: &JobContext,
+    photo: &Photo,
+    recipe: &EditRecipe,
+    baseline_ev: f32,
+    retouched: &Retouched,
+) -> Result<PersonMask, JobError> {
+    let fail = |e: String| JobError::fatal(format!("{}: không chỉnh riêng người được: {e}", photo.source_path));
+    let analysis = ctx.block_on(ai::photo_analysis(catalog, photo.id)).map_err(fail)?;
+    let (paths, engine) = (catalog.paths(), recipe.engine());
+    let faces = analysis.faces.as_deref();
+    person::ensure(photo, paths, engine, baseline_ev, faces, retouched, ai).map_err(fail)
 }
 
 /// Nền phơi sáng (EV) của ảnh trong một job.
@@ -686,5 +713,72 @@ mod tests {
             seconds.push(exif_second_of_day(&file.expect("file").path()));
         }
         assert_eq!((seconds[1] - seconds[0]).rem_euclid(86_400), 330);
+    }
+
+    /// Xuất thử RAW thật qua hàng đợi, không chỉnh và có chỉnh từng vùng (Người, Nền, dải chuyển), để xem bằng mắt. Cần
+    /// `pa-ai-worker` đã build: `PA_LOCAL_IN=<file RAW;file RAW> PA_LOCAL_OUT=<thư mục> PA_AI_MODELS=<thư mục> cargo test
+    /// -p pa-desktop --release --lib local_report -- --ignored --nocapture`
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "cần PA_LOCAL_IN trỏ tới các file RAW"]
+    async fn local_report() {
+        let var = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("thiếu {name}"));
+        let exe = std::env::current_exe().expect("exe");
+        let worker = exe
+            .ancestors()
+            .map(|d| d.join(pa_ai::WORKER_EXE_NAME))
+            .find(|p| p.is_file());
+        let ai = AiService::new(AiConfig {
+            worker_exe: Some(worker.expect("chưa build pa-ai-worker")),
+            model_dirs: vec![std::path::PathBuf::from(var("PA_AI_MODELS"))],
+            blocklist_path: None,
+        });
+        let dir = tempfile::tempdir().expect("tempdir");
+        let catalog = Catalog::create(&dir.path().join("Dự án"), "p").await.expect("dự án");
+        let source = catalog.add_source(dir.path()).await.expect("nguồn");
+        let inputs = var("PA_LOCAL_IN");
+        let photos: Vec<NewPhoto> = inputs
+            .split(';')
+            .enumerate()
+            .map(|(i, raw)| NewPhoto {
+                source_path: raw.to_owned(),
+                file_hash: format!("h{i}"),
+                orientation: 1,
+                ..NewPhoto::default()
+            })
+            .collect();
+        let ids = catalog.upsert_photos(source, &photos).await.expect("ảnh");
+        let runner = start_runner(catalog.clone(), Arc::new(ai)).await.expect("hàng đợi");
+        let edited = json!({ "local": [
+            { "id": "a", "shape": { "kind": "person" }, "exposure": 0.7 },
+            { "id": "b", "shape": { "kind": "person" }, "invert": true, "exposure": -1.0, "saturation": -80.0 },
+            { "id": "c", "shape": { "kind": "linear", "from": [0.5, 0.0], "to": [0.5, 0.4] }, "warmth": -100.0 },
+        ] });
+        for (name, recipe) in [("gốc", json!({})), ("vùng", edited)] {
+            let recipe: EditRecipe = serde_json::from_value(recipe).expect("recipe");
+            let value = serde_json::to_value(&recipe).expect("json");
+            for id in &ids {
+                let saved = catalog.save_recipe(*id, 1, &recipe.engine_version, &value, "thử").await;
+                saved.expect("lưu");
+            }
+            let out = Path::new(&var("PA_LOCAL_OUT")).join(name);
+            let dest = out.to_string_lossy().into_owned();
+            let profile = ExportProfile {
+                max_long_edge: Some(1200),
+                ..ExportProfile::default()
+            };
+            let clock = std::time::Instant::now();
+            enqueue_export_batch(&runner, &catalog, ids.clone(), dest, profile, false)
+                .await
+                .expect("xếp lô");
+            runner.wait_idle().await.expect("chạy xong");
+            let report = list_export_batches(&catalog, 1).await.expect("báo cáo").remove(0);
+            println!("{name}: {} ảnh, {} ms", report.succeeded, clock.elapsed().as_millis());
+            assert_eq!(
+                report.succeeded,
+                photos.len() as i64,
+                "{:?}",
+                report.errors.first().map(|e| &e.message)
+            );
+        }
     }
 }

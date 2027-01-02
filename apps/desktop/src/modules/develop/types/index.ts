@@ -58,6 +58,14 @@ export interface SkinMapReply {
   faces: SkinFace[];
 }
 
+/** Mask người của một ảnh; khớp `commands::PersonMaskReply` ở Rust. */
+export interface PersonMaskReply {
+  /** Nơi tải mask (`R8`, 255 = người). */
+  mask: ArrayLink;
+  /** Trong ảnh có người. Không có ai thì mask gần như trống: Nền là cả ảnh. */
+  found: boolean;
+}
+
 /** Mô tả khung ảnh làm việc `RGBA16F` sẵn sàng tải từ `FrameServer` (kích thước tính bằng px). */
 export interface FrameDescriptor extends ArrayLink {
   /** Thông tin ảnh. */

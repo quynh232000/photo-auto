@@ -106,8 +106,11 @@ function simplify(points: readonly Point[], tolerance: number): Point[] {
   return points.filter((_, i) => keep.has(i));
 }
 
-/** Năm chữ số lẻ: sai số dưới 1/10 điểm ảnh ở ảnh 10 000 px. */
-const round = (v: number) => Math.round(v * 1e5) / 1e5;
+/**
+ * Năm chữ số lẻ: sai số dưới 1/10 điểm ảnh ở ảnh 10 000 px, và vừa khít `f32` của Rust. Số dài hơn đọc lại từ catalog sẽ
+ * khác đi chút ít, màn Chỉnh màu tưởng recipe đã đổi và nạp lại, mất Hoàn tác. Cộng 0 để không bao giờ ra `-0`.
+ */
+export const roundShare = (v: number) => Math.round(v * 1e5) / 1e5 + 0;
 
 /**
  * Nét vừa vẽ xong ở dạng lưu trong recipe.
@@ -119,11 +122,11 @@ export function toStroke(points: readonly Point[], radius: number, size: Size): 
   const px = radius * Math.max(size.width, size.height);
   const fill = isLoop(points, px);
   return {
-    radius,
+    radius: roundShare(radius),
     fill,
     points: simplify(points, SIMPLIFY * px).map(([x, y]) => [
-      round(x / size.width),
-      round(y / size.height),
+      roundShare(x / size.width),
+      roundShare(y / size.height),
     ]),
   };
 }

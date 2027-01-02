@@ -7,6 +7,7 @@ export { DevelopWorkspace, type DevelopWorkspaceProps } from "./components/devel
 export {
   CROP_SHORTCUTS,
   DEVELOP_SHORTCUTS,
+  LOCAL_SHORTCUTS,
   RETOUCH_SHORTCUTS,
   WAIST_SHORTCUTS,
 } from "./lib/shortcuts";

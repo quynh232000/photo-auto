@@ -13,6 +13,8 @@
  * - **Bóp eo** (`W`): phủ {@link WaistOverlay} lên khung đang xem, như Xoá vật thể.
  * - **Xoá vật thể** (`Q`): phủ {@link RetouchOverlay} lên khung đang xem; phóng to và di chuyển như thường. Các vùng đã
  *   xoá được dựng ở đây mỗi khi recipe đổi, kể cả lúc công cụ đóng (hoàn tác, mở ảnh khác).
+ * - **Chỉnh từng vùng** (`M`): phủ {@link LocalOverlay} để tô cọ và kéo hình; vùng đang chọn được GPU tô đỏ khi chưa chỉnh gì,
+ *   đang tô, hoặc khi người dùng muốn xem. Mask người tải ở đây khi recipe cần.
  * - **Chỉnh da từng người:** phủ {@link SkinOverlay} để bấm chọn khuôn mặt.
  * - **So sánh Trước/Sau:** toàn ảnh (`\`), hoặc thanh quét (`Y`, {@link CompareSplit}). "Trước" là ảnh chưa chỉnh gì
  *   trên cùng engine màu.
@@ -25,6 +27,9 @@ import {
   cropOutputSize,
   FULL_CROP,
   hasSkinRetouch,
+  isLocalActive,
+  localOf,
+  needsPersonMask,
   retouchOf,
 } from "@photo-auto/gl-pipeline";
 import {
@@ -42,17 +47,19 @@ import { Button } from "@/core/ui";
 import { prepareRetouch } from "../api/develop.api";
 import { useCropKeys } from "../hooks/use-crop-keys";
 import { useGpu, usePhotoImage } from "../hooks/use-gpu";
+import { useLocalTool } from "../hooks/use-local-tool";
 import { type Painting, usePainter } from "../hooks/use-painter";
 import { useRetouchBrush } from "../hooks/use-retouch-brush";
 import { useRetouchKeys } from "../hooks/use-retouch-keys";
 import { useWaistLine } from "../hooks/use-waist-line";
 import { useZoom } from "../hooks/use-zoom";
 import { quarterOf, rotatedBounds, type Size, viewCrop } from "../lib/crop-geometry";
-import { RETOUCH_IDLE, SKIN_IDLE } from "../lib/photo-images";
+import { PERSON_IDLE, RETOUCH_IDLE, SKIN_IDLE } from "../lib/photo-images";
 import type { PhotoSource } from "../lib/photo-source";
 import { useDevelopStore } from "../store/develop.store";
 import { CompareSplit } from "./compare-split";
 import { CropOverlay } from "./crop-overlay";
+import { LocalOverlay } from "./local-overlay";
 import { RetouchActions, RetouchOverlay } from "./retouch-overlay";
 import { SkinOverlay } from "./skin-overlay";
 import { ViewBar } from "./view-bar";
@@ -123,13 +130,17 @@ export function DevelopCanvas({ sources, sourceSize, problem }: DevelopCanvasPro
   const enterRetouch = useDevelopStore((s) => s.enterRetouch);
   const waistMode = useDevelopStore((s) => s.waistMode);
   const enterWaist = useDevelopStore((s) => s.enterWaist);
+  const localMode = useDevelopStore((s) => s.localMode);
+  const enterLocal = useDevelopStore((s) => s.enterLocal);
+  const localSelected = useDevelopStore((s) => s.localSelected);
+  const localShown = useDevelopStore((s) => s.localShown);
   const whiteMode = useDevelopStore((s) => s.whiteMode);
   const enterWhite = useDevelopStore((s) => s.enterWhite);
   const setReadScene = useDevelopStore((s) => s.setReadScene);
   /** Khung ngoài của vùng xem, nơi đặt dòng hướng dẫn của ống hút. */
   const [hintHost, setHintHost] = useState<HTMLDivElement | null>(null);
   /** Công cụ vẽ lên ảnh đang mở, không kể Cắt. */
-  const tool = retouchMode ? "retouch" : waistMode ? "waist" : null;
+  const tool = retouchMode ? "retouch" : waistMode ? "waist" : localMode ? "local" : null;
 
   // ── Hình của ảnh đang mở ──
   const { gpu, error: gpuError } = useGpu(canvasRef);
@@ -173,6 +184,20 @@ export function DevelopCanvas({ sources, sourceSize, problem }: DevelopCanvasPro
   );
   const key = source?.key ?? null;
   const crop = view?.crop ?? null;
+  const areas = localOf(recipe);
+  const area = (localMode && areas.find((a) => a.id === localSelected)) || null;
+  const shaping = localMode && live && !beforeMode;
+  const localTool = useLocalTool({
+    active: shaping,
+    photoId: recipePhoto,
+    size: view?.size ?? NOTHING,
+    crop,
+    content,
+    area,
+  });
+  // Vùng chưa chỉnh gì thì chưa thấy được trên ảnh: tô đỏ để biết nó phủ tới đâu. Bắt đầu chỉnh thì bỏ ra cho dễ nhìn màu.
+  const shownArea =
+    area && (localShown || localTool.drawing !== null || !isLocalActive(area)) ? area.id : null;
   const painting = useMemo<Painting | null>(
     () =>
       live && key !== null
@@ -186,6 +211,7 @@ export function DevelopCanvas({ sources, sourceSize, problem }: DevelopCanvasPro
             height: bufferHeight,
             before: beforeMode,
             split: split && !cropMode && tool === null,
+            shownArea,
           }
         : null,
     [
@@ -201,6 +227,7 @@ export function DevelopCanvas({ sources, sourceSize, problem }: DevelopCanvasPro
       split,
       cropMode,
       tool,
+      shownArea,
     ],
   );
   usePainter(gpu, { canvasRef, fadeRef, beforeRef }, painting);
@@ -254,10 +281,13 @@ export function DevelopCanvas({ sources, sourceSize, problem }: DevelopCanvasPro
     content,
     scale: zoom.scale,
   });
-  const { panning, pinsHidden } = useRetouchKeys(tool, waistMode ? line : brush);
+  const { panning, pinsHidden } = useRetouchKeys(
+    tool,
+    localMode ? localTool : waistMode ? line : brush,
+  );
   // Nạp sẵn ảnh cỡ gốc và model trong lúc người dùng còn đang tô.
   const engineVersion = recipe.engine_version;
-  const canPrepare = tool !== null && live && image.full !== null;
+  const canPrepare = (retouchMode || waistMode) && live && image.full !== null;
   useEffect(() => {
     if (!canPrepare || recipePhoto === null) return;
     const timer = window.setTimeout(() => {
@@ -279,6 +309,22 @@ export function DevelopCanvas({ sources, sourceSize, problem }: DevelopCanvasPro
   }, [gpu, key, skinWanted, skinRequests]);
   const skinStatus = live ? image.skin : SKIN_IDLE;
   useEffect(() => setSkinStatus(skinStatus), [skinStatus, setSkinStatus]);
+  // ── Mask người ──
+  // Tìm ngay khi người dùng thêm vùng Người hoặc Nền, hay mở ảnh đã có vùng đó.
+  const personRetries = useDevelopStore((s) => s.personRetries);
+  const retryPerson = useDevelopStore((s) => s.retryPerson);
+  const setPersonStatus = useDevelopStore((s) => s.setPersonStatus);
+  const personWanted =
+    live &&
+    image.full !== null &&
+    (needsPersonMask(recipe) || (localMode && areas.some((a) => a.shape.kind === "person")));
+  // biome-ignore lint/correctness/useExhaustiveDependencies: mỗi lần `personRetries` tăng là một lần thử lại
+  useEffect(() => {
+    if (personWanted && key !== null) gpu?.images.loadPerson(key);
+  }, [gpu, key, personWanted, personRetries]);
+  const personStatus = live ? image.person : PERSON_IDLE;
+  useEffect(() => setPersonStatus(personStatus), [personStatus, setPersonStatus]);
+
   /** Các khuôn mặt để bấm chọn, khi đang chỉnh da từng người và không có gì khác chiếm vùng xem. */
   const picking =
     skinByPerson &&
@@ -305,6 +351,7 @@ export function DevelopCanvas({ sources, sourceSize, problem }: DevelopCanvasPro
       r: live ? enterCrop : undefined,
       q: live ? enterRetouch : undefined,
       w: live ? enterWaist : undefined,
+      m: live ? enterLocal : undefined,
       i: live ? enterWhite : undefined,
     }[e.key.toLowerCase()];
     if (!action) return;
@@ -415,6 +462,17 @@ export function DevelopCanvas({ sources, sourceSize, problem }: DevelopCanvasPro
                   pinsHidden={pinsHidden}
                 />
               ) : null}
+              {shaping && area && view ? (
+                <LocalOverlay
+                  size={view.size}
+                  crop={view.crop}
+                  content={view.content}
+                  scale={zoom.scale}
+                  area={area}
+                  tool={localTool}
+                  panning={panning}
+                />
+              ) : null}
               {whiteMode && live && !beforeMode && view ? (
                 <WhitePicker
                   size={view.size}
@@ -475,6 +533,19 @@ export function DevelopCanvas({ sources, sourceSize, problem }: DevelopCanvasPro
             onRemove={removeRetouch}
             onRetry={retryRetouch}
           />
+        ) : personWanted && personStatus.state === "error" ? (
+          <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center px-4">
+            <div
+              role="alert"
+              className="bg-bar/95 pointer-events-auto flex max-w-2xl items-center gap-3 rounded-lg py-1.5 pr-1.5 pl-3.5 text-[12.5px] text-neutral-200 shadow-lg"
+            >
+              <span className="min-w-0 [overflow-wrap:anywhere] select-text">
+                <span className="text-red-300">Chưa tìm được người trong ảnh:</span>{" "}
+                {personStatus.message}
+              </span>
+              <Button onClick={retryPerson}>Thử lại</Button>
+            </div>
+          </div>
         ) : brushing && !brush.drawing ? (
           <RetouchActions ops={erased} />
         ) : pulling && !line.draft ? (

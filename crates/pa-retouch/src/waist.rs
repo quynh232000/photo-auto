@@ -123,7 +123,7 @@ pub(crate) fn bounds(op: &WaistOp, width: usize, height: usize) -> Option<Rect> 
 }
 
 #[inline]
-fn smoothstep(t: f32) -> f32 {
+pub(crate) fn smoothstep(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
@@ -209,16 +209,18 @@ impl Frame {
 }
 
 /// Một lượt chạy model tách người trên một khung vuông (px ảnh gốc).
-struct View {
-    x: f32,
-    y: f32,
-    side: f32,
-    grid: Vec<f32>,
+#[derive(Clone)]
+pub(crate) struct View {
+    pub(crate) x: f32,
+    pub(crate) y: f32,
+    pub(crate) side: f32,
+    /// Xác suất là người, [`PERSON_EDGE`]² ô; trống khi chưa chạy model.
+    pub(crate) grid: Vec<f32>,
 }
 
 impl View {
     /// Khung cạnh `side` quanh tâm của `at`; bằng cả ảnh thì đặt ảnh vào giữa.
-    fn new(at: &Rect, side: f32, width: usize, height: usize) -> Self {
+    pub(crate) fn new(at: &Rect, side: f32, width: usize, height: usize) -> Self {
         let place = |low: f32, high: f32, n: usize| {
             let (n, start) = (n as f32, (low + high - side) / 2.0);
             if n <= side {
@@ -235,12 +237,18 @@ impl View {
         }
     }
 
-    fn cell(&self) -> f32 {
+    /// Cỡ một ô của model (px).
+    pub(crate) fn cell(&self) -> f32 {
         self.side / PERSON_EDGE as f32
     }
 
     /// Ảnh vuông đưa cho model; ngoài ảnh để đen.
-    fn read(&self, pixel: impl Fn(usize, usize) -> [f32; 3] + Sync, width: usize, height: usize) -> Vec<[f32; 3]> {
+    pub(crate) fn read(
+        &self,
+        pixel: impl Fn(usize, usize) -> [f32; 3] + Sync,
+        width: usize,
+        height: usize,
+    ) -> Vec<[f32; 3]> {
         let (n, cell) = (PERSON_EDGE, self.cell());
         let samples = (cell.round() as usize).clamp(1, 4);
         (0..n * n)
@@ -265,8 +273,8 @@ impl View {
 }
 
 /// Xác suất là người ở vị trí bất kỳ, ghép từ các lượt chạy: lượt sau nét hơn và đè lên lượt trước.
-struct Person {
-    views: Vec<View>,
+pub(crate) struct Person {
+    pub(crate) views: Vec<View>,
 }
 
 impl Person {
@@ -296,7 +304,7 @@ impl Person {
 type Sample = ([f32; 3], f32);
 
 /// Mask người đã làm sắc, trên một lưới thưa phủ vùng ảnh hưởng.
-struct Mask {
+pub(crate) struct Mask {
     person: Person,
     origin: [usize; 2],
     size: [usize; 2],
@@ -315,7 +323,7 @@ struct Mask {
 impl Mask {
     /// Làm sắc mép theo màu ảnh (guided filter): trong mỗi cửa sổ nhỏ, người và nền được tách bằng một hàm bậc nhất của
     /// màu, nên mép mới nằm đúng chỗ màu đổi.
-    fn refine(
+    pub(crate) fn refine(
         person: Person,
         origin: [usize; 2],
         size: [usize; 2],
@@ -422,7 +430,7 @@ impl Mask {
     }
 
     /// Độ che phủ 0..=1 của người ở điểm `(x, y)` có màu `rgb` (sRGB).
-    fn alpha(&self, x: usize, y: usize, rgb: [f32; 3]) -> f32 {
+    pub(crate) fn alpha(&self, x: usize, y: usize, rgb: [f32; 3]) -> f32 {
         self.grid(x, y).map_or(0.0, |at| self.alpha_at(at, rgb))
     }
 
@@ -466,7 +474,7 @@ fn cells(length: usize, step: f32) -> usize {
 
 /// Nội suy hai chiều trên lưới `cols × rows`, số nguyên là tâm ô, kẹp ở mép.
 #[inline]
-fn sample_plane(plane: &[f32], cols: usize, rows: usize, x: f32, y: f32) -> f32 {
+pub(crate) fn sample_plane(plane: &[f32], cols: usize, rows: usize, x: f32, y: f32) -> f32 {
     let (x, y) = (x.clamp(0.0, (cols - 1) as f32), y.clamp(0.0, (rows - 1) as f32));
     let (x0, y0) = (x as usize, y as usize);
     let (x1, y1) = ((x0 + 1).min(cols - 1), (y0 + 1).min(rows - 1));

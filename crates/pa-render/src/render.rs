@@ -14,8 +14,8 @@ use crate::working::{JpegDecode, orient};
 use image::imageops::FilterType;
 use image::{DynamicImage, ImageBuffer, ImageDecoder, ImageReader, Rgb};
 use pa_color::{
-    ColorPipeline, EditRecipe, Engine, HighlightRecovery, Lut3D, Mat3, NOMINAL_BASELINE_EV, Patch, SRGB_TO_REC2020,
-    SkinMap, SkinTone, ToneMask, camera_to_rec2020, mul_vec,
+    ColorPipeline, EditRecipe, Engine, HighlightRecovery, LocalAdjust, Lut3D, Mat3, NOMINAL_BASELINE_EV, Patch,
+    PersonMask, SRGB_TO_REC2020, SkinMap, SkinTone, ToneMask, camera_to_rec2020, mul_vec,
 };
 use pa_raw::RawFile;
 use rayon::prelude::*;
@@ -73,6 +73,8 @@ pub struct RenderedOutput {
 pub struct PhotoLayers<'a> {
     /// Bản đồ da, cần khi recipe có chỉnh da ([`pa_color::SkinRetouch::is_active`]).
     pub skin: Option<&'a SkinMap>,
+    /// Mask người, cần khi recipe chỉnh riêng người hoặc nền ([`EditRecipe::needs_person_mask`]).
+    pub person: Option<&'a PersonMask>,
     /// Miếng vá của `EditRecipe::retouch_ops`, theo đúng thứ tự.
     pub patches: &'a [Patch],
 }
@@ -159,6 +161,7 @@ pub fn render_raw_to_file_timed(
         column_order: orientation.swaps_axes(),
         baseline_ev,
         skin: SkinTone::new(&recipe.skin, layers.skin),
+        person: layers.person,
         fetch: &fetch,
     };
     let (quantized, dst_w, dst_h) =
@@ -229,6 +232,7 @@ pub fn render_jpeg_to_file(
         column_order: false,
         baseline_ev: NOMINAL_BASELINE_EV,
         skin: SkinTone::new(&recipe.skin, layers.skin),
+        person: layers.person,
         fetch: &fetch,
     };
     let mut t = RenderTimings::default();
@@ -264,6 +268,8 @@ struct ColorInput<'a, F> {
     baseline_ev: f32,
     /// Phép chỉnh da, `None` khi không dùng.
     skin: Option<SkinTone<'a>>,
+    /// Mask người, `None` khi không có.
+    person: Option<&'a PersonMask>,
     /// Đọc điểm ảnh `(x, y)`; chỉ được gọi với toạ độ trong ảnh.
     fetch: &'a F,
 }
@@ -295,6 +301,7 @@ fn render_patched<F: Fn(usize, usize) -> [f32; 3] + Sync>(
         column_order: input.column_order,
         baseline_ev: input.baseline_ev,
         skin: input.skin.clone(),
+        person: input.person,
         fetch: &fetch,
     };
     render_color(&patched, recipe, creative_lut, format, t)
@@ -322,6 +329,8 @@ fn render_color<F: Fn(usize, usize) -> [f32; 3] + Sync>(
     let skin = input.skin.as_ref();
     let working = if skin.is_some() { IDENTITY } else { input.to_rec2020 };
     let fused = pipeline.fused_input_matrix(&working);
+    // Chỉnh từng vùng làm trên điểm ảnh đã qua ma trận gộp, nên phần còn lại của pipeline nhận ma trận đơn vị.
+    let areas = LocalAdjust::new(recipe, input.baseline_ev, input.person, (width, height));
 
     let t0 = Instant::now();
     let local = pipeline.local_tone(&input.to_rec2020).map(|tone| {
@@ -364,7 +373,7 @@ fn render_color<F: Fn(usize, usize) -> [f32; 3] + Sync>(
                 Some((_, mask)) if aligned => Some(mask.band(band_rows.map(|dy| source_uv([0, dy])[1]))),
                 _ => None,
             };
-            let (local, columns, pipeline, fused) = (&local, &columns, &pipeline, &fused);
+            let (local, areas, columns, pipeline, fused) = (&local, &areas, &columns, &pipeline, &fused);
             move |px: &mut [[f32; 3]], at: &[[usize; 2]]| {
                 if let Some(skin) = skin {
                     for (p, &at) in px.iter_mut().zip(at) {
@@ -389,7 +398,13 @@ fn render_color<F: Fn(usize, usize) -> [f32; 3] + Sync>(
                     }
                     tone.apply(px, &coeffs[..px.len()]);
                 }
-                pipeline.process_batch_with_matrix(fused, px);
+                if let Some(areas) = areas {
+                    for (p, &at) in px.iter_mut().zip(at) {
+                        *p = mul_vec(fused, *p);
+                        areas.apply(p, source_uv(at));
+                    }
+                }
+                pipeline.process_batch_with_matrix(if areas.is_some() { &IDENTITY } else { fused }, px);
             }
         },
     );
@@ -671,6 +686,7 @@ fn maybe_resize_u16(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pa_color::{LocalArea, LocalShape};
     use tempfile::tempdir;
 
     #[test]
@@ -887,7 +903,7 @@ mod tests {
             };
             let layers = PhotoLayers {
                 skin: map,
-                patches: &[],
+                ..PhotoLayers::default()
             };
             render_jpeg_to_file(&src, recipe, None, layers, &out, &profile).expect("render");
             let img = image::open(&out).expect("open").to_rgb16();
@@ -912,6 +928,55 @@ mod tests {
         assert_eq!(cropped(50), edited(82));
     }
 
+    /// Chỉnh riêng người chỉ đổi phần người, đi cùng mọi nhánh của khâu màu và bám theo ảnh khi cắt.
+    #[test]
+    fn person_area_changes_only_people_and_follows_the_crop() {
+        let dir = tempdir().expect("tempdir");
+        let src = dir.path().join("người.tif");
+        image::RgbImage::from_pixel(128, 40, image::Rgb([120; 3]))
+            .save(&src)
+            .expect("save src");
+        let mask: Vec<u8> = (0..128 * 40).map(|i| if i % 128 < 64 { 255 } else { 0 }).collect();
+        let person = PersonMask::new(128, 40, mask).expect("mask");
+        let render = |recipe: &EditRecipe, name: &str| {
+            let out = dir.path().join(name);
+            let profile = ExportProfile {
+                format: ExportFormat::Tiff16,
+                ..ExportProfile::default()
+            };
+            let layers = PhotoLayers {
+                person: Some(&person),
+                ..PhotoLayers::default()
+            };
+            render_jpeg_to_file(&src, recipe, None, layers, &out, &profile).expect("render");
+            let img = image::open(&out).expect("open").to_rgb16();
+            move |x: u32| i32::from(img.get_pixel(x, 20)[1])
+        };
+        let mut recipe = EditRecipe::default();
+        let plain = render(&recipe, "plain.tif");
+        recipe.local = vec![LocalArea {
+            shape: LocalShape::Person,
+            exposure: 1.0,
+            ..LocalArea::default()
+        }];
+        let edited = render(&recipe, "edited.tif");
+        assert!(edited(20) > plain(20) + 5_000, "{} {}", edited(20), plain(20));
+        assert!((edited(100) - plain(100)).abs() <= 2, "{} {}", edited(100), plain(100));
+
+        // Qua cả mask bước 4; mức kéo nhỏ nên hình gần như không đổi.
+        recipe.basic.shadows = 0.01;
+        assert!((render(&recipe, "zones.tif")(20) - edited(20)).abs() < 40);
+        recipe.basic.shadows = 0.0;
+        recipe.crop = Some(pa_color::CropRect {
+            x: 0.25,
+            w: 0.5,
+            ..pa_color::CropRect::default()
+        });
+        let cropped = render(&recipe, "cropped.tif");
+        assert_eq!(cropped(10), edited(42));
+        assert_eq!(cropped(50), edited(82));
+    }
+
     /// Miếng vá thay đúng vùng của nó, đi qua cùng pipeline màu, và bám theo ảnh khi cắt.
     #[test]
     fn patches_replace_their_area_before_the_color_steps() {
@@ -930,7 +995,10 @@ mod tests {
                 format: ExportFormat::Tiff16,
                 ..ExportProfile::default()
             };
-            let layers = PhotoLayers { skin: None, patches };
+            let layers = PhotoLayers {
+                patches,
+                ..PhotoLayers::default()
+            };
             render_jpeg_to_file(&src, recipe, None, layers, &out, &profile).expect("render");
             image::open(&out).expect("open").to_rgb16()
         };

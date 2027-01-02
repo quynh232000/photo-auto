@@ -11,6 +11,7 @@ import {
   type EditRecipe,
   engineOf,
   NOMINAL_BASELINE_EV,
+  type PersonMaskData,
   type RetouchOp,
   type RetouchTiles,
   retouchOf,
@@ -19,7 +20,7 @@ import {
   type ToneMaskData,
 } from "@photo-auto/gl-pipeline";
 import { paAssetUrl } from "@/core/ipc";
-import { prepareFrame, prepareSkinMap, retouch } from "../api/develop.api";
+import { prepareFrame, preparePersonMask, prepareSkinMap, retouch } from "../api/develop.api";
 import type { ArrayLink, DevelopPhoto } from "../types";
 import type { Size } from "./crop-geometry";
 
@@ -47,6 +48,14 @@ export interface RetouchPixels {
   failed: { op: number; message: string } | null;
   /** Vị trí những lần bóp eo có mép người không rõ, nên xem kỹ. */
   unclear: readonly number[];
+}
+
+/** Mask người của bản đầy đủ. */
+export interface PersonPixels {
+  /** Mask; gần như trống khi không có ai. */
+  mask: PersonMaskData;
+  /** Trong ảnh có người. */
+  found: boolean;
 }
 
 /** Nơi lấy hình của một ảnh. */
@@ -87,6 +96,17 @@ export interface PhotoSource {
     signal: AbortSignal,
     ops: readonly RetouchOp[],
   ) => Promise<SkinMapData | null>;
+  /**
+   * Tải mask người; lần đầu Rust phải tìm người trong ảnh, mất khoảng một giây.
+   * @param signal huỷ tải
+   * @param ops các phép sửa điểm ảnh đang có trên ảnh
+   * @returns `null` khi đã huỷ
+   * @throws khi không tìm được; thông điệp hiện được cho người dùng
+   */
+  readonly loadPerson: (
+    signal: AbortSignal,
+    ops: readonly RetouchOp[],
+  ) => Promise<PersonPixels | null>;
   /**
    * Xoá các vật thể khỏi bản đầy đủ.
    * @param signal bỏ kết quả; Rust vẫn dựng xong và giữ trong cache
@@ -221,6 +241,17 @@ export function photoSource(
       const bytes = await fetchArray(map, signal);
       if (!bytes) throw new Error("không đọc lại được kết quả đã lưu");
       return { width: map.width, height: map.height, data: new Uint8Array(bytes), faces };
+    },
+
+    loadPerson: async (signal, ops) => {
+      const { mask, found } = await preparePersonMask(photo.id, recipe.engine_version, ops);
+      if (signal.aborted) return null;
+      const bytes = await fetchArray(mask, signal);
+      if (!bytes) throw new Error("không đọc lại được kết quả đã lưu");
+      return {
+        mask: { width: mask.width, height: mask.height, data: new Uint8Array(bytes) },
+        found,
+      };
     },
 
     loadRetouch: async (signal, ops, cachedOnly) => {

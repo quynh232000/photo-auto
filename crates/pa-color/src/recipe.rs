@@ -3,6 +3,7 @@
 //! Mọi kiểu đều `Serialize`/`Deserialize` theo `snake_case` khớp tài liệu 05 §3 để lưu
 //! trực tiếp vào bảng `recipe` của `pa-catalog` và file sidecar `.pa.json`.
 
+use crate::local::MAX_LOCAL_AREAS;
 use crate::tone::{Engine, engine_upgrade_offset, engine_upgrade_shift};
 use serde::{Deserialize, Serialize};
 
@@ -286,6 +287,74 @@ pub enum RetouchOp {
     Waist(WaistOp),
 }
 
+/// Một nét cọ thêm vào hoặc bớt khỏi vùng chỉnh, trên ảnh đã xoay đúng chiều, chưa cắt.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LocalStroke {
+    /// `true` = bớt khỏi vùng, `false` = thêm vào.
+    pub erase: bool,
+    /// Bán kính cọ, theo tỉ lệ cạnh dài của ảnh; nửa ngoài tan dần.
+    pub radius: f32,
+    /// Các điểm `[x, y]` nối tiếp nhau, 0..=1 theo chiều rộng và chiều cao ảnh.
+    pub points: Vec<[f32; 2]>,
+}
+
+/// Hình của một vùng chỉnh, trước khi đảo và tô thêm. Toạ độ 0..=1 theo ảnh đã xoay đúng chiều, chưa cắt.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum LocalShape {
+    /// Trống: vùng chỉ gồm những chỗ được tô cọ.
+    #[default]
+    Brush,
+    /// Mọi người trong ảnh, do AI tìm. Đảo lại thành nền.
+    Person,
+    /// Dải chuyển: đậm hoàn toàn từ `from` trở ra sau, tắt hẳn từ `to` trở đi.
+    Linear {
+        /// Chỗ còn đậm hoàn toàn.
+        from: [f32; 2],
+        /// Chỗ tắt hẳn.
+        to: [f32; 2],
+    },
+    /// Hình tròn hoặc bầu dục.
+    Radial {
+        /// Tâm.
+        center: [f32; 2],
+        /// Bán kính ngang và dọc, theo tỉ lệ **cạnh dài** của ảnh.
+        radius: [f32; 2],
+        /// Phần bán kính dùng để tan dần ra mép (0..=1).
+        feather: f32,
+    },
+}
+
+/// Một vùng chỉnh riêng (05-pipeline-spec §2.1).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LocalArea {
+    /// Định danh trong recipe, để giao diện nhận ra vùng nào.
+    pub id: String,
+    /// Hình của vùng.
+    pub shape: LocalShape,
+    /// Chỉnh phần nằm **ngoài** hình.
+    pub invert: bool,
+    /// Các nét cọ thêm bớt, áp sau khi đảo, nét sau đè nét trước.
+    pub strokes: Vec<LocalStroke>,
+    /// Sáng hơn hoặc tối đi (EV).
+    pub exposure: f32,
+    /// Tương phản (-100..=100).
+    pub contrast: f32,
+    /// Ấm (dương) hoặc lạnh (âm), -100..=100.
+    pub warmth: f32,
+    /// Độ màu (-100..=100); -100 là đen trắng.
+    pub saturation: f32,
+}
+
+impl LocalArea {
+    /// `true` khi vùng có làm đổi ảnh.
+    pub fn is_active(&self) -> bool {
+        [self.exposure, self.contrast, self.warmth, self.saturation] != [0.0; 4]
+    }
+}
+
 /// Tham chiếu một file LUT 3D sáng tạo (`.cube`, bước 10).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -363,6 +432,10 @@ pub struct EditRecipe {
     pub skin: SkinRetouch,
     /// Các vật đã xoá và các lần bóp eo. Vị trí chỉ đúng với chính ảnh này nên không theo preset hay sao chép chỉnh sửa.
     pub retouch_ops: Vec<RetouchOp>,
+    /// Các vùng chỉnh riêng. Chỉ đúng với chính ảnh này nên không theo preset; sao chép chỉnh sửa chỉ mang theo các vùng
+    /// Người và Nền chưa tô cọ.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub local: Vec<LocalArea>,
     /// Vùng cắt/xoay nếu có.
     pub crop: Option<CropRect>,
 }
@@ -380,12 +453,25 @@ impl Default for EditRecipe {
             lut_ref: None,
             skin: SkinRetouch::default(),
             retouch_ops: Vec::new(),
+            local: Vec::new(),
             crop: None,
         }
     }
 }
 
 impl EditRecipe {
+    /// Các vùng chỉnh riêng được dùng: [`MAX_LOCAL_AREAS`] vùng đầu.
+    pub fn local_areas(&self) -> &[LocalArea] {
+        &self.local[..self.local.len().min(MAX_LOCAL_AREAS)]
+    }
+
+    /// `true` khi có vùng đang chỉnh theo người hoặc nền, tức cần mask người của ảnh.
+    pub fn needs_person_mask(&self) -> bool {
+        self.local_areas()
+            .iter()
+            .any(|a| a.shape == LocalShape::Person && a.is_active())
+    }
+
     /// Nhiệt độ màu hiệu dụng (Kelvin) sau khi cộng lớp chuẩn hoá và chỉnh tay.
     pub fn effective_temp(&self) -> f32 {
         let norm_temp = 6500.0 + (self.normalize.temp - 6500.0) * self.normalize.strength;
@@ -455,6 +541,9 @@ impl EditRecipe {
     /// Áp một preset lên recipe hiện tại theo quy tắc 05 §3:
     /// không đụng `engine_version`, `normalize`, `skin`, `retouch_ops` và `crop`; giữ `exposure`/`temp_offset`/`tint_offset`
     /// trừ khi `include_wb_exposure = true`.
+    ///
+    /// Trong `local`, chỉ các vùng Người và Nền chưa tô cọ là mang sang được, vì mỗi ảnh tự tìm người của nó. Chúng thay
+    /// cho các vùng cùng loại đang có; nguồn không có vùng nào như vậy (mọi preset) thì `local` giữ nguyên.
     pub fn apply_preset(&mut self, preset: &EditRecipe, include_wb_exposure: bool) {
         let prev_exp = self.basic.exposure;
         let prev_temp = self.basic.temp_offset;
@@ -469,6 +558,22 @@ impl EditRecipe {
         self.tone_curve = preset.tone_curve.clone();
         self.hsl = preset.hsl.clone();
         self.lut_ref = preset.lut_ref.clone();
+
+        let portable = |a: &LocalArea| a.shape == LocalShape::Person && a.strokes.is_empty();
+        let active = preset.local_areas().iter().filter(|a| portable(a) && a.is_active());
+        let mut carried: Vec<LocalArea> = active.cloned().collect();
+        if carried.is_empty() {
+            return;
+        }
+        self.local.retain(|a| !portable(a));
+        self.local.truncate(MAX_LOCAL_AREAS - carried.len());
+        for area in &mut carried {
+            // Chép về chính ảnh nguồn sau khi đã tô thêm vùng đó: hai vùng không được trùng định danh.
+            while self.local.iter().any(|own| own.id == area.id) {
+                area.id.push('+');
+            }
+        }
+        self.local.append(&mut carried);
     }
 }
 
@@ -584,6 +689,40 @@ mod tests {
         let before = recipe.retouch_ops.clone();
         recipe.apply_preset(&EditRecipe::default(), true);
         assert_eq!(recipe.retouch_ops, before);
+    }
+
+    /// Dán chỉnh sửa mang theo vùng Người, Nền chưa tô cọ; vùng vẽ tay của ảnh nhận giữ nguyên. Preset không đụng gì.
+    #[test]
+    fn only_untouched_person_areas_follow_a_copy() {
+        let area = |id: &str, shape, exposure| LocalArea {
+            id: id.to_owned(),
+            shape,
+            exposure,
+            ..LocalArea::default()
+        };
+        let linear = LocalShape::Linear {
+            from: [0.5, 0.0],
+            to: [0.5, 0.5],
+        };
+        let painted = LocalArea {
+            strokes: vec![LocalStroke::default()],
+            ..area("a", LocalShape::Person, 0.3)
+        };
+        let mut own = EditRecipe {
+            local: vec![painted, area("b", linear, 1.0), area("c", LocalShape::Person, 2.0)],
+            ..EditRecipe::default()
+        };
+        let before = own.local.clone();
+        own.apply_preset(&EditRecipe::default(), true);
+        assert_eq!(own.local, before);
+
+        let copied = EditRecipe {
+            local: vec![area("a", LocalShape::Person, 0.5), area("x", linear, 1.0)],
+            ..EditRecipe::default()
+        };
+        own.apply_preset(&copied, false);
+        let got: Vec<_> = own.local.iter().map(|a| (a.id.as_str(), a.exposure)).collect();
+        assert_eq!(got, [("a", 0.3), ("b", 1.0), ("a+", 0.5)]);
     }
 
     #[test]

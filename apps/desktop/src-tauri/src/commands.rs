@@ -21,6 +21,7 @@ use crate::normalize::{
     self, NormalizeOverview, NormalizeSettings, NormalizeSummary, ReferenceSummary, ScenePatch, ScenePhotos,
 };
 use crate::people::{self, FaceAt, PeopleStatus, PersonFound};
+use crate::person;
 use crate::photo_codes::{self, CodeReport};
 use crate::preset_upload;
 use crate::presets::{self, PresetItem};
@@ -534,6 +535,63 @@ pub async fn develop_skin_map(
         map: server.skin_link(&catalog.paths().skin, &name, &map),
         faces: map.faces().iter().map(face).collect(),
     }))
+}
+
+/// Mask người của một ảnh; khớp kiểu `PersonMaskReply` ở `modules/develop/types`.
+#[derive(Debug, Serialize)]
+pub struct PersonMaskReply {
+    /// Nơi tải mask (`R8`, 255 = người), tải được một lần.
+    pub mask: ArrayLink,
+    /// Trong ảnh có người. Không có ai thì mask gần như trống: Nền là cả ảnh.
+    pub found: bool,
+}
+
+/// Dưới mức này (phần diện tích ảnh) coi như không có ai: chỉ là vài điểm model nhìn nhầm.
+const NO_ONE: f32 = 0.001;
+
+/// Chuẩn bị mask người của một ảnh, cho phần chỉnh riêng Người và Nền. Lần đầu mất một tới vài giây, cộng vài giây nếu AI
+/// chưa chạy; sau đó đọc từ cache.
+///
+/// - `engine_version`, `ops`: như [`develop_skin_map`].
+///
+/// # Errors
+/// Không đọc được file gốc, thiếu model tách người, hoặc AI không chạy được; hiện được cho người dùng.
+#[tauri::command]
+pub async fn develop_person_mask(
+    state: State<'_, AppState>,
+    photo_id: PhotoId,
+    engine_version: String,
+    ops: Vec<RetouchOp>,
+) -> Result<PersonMaskReply, String> {
+    let catalog = state.catalog().await?;
+    let photo = catalog.photo(photo_id).await.map_err(|e| e.to_string())?;
+    let known = baseline::fill(&catalog, std::slice::from_ref(&photo), baseline::Depth::Full).await?;
+    let baseline_ev = known.get(&photo).unwrap_or(pa_color::NOMINAL_BASELINE_EV);
+    let faces = ai::photo_analysis(&catalog, photo_id).await?.faces;
+    let (service, paths) = (state.ai(), catalog.paths().clone());
+    service.allow_retry();
+    let mask = tokio::task::spawn_blocking(move || {
+        let engine = Engine::of(&engine_version);
+        let retouched = retouch::ensure(&photo, &paths, engine, baseline_ev, &ops, None);
+        person::ensure(
+            &photo,
+            &paths,
+            engine,
+            baseline_ev,
+            faces.as_deref(),
+            &retouched,
+            &service,
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    let found = pa_retouch::person_share(&mask) >= NO_ONE;
+    let server = state.frame_server().await?;
+    let (width, height) = (mask.width() as u32, mask.height() as u32);
+    Ok(PersonMaskReply {
+        mask: server.put_blob(width, height, mask.data().to_vec()),
+        found,
+    })
 }
 
 /// Ảnh đang mở sau khi xoá các vật và bóp eo; khớp kiểu `RetouchReply` ở `modules/develop/types`.

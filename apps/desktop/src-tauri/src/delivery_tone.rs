@@ -250,11 +250,12 @@ fn forgive_corrections(issues: &mut Vec<ToneIssue>, usual: [f32; 3], own: [f32; 
     });
 }
 
-/// Recipe chỉ còn phần làm đổi sáng và màu của cả ảnh: bỏ cắt, làm da, xoá vật thể.
+/// Recipe chỉ còn phần làm đổi sáng và màu của cả ảnh: bỏ cắt, làm da, xoá vật thể, chỉnh từng vùng.
 fn visible(r: &EditRecipe) -> EditRecipe {
     EditRecipe {
         skin: SkinRetouch::default(),
         retouch_ops: Vec::new(),
+        local: Vec::new(),
         crop: None,
         ..r.clone()
     }

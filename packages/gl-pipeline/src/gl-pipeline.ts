@@ -18,6 +18,7 @@
 
 import type { ScenePixels } from "./auto";
 import { cropUvMatrix } from "./crop";
+import { computeLocalUniforms, StrokeLayer, strokeGridSize } from "./local";
 import {
   BAKED_LUT_SIZE,
   CURVE_SAMPLES,
@@ -33,6 +34,7 @@ import {
   type CropRect,
   type EditRecipe,
   type Lut3DData,
+  type PersonMaskData,
   type RetouchTiles,
   type SkinMapData,
   type SourceImage,
@@ -85,6 +87,16 @@ export interface HistogramData {
   luma: Float32Array;
 }
 
+/** Nét cọ của các vùng chỉnh riêng trên GPU: một texture mảng, mỗi tầng một vùng. */
+interface StrokeTexture {
+  /** Texture mảng `RG8`; số tầng bằng `capacity`. */
+  readonly texture: WebGLTexture;
+  /** Số tầng đã cấp phát. */
+  readonly capacity: number;
+  /** Vùng đang nằm ở từng tầng. */
+  readonly layers: Array<{ id: string; grid: StrokeLayer }>;
+}
+
 /** Ảnh đã nạp lên GPU, chỉ dùng được với pipeline đã tạo ra nó (`GlColorPipeline.createImage`). */
 export interface GpuImage {
   /** Số cột (px). */
@@ -101,6 +113,10 @@ export interface GpuImage {
   readonly skin: WebGLTexture | null;
   /** Kích thước và các khuôn mặt của bản đồ da (dành cho pipeline); `null` = chưa có. */
   readonly skinPlace: SkinPlace | null;
+  /** Texture mask người (dành cho pipeline); `null` = chưa có, vùng người và nền chưa có tác dụng. */
+  readonly person: WebGLTexture | null;
+  /** Nét cọ của các vùng chỉnh riêng (dành cho pipeline), dựng khi vẽ lần đầu. */
+  readonly strokes: StrokeTexture | null;
   /** Mask của ảnh khi chưa xoá vật nào, để trả lại (dành cho pipeline). */
   readonly toneMask: ToneMaskData | null;
   /** Các vùng đã xoá vật thể (dành cho pipeline); `null` = không có. */
@@ -127,6 +143,8 @@ function newSlot(
     mask: null,
     skin: null,
     skinPlace: null,
+    person: null,
+    strokes: null,
     toneMask: null,
     retouch: null,
     retouchShown: false,
@@ -166,6 +184,8 @@ export class GlColorPipeline {
   private image: GpuImage | null = null;
   private readonly neutralMaskTex: WebGLTexture;
   private readonly neutralSkinTex: WebGLTexture;
+  /** Texture mảng một điểm, gắn khi ảnh không có nét cọ nào. */
+  private readonly noStrokesTex: WebGLTexture;
   private readonly curveTex: WebGLTexture;
   private readonly creativeLutTex: WebGLTexture;
   private readonly bakedLutTex: WebGLTexture;
@@ -179,6 +199,7 @@ export class GlColorPipeline {
   private disposed = false;
   private creativeLutSize = 0;
   private lastBakeKey = "";
+  private shownArea: string | null = null;
   private crop: CropRect | null = null;
   private uvXform = cropUvMatrix(null, 1, 1);
   private outside = new Float32Array([0, 0, 0]);
@@ -214,6 +235,7 @@ export class GlColorPipeline {
     this.uploadMask(this.neutralMaskTex, NEUTRAL_MASK);
     this.neutralSkinTex = this.createTexture(gl.LINEAR);
     this.uploadSkin(this.neutralSkinTex, NEUTRAL_SKIN);
+    this.noStrokesTex = this.createStrokeTexture(1, 1, 1);
     this.curveTex = this.createTexture(gl.NEAREST);
     this.creativeLutTex = this.createTexture(gl.NEAREST);
     this.bakedLutTex = this.createTexture(gl.NEAREST);
@@ -282,6 +304,21 @@ export class GlColorPipeline {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return tex;
+  }
+
+  /** Texture mảng `RG8` lọc tuyến tính, kẹp mép, cho lưới nét cọ. */
+  private createStrokeTexture(width: number, height: number, layers: number): WebGLTexture {
+    const { gl } = this;
+    const tex = gl.createTexture();
+    if (!tex) throw new Error("Không tạo được WebGLTexture");
+    const target = gl.TEXTURE_2D_ARRAY;
+    gl.bindTexture(target, tex);
+    gl.texStorage3D(target, 1, gl.RG8, width, height, layers);
+    gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(target, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(target, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     return tex;
   }
 
@@ -499,6 +536,77 @@ export class GlColorPipeline {
   }
 
   /**
+   * Đặt mask người của một ảnh đã nạp, cho các vùng chỉnh Người và Nền.
+   * @param image ảnh do pipeline này tạo
+   * @param person mask của chính ảnh đó, `null` = bỏ
+   */
+  setImagePerson(image: GpuImage, person: PersonMaskData | null): void {
+    const { gl } = this;
+    const slot: ImageSlot = image;
+    if (person) {
+      slot.person ??= this.createTexture(gl.LINEAR);
+      gl.bindTexture(gl.TEXTURE_2D, slot.person);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      const { width, height, data } = person;
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, width, height, 0, gl.RED, gl.UNSIGNED_BYTE, data);
+    } else if (slot.person) {
+      gl.deleteTexture(slot.person);
+      slot.person = null;
+    }
+  }
+
+  /**
+   * Tô đỏ một vùng chỉnh riêng trong các lần `render` sau đó, để người dùng thấy nó phủ tới đâu. Histogram không bị ảnh
+   * hưởng.
+   * @param id định danh vùng trong recipe, `null` = không tô
+   */
+  setShownArea(id: string | null): void {
+    this.shownArea = id;
+  }
+
+  /** Đưa các tầng nét cọ của ảnh về đúng `wanted`, chỉ vẽ và nạp lại phần đã đổi. Trả texture để gắn. */
+  private syncStrokes(
+    slot: ImageSlot,
+    wanted: ReturnType<typeof computeLocalUniforms>["strokes"],
+  ): WebGLTexture {
+    if (wanted.length === 0) return slot.strokes?.texture ?? this.noStrokesTex;
+    const { gl } = this;
+    const [width, height] = strokeGridSize(slot.width, slot.height);
+    const before = slot.strokes?.layers ?? [];
+    let current = slot.strokes;
+    if (!current || current.capacity < wanted.length) {
+      if (current) gl.deleteTexture(current.texture);
+      const texture = this.createStrokeTexture(width, height, wanted.length);
+      current = { texture, capacity: wanted.length, layers: [] };
+    }
+    const { texture } = current;
+    const placed = current.layers;
+    const layers = wanted.map(({ id, strokes }, z) => {
+      const grid = before.find((l) => l.id === id)?.grid ?? new StrokeLayer(width, height);
+      if (grid.sync(strokes) || placed[z]?.grid !== grid) {
+        gl.bindTexture(gl.TEXTURE_2D_ARRAY, texture);
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+        gl.texSubImage3D(
+          gl.TEXTURE_2D_ARRAY,
+          0,
+          0,
+          0,
+          z,
+          width,
+          height,
+          1,
+          gl.RG,
+          gl.UNSIGNED_BYTE,
+          grid.data,
+        );
+      }
+      return { id, grid };
+    });
+    slot.strokes = { texture, capacity: current.capacity, layers };
+    return texture;
+  }
+
+  /**
    * Chọn ảnh cho các lần `render` và `computeHistogram` sau đó.
    * @param image ảnh do pipeline này tạo
    */
@@ -516,6 +624,8 @@ export class GlColorPipeline {
     this.gl.deleteTexture(image.texture);
     if (image.mask) this.gl.deleteTexture(image.mask);
     if (image.skin) this.gl.deleteTexture(image.skin);
+    if (image.person) this.gl.deleteTexture(image.person);
+    if (image.strokes) this.gl.deleteTexture(image.strokes.texture);
     if (this.image === image) this.image = null;
   }
 
@@ -677,7 +787,7 @@ export class GlColorPipeline {
    */
   render(recipe: EditRecipe, size?: { width: number; height: number }): void {
     const { width, height } = size ?? this.gl.canvas;
-    this.draw(recipe, null, width, height);
+    this.draw(recipe, null, width, height, this.shownArea);
   }
 
   /**
@@ -686,12 +796,14 @@ export class GlColorPipeline {
    * @param target framebuffer đích, `null` = canvas; vẫn được gắn sau khi vẽ
    * @param width chiều rộng vùng vẽ (px)
    * @param height chiều cao vùng vẽ (px)
+   * @param shownArea vùng chỉnh riêng cần tô đỏ, `null` = không
    */
   private draw(
     recipe: EditRecipe,
     target: WebGLFramebuffer | null,
     width: number,
     height: number,
+    shownArea: string | null,
   ): void {
     const { gl, displayProg: prog, image } = this;
     if (!image) return;
@@ -704,17 +816,27 @@ export class GlColorPipeline {
     gl.useProgram(prog);
     gl.bindVertexArray(this.vao);
 
+    const local = computeLocalUniforms(
+      recipe,
+      { ...image, person: image.person !== null },
+      shownArea,
+    );
+    const strokesTex = this.syncStrokes(image, local.strokes);
     const textures: Array<[string, WebGLTexture]> = [
       ["uImageTex", image.texture],
       ["uBakedLut", this.bakedLutTex],
       ["uToneMask", image.mask ?? this.neutralMaskTex],
       ["uSkinMap", image.skin ?? this.neutralSkinTex],
+      ["uPersonMask", image.person ?? this.neutralSkinTex],
     ];
     textures.forEach(([name, tex], unit) => {
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.uniform1i(gl.getUniformLocation(prog, name), unit);
     });
+    gl.activeTexture(gl.TEXTURE0 + textures.length);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, strokesTex);
+    gl.uniform1i(gl.getUniformLocation(prog, "uLocalStrokes"), textures.length);
 
     gl.uniformMatrix3fv(
       gl.getUniformLocation(prog, "uWbExpMat"),
@@ -728,6 +850,15 @@ export class GlColorPipeline {
       gl.uniform3fv(gl.getUniformLocation(prog, "uSkinFace"), skin.faces);
       gl.uniform2fv(gl.getUniformLocation(prog, "uSkinLevel"), skin.levels);
       gl.uniform2f(gl.getUniformLocation(prog, "uSkinAspect"), ...skin.aspect);
+    }
+    gl.uniform1i(gl.getUniformLocation(prog, "uLocalCount"), local.count);
+    if (local.count > 0) {
+      gl.uniform4fv(gl.getUniformLocation(prog, "uLocalKind"), local.kind);
+      gl.uniform4fv(gl.getUniformLocation(prog, "uLocalShape"), local.shape);
+      gl.uniform4fv(gl.getUniformLocation(prog, "uLocalAmount"), local.amount);
+      gl.uniform2f(gl.getUniformLocation(prog, "uLocalAspect"), ...local.aspect);
+      gl.uniform1f(gl.getUniformLocation(prog, "uLocalWhite"), local.white);
+      gl.uniform1i(gl.getUniformLocation(prog, "uLocalShown"), local.shown);
     }
     gl.uniform2f(gl.getUniformLocation(prog, "uLocalEv"), zones.highlights, zones.shadows);
     gl.uniform1f(gl.getUniformLocation(prog, "uEv"), zones.ev);
@@ -757,7 +888,7 @@ export class GlColorPipeline {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, image.texture);
     gl.texParameterf(gl.TEXTURE_2D, gl.TEXTURE_MAX_LOD, 0);
-    this.draw(recipe, this.histFbo, HIST_SAMPLE_SIZE, HIST_SAMPLE_SIZE);
+    this.draw(recipe, this.histFbo, HIST_SAMPLE_SIZE, HIST_SAMPLE_SIZE, null);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, image.texture);
     gl.texParameterf(gl.TEXTURE_2D, gl.TEXTURE_MAX_LOD, ANY_LOD);
@@ -852,6 +983,7 @@ export class GlColorPipeline {
     gl.deleteBuffer(this.histPbo);
     gl.deleteTexture(this.neutralMaskTex);
     gl.deleteTexture(this.neutralSkinTex);
+    gl.deleteTexture(this.noStrokesTex);
     gl.deleteTexture(this.curveTex);
     gl.deleteTexture(this.creativeLutTex);
     gl.deleteTexture(this.bakedLutTex);

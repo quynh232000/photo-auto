@@ -14,6 +14,7 @@ import { BURST_SHORTCUTS } from "@/modules/culling";
 import {
   CROP_SHORTCUTS,
   DEVELOP_SHORTCUTS,
+  LOCAL_SHORTCUTS,
   RETOUCH_SHORTCUTS,
   WAIST_SHORTCUTS,
 } from "@/modules/develop";
@@ -30,6 +31,7 @@ const SCREENS: ReadonlyArray<ShortcutScreen> = [
   CROP_SHORTCUTS,
   RETOUCH_SHORTCUTS,
   WAIST_SHORTCUTS,
+  LOCAL_SHORTCUTS,
 ];
 
 /** Màn hiện sẵn khi mở bảng, theo đầu đường dẫn. */

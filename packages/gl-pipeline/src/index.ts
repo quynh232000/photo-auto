@@ -5,6 +5,7 @@
 export { type AutoTone, autoTone, averageAt, type ScenePixels } from "./auto";
 export { cropOutputSize, cropUvMatrix, FULL_CROP, isIdentityCrop } from "./crop";
 export { GlColorPipeline, type GpuImage, type HistogramData } from "./gl-pipeline";
+export { isLocalActive, localOf, needsPersonMask } from "./local";
 export {
   BAKED_LUT_SIZE,
   CURVE_SAMPLES,
@@ -16,7 +17,7 @@ export {
   normalizedTemp,
   sampleToneCurve1024,
 } from "./math";
-export { BAKE_LUT_FRAG, DISPLAY_FRAG, FULLSCREEN_VERT } from "./shaders";
+export { BAKE_LUT_FRAG, DISPLAY_FRAG, FULLSCREEN_VERT, MAX_LOCAL_AREAS } from "./shaders";
 export { type SkinPlace, skinPersonOf } from "./skin";
 export {
   type BasicAdjust,
@@ -29,10 +30,15 @@ export {
   type HslBand,
   hasSkinRetouch,
   type InpaintOp,
+  type LocalArea,
+  type LocalShape,
+  type LocalStroke,
+  type LocalValues,
   type Lut3DData,
   type LutRef,
   type NormalizeAdjust,
   type ParametricCurve,
+  type PersonMaskData,
   type RetouchOp,
   type RetouchTiles,
   retouchOf,
