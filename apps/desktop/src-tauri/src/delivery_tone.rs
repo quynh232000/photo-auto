@@ -250,7 +250,7 @@ fn forgive_corrections(issues: &mut Vec<ToneIssue>, usual: [f32; 3], own: [f32; 
     });
 }
 
-/// Recipe chỉ còn phần làm đổi sáng và màu của cả ảnh: bỏ cắt, làm da, xoá vật thể, chỉnh từng vùng.
+/// Recipe chỉ còn phần làm đổi sáng và màu của cả ảnh: bỏ cắt, làm da, xoá vật thể, chỉnh từng vùng, tên preset.
 fn visible(r: &EditRecipe) -> EditRecipe {
     EditRecipe {
         // Viền, hạt phim và khử nhiễu không làm lệch tông màu chung.
@@ -258,6 +258,8 @@ fn visible(r: &EditRecipe) -> EditRecipe {
             clarity: r.effects.clarity,
             ..Effects::default()
         },
+        // Hai ảnh cùng các số là cùng một hình, dù một ảnh không ghi tên preset.
+        preset_ref: None,
         skin: SkinRetouch::default(),
         retouch_ops: Vec::new(),
         local: Vec::new(),
@@ -454,7 +456,7 @@ fn median(values: &[[f32; 3]]) -> [f32; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pa_color::HslAdjust;
+    use pa_color::{HslAdjust, PresetRef};
     use pa_render::LinearImage;
 
     /// Ảnh đo có đủ dải sáng và vài màu, ghi vào `dir`.
@@ -534,6 +536,16 @@ mod tests {
         let report = find_outliers(&[scene], &photos, &HashMap::new());
         let row = |f: ToneFinding| (f.photo.0, f.reference.0, f.issues);
         report.findings.into_iter().map(row).collect()
+    }
+
+    /// Áp preset ở Chỉnh màu thì recipe ghi tên preset, chép số bằng tay thì không: vẫn là cùng một hình.
+    #[test]
+    fn preset_names_do_not_make_photos_differ() {
+        let named = EditRecipe {
+            preset_ref: Some(PresetRef::default()),
+            ..EditRecipe::default()
+        };
+        assert!(same_look(&visible(&named), &visible(&EditRecipe::default())));
     }
 
     /// Mỗi kiểu chỉnh lệch của một ảnh được gọi đúng tên, và ảnh so sánh là ảnh đúng gần nhất.

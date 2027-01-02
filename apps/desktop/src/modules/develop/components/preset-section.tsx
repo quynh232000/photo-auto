@@ -1,12 +1,22 @@
 /**
  * @module modules/develop/components/preset-section
  * Mục "Preset" ở panel trái: mỗi preset là một ô ảnh nhỏ của chính ảnh đang mở. Rê chuột để xem thử trên ảnh lớn, bấm để
- * áp. Preset của người dùng đứng trước, preset có sẵn trong app ở dưới. Trên tiêu đề có nút tạo và nhập `.xmp` Lightroom.
+ * áp, rồi kéo thanh Độ đậm ở đầu mục nếu màu hơi gắt. Preset của người dùng đứng trước, preset có sẵn trong app ở dưới.
+ * Trên tiêu đề có nút tạo và nhập `.xmp` Lightroom.
  */
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
+import { SliderRow } from "@/core/ui";
 import { useLutLoader } from "../hooks/use-creative-lut-sync";
 import { type ThumbScene, usePresetThumb, useThumbScene } from "../hooks/use-preset-thumbs";
-import { applyPreset, isPresetApplied } from "../lib/presets";
+import {
+  applyPreset,
+  canFade,
+  isPresetApplied,
+  type PresetInUse,
+  presetInUse,
+  setPresetStrength,
+} from "../lib/presets";
 import { useDevelopStore } from "../store/develop.store";
 import type { PresetItem } from "../types";
 import { CollapsibleSection } from "./collapsible-section";
@@ -23,8 +33,13 @@ export interface PresetSectionProps {
   onDelete: (id: string) => void;
 }
 
-/** Rê chuột lâu chừng này mới xem thử (ms), để lướt ngang qua các ô không làm ảnh lớn nháy. */
+/** Rê chuột lâu chừng này mới xem thử (ms). */
 const HOVER_MS = 90;
+/**
+ * Trong lúc chờ mà con trỏ còn đi quá chừng này (px) thì nó chỉ băng qua, vd. từ ô vừa bấm lên thanh Độ đậm: chờ
+ * tiếp, để ảnh lớn không nháy.
+ */
+const PASSING_PX = 25;
 /** Cạnh dài của ảnh trong ô (px CSS): ảnh dọc vẫn phủ kín bề ngang của ô rộng khoảng 104 px. */
 const THUMB_EDGE = 160;
 /** Từ chừng này preset của người dùng thì có ô tìm. */
@@ -34,17 +49,16 @@ const SEARCH_FROM = 9;
 export function PresetSection({ presets, onSave, onImportXmp, onDelete }: PresetSectionProps) {
   const updateRecipe = useDevelopStore((s) => s.updateRecipe);
   const setPreview = useDevelopStore((s) => s.setPreview);
-  const appliedId = useDevelopStore(
-    (s) => presets.find((p) => isPresetApplied(s.recipe, p))?.id ?? null,
-  );
+  const inUse = useDevelopStore(useShallow((s) => presetInUse(s.recipe, presets)));
   const loadLut = useLutLoader();
   const scene = useThumbScene();
   const [query, setQuery] = useState("");
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  /** Lần rê chuột đang chờ hoặc đang xem thử; tăng lên là bỏ lần trước. */
-  const hover = useRef({ turn: 0, timer: 0 });
+  /** Lần rê chuột đang chờ hoặc đang xem thử (tăng `turn` là bỏ lần trước), và vị trí con trỏ trên các ô. */
+  const hover = useRef({ turn: 0, timer: 0, x: 0, y: 0 });
+  const track = (e: PointerEvent) => Object.assign(hover.current, { x: e.clientX, y: e.clientY });
   const stopPreview = () => {
     hover.current.turn += 1;
     window.clearTimeout(hover.current.timer);
@@ -58,20 +72,36 @@ export function PresetSection({ presets, onSave, onImportXmp, onDelete }: Preset
       useDevelopStore.getState().setPreview(null);
     };
   }, []);
-  const startPreview = (preset: PresetItem) => {
+  /** Ô nằm dưới con trỏ lúc thả thanh Độ đậm: tay kéo lệch xuống đó chứ không phải muốn xem thử. */
+  const strayTile = useRef<Element | null>(null);
+  const startPreview = (preset: PresetItem, e: PointerEvent) => {
     stopPreview();
-    const { turn } = hover.current;
-    hover.current.timer = window.setTimeout(async () => {
-      const lut = await loadLut(preset.recipe.lut_ref);
-      if (turn !== hover.current.turn) return;
-      const of = useDevelopStore.getState().recipe;
-      setPreview({ name: preset.name, of, recipe: applyPreset(of, preset), lut });
-    }, HOVER_MS);
+    const stray = e.currentTarget === strayTile.current;
+    strayTile.current = null;
+    if (stray) return;
+    track(e);
+    const { current } = hover;
+    const { turn } = current;
+    const wait = (x: number, y: number) => {
+      current.timer = window.setTimeout(async () => {
+        if (Math.hypot(current.x - x, current.y - y) > PASSING_PX) {
+          wait(current.x, current.y);
+          return;
+        }
+        const lut = await loadLut(preset.recipe.lut_ref);
+        if (turn !== current.turn) return;
+        const of = useDevelopStore.getState().recipe;
+        setPreview({ name: preset.name, of, recipe: applyPreset(of, preset), lut });
+      }, HOVER_MS);
+    };
+    wait(current.x, current.y);
   };
 
   const apply = (preset: PresetItem) => {
     stopPreview();
-    if (preset.id === appliedId) return;
+    // Đã đúng preset này, chưa giảm và chưa chỉnh thêm gì.
+    const { recipe } = useDevelopStore.getState();
+    if (inUse?.preset.id === preset.id && isPresetApplied(recipe, preset)) return;
     updateRecipe((prev) => applyPreset(prev, preset), `Áp preset ${preset.name}`, true);
   };
 
@@ -123,6 +153,13 @@ export function PresetSection({ presets, onSave, onImportXmp, onDelete }: Preset
         </>
       }
     >
+      <StrengthRow
+        inUse={inUse}
+        onRelease={(x, y) => {
+          strayTile.current = document.elementFromPoint(x, y)?.closest("li") ?? null;
+        }}
+      />
+
       {creating ? (
         <CreateForm
           busy={busy}
@@ -146,7 +183,7 @@ export function PresetSection({ presets, onSave, onImportXmp, onDelete }: Preset
         />
       ) : null}
 
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-3" onPointerMove={track}>
         {groups.map(({ title, items }) => (
           <div key={title}>
             {own.length > 0 ? (
@@ -158,9 +195,9 @@ export function PresetSection({ presets, onSave, onImportXmp, onDelete }: Preset
                   key={preset.id}
                   preset={preset}
                   scene={scene}
-                  applied={preset.id === appliedId}
+                  applied={preset.id === inUse?.preset.id}
                   onApply={() => apply(preset)}
-                  onEnter={() => startPreview(preset)}
+                  onEnter={(e) => startPreview(preset, e)}
                   onLeave={stopPreview}
                   onDelete={preset.builtin ? null : () => onDelete(preset.id)}
                 />
@@ -173,6 +210,61 @@ export function PresetSection({ presets, onSave, onImportXmp, onDelete }: Preset
         ) : null}
       </div>
     </CollapsibleSection>
+  );
+}
+
+/**
+ * Thanh Độ đậm của preset đang dùng, dính ở đầu mục khi cuộn danh sách. Không có preset nào để giảm thì mờ đi nhưng
+ * vẫn giữ chỗ, để lúc áp preset các ô không xê dịch dưới con trỏ.
+ */
+function StrengthRow({
+  inUse,
+  onRelease,
+}: {
+  inUse: PresetInUse | null;
+  /** Vừa thả chuột sau khi kéo, ở toạ độ này của cửa sổ. */
+  onRelease: (x: number, y: number) => void;
+}) {
+  const updateRecipe = useDevelopStore((s) => s.updateRecipe);
+  /** Thay đổi kế tiếp mở đầu một lần kéo mới, nên phải ghi mốc Undo. */
+  const commitNext = useRef(false);
+  const shown = inUse && canFade(inUse.preset) ? inUse : null;
+  const percent = Math.round((shown?.strength ?? 0) * 100);
+
+  const change = (value: number, commit: boolean) => {
+    if (!shown) return;
+    const { preset } = shown;
+    updateRecipe(
+      (prev) => setPresetStrength(prev, preset, value / 100),
+      `Độ đậm ${preset.name} ${value}%`,
+      commit,
+    );
+    commitNext.current = false;
+  };
+
+  return (
+    <div
+      title={shown ? undefined : "Áp một preset, rồi kéo thanh này để giảm bớt"}
+      onPointerUp={(e) => onRelease(e.clientX, e.clientY)}
+      // Chừa lề dưới thay vì đệm, để không che viền sáng của các ô hàng đầu.
+      className="bg-panel sticky top-0 z-10 -mx-3 -mt-1.5 mb-1.5 px-3 pt-1.5 pb-1"
+    >
+      <div inert={!shown} className={shown ? "" : "opacity-40"}>
+        <SliderRow
+          label="Độ đậm"
+          hint="Giảm khi màu của preset hơi gắt. Thanh nào bạn đã tự chỉnh thì giữ nguyên."
+          value={percent}
+          min={0}
+          max={100}
+          display={shown ? `${percent}%` : "–"}
+          onCommitStart={() => {
+            commitNext.current = true;
+          }}
+          onChange={(value) => change(value, commitNext.current)}
+          onReset={() => change(100, true)}
+        />
+      </div>
+    </div>
   );
 }
 
@@ -190,7 +282,7 @@ function PresetTile({
   scene: ThumbScene | null;
   applied: boolean;
   onApply: () => void;
-  onEnter: () => void;
+  onEnter: (e: PointerEvent) => void;
   onLeave: () => void;
   onDelete: (() => void) | null;
 }) {
@@ -214,7 +306,8 @@ function PresetTile({
         aria-pressed={applied}
         title={preset.name}
         onClick={onApply}
-        className="block w-full text-left"
+        // Lề cuộn bằng thanh Độ đậm đang dính, để ô được chọn bằng phím Tab không nằm khuất sau nó.
+        className="block w-full scroll-mt-14 text-left"
       >
         <span
           className={`bg-well block aspect-[4/3] overflow-hidden rounded-md ring-offset-2 ring-offset-[var(--color-panel)] transition-shadow ${

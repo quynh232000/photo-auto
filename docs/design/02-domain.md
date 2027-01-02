@@ -25,6 +25,7 @@
 | **Công thức chỉnh** (`EditRecipe`) | Danh sách tham số chỉnh có version, gắn với một Ảnh. Không phá huỷ ảnh gốc. |
 | **Lớp chuẩn hoá** (`NormalizeAdjust`) | Phần EditRecipe do Smart Normalize sinh ra (ΔEV, Temp, Tint). Tách riêng khỏi chỉnh tay. |
 | **Preset** | Gói tham số màu tái sử dụng: thông số cơ bản + curve + HSL + LUT tuỳ chọn. Không chứa phơi sáng/WB tuyệt đối. |
+| **Preset đang dùng** (`PresetRef`) | Ghi chú trong EditRecipe: ảnh đang dùng Preset nào, ở **độ đậm** nào (0–100%). Các số của Preset trong recipe đã nhân sẵn với độ đậm. |
 | **LUT** | Bảng tra màu 3D `.cube`, là một phần của Preset. |
 | **Thao tác retouch** (`RetouchOp`) | Thao tác cục bộ dựa trên AI/mask: `Inpaint` và `Waist` (đã có); kéo chân để sau. Nằm trong EditRecipe. |
 | **Xoá vật thể** (`InpaintOp`) | Một lần xoá: các nét cọ (`BrushStroke`) và lần thử (`variant`). Kết quả là **miếng vá** (`Patch`) ở cỡ gốc, cache dựng lại được ([05 §6.2](./05-pipeline-spec.md#62-xoá-vật-thể)). |

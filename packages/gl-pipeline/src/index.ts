@@ -41,6 +41,7 @@ export {
   type NormalizeAdjust,
   type ParametricCurve,
   type PersonMaskData,
+  type PresetRef,
   type RetouchOp,
   type RetouchTiles,
   retouchOf,

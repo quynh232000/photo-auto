@@ -71,8 +71,8 @@ pub use patch::Patch;
 pub use pipeline::{ColorPipeline, PipelineCache};
 pub use recipe::{
     BasicAdjust, BrushStroke, CropRect, ENGINE_VERSION, EditRecipe, Effects, HslAdjust, HslBand, InpaintOp, LocalArea,
-    LocalShape, LocalStroke, LutRef, MAX_WAIST_SQUEEZE, NormalizeAdjust, ParametricCurve, RetouchOp, SCHEMA_VERSION,
-    SkinLevel, SkinPerson, SkinRetouch, ToneCurve, WaistOp,
+    LocalShape, LocalStroke, LutRef, MAX_WAIST_SQUEEZE, NormalizeAdjust, ParametricCurve, PresetRef, RetouchOp,
+    SCHEMA_VERSION, SkinLevel, SkinPerson, SkinRetouch, ToneCurve, WaistOp,
 };
 pub use skin::{SKIN_RANGE_EV, SkinFace, SkinMap, SkinTone};
 pub use tone::{Engine, NOMINAL_BASELINE_EV, ToneMap, engine_upgrade_offset, engine_upgrade_shift, film_exposure_for};

@@ -90,9 +90,12 @@ function parseTyped(text: string): number | null {
   return found ? Number(found[0]) : null;
 }
 
-/** Mở ô gõ số của thanh ngay sau (`1`) hoặc ngay trước (`-1`) ô `from`, theo thứ tự trên màn hình. */
+/**
+ * Mở ô gõ số của thanh ngay sau (`1`) hoặc ngay trước (`-1`) ô `from`, theo thứ tự trên màn hình; bỏ qua thanh đang
+ * khoá.
+ */
 function openNeighbour(from: HTMLElement, dir: 1 | -1): void {
-  const all = [...document.querySelectorAll<HTMLElement>(`[${VALUE_ATTRIBUTE}]`)];
+  const all = [...document.querySelectorAll<HTMLElement>(`[${VALUE_ATTRIBUTE}]:not([inert] *)`)];
   const next = all[all.indexOf(from) + dir];
   next?.scrollIntoView({ block: "nearest" });
   next?.click();

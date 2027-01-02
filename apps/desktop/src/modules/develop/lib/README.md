@@ -6,7 +6,7 @@ Phần không dùng React của module Develop. Chỉ `auto-edit.ts` dùng store
 
 | Đường dẫn | Vai trò |
 | --- | --- |
-| `presets.ts` | Áp preset lên recipe, nhận ra preset đang áp, phần recipe mà ô xem trước phụ thuộc |
+| `presets.ts` | Áp preset lên recipe, đổi độ đậm của preset, nhận ra preset đang dùng, phần recipe mà ô xem trước phụ thuộc |
 | `auto-edit.ts` | Nút Tự động (`applyAutoTone`) và Lấy màu trắng (`pickWhite`): đọc ảnh đang mở qua `readScene` của store, tính bằng `@photo-auto/gl-pipeline`, ghi vào recipe thành một bước hoàn tác |
 | `crop-geometry.ts` | Hình học vùng cắt: `CropRect` (chuẩn hoá 0..1, cùng quy ước với `@photo-auto/gl-pipeline` `crop.ts` và `pa-render/src/crop.rs`) ↔ khung theo pixel trong hệ toạ độ ảnh đã xoay; ràng buộc khung nằm trong ảnh, resize theo tay nắm (khoá tỉ lệ, đối xứng), di chuyển, căn thẳng, xoay 90°, khung xem toàn ảnh xoay (`viewCrop`), danh sách tỉ lệ (`ASPECTS`) |
 | `retouch-geometry.ts` | Hình học cọ xoá vật thể: cỡ cọ, làm gọn nét (Ramer–Douglas–Peucker), nhận ra nét khoanh kín, đường SVG, đổi giữa ảnh và khung đang hiện |
