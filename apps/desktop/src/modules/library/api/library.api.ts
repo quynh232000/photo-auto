@@ -106,9 +106,11 @@ export interface LibraryPresetSummary {
   includeWbExposure: boolean;
   /** Nội dung công thức chỉnh màu. */
   recipe: EditRecipe;
+  /** Có sẵn trong app. */
+  builtin: boolean;
 }
 
-/** Danh sách preset của dự án hiện tại. */
+/** Preset của dự án hiện tại, rồi preset có sẵn trong app. */
 export const listLibraryPresets = () => command<LibraryPresetSummary[]>("presets_list");
 
 /**

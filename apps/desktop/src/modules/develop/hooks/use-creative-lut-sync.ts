@@ -4,8 +4,9 @@
  * hoàn tác/làm lại hay nạp lịch sử đều đổi `lut_ref`, hook tự đọc LUT tương ứng trong kho của
  * dự án (`develop_load_lut`). Kết quả cache trong React Query theo hash nên mỗi LUT chỉ đọc một lần.
  */
+import type { Lut3DData, LutRef } from "@photo-auto/gl-pipeline";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useCallback, useEffect } from "react";
 import { loadLut } from "../api/develop.api";
 import { developKeys } from "../api/develop.keys";
 import { type ActiveCreativeLut, useDevelopStore } from "../store/develop.store";
@@ -30,6 +31,30 @@ export function toActiveLut(loaded: LoadedCubeLut): ActiveCreativeLut {
 export function useSeedLutCache(): (lut: ActiveCreativeLut) => void {
   const qc = useQueryClient();
   return (lut) => qc.setQueryData(developKeys.lut(lut.hash), lut);
+}
+
+/**
+ * Trả hàm đọc LUT mà một recipe tham chiếu, dùng chung cache với {@link useCreativeLutSync}.
+ * @returns hàm trả `null` khi recipe không dùng LUT, hoặc LUT không đọc được
+ */
+export function useLutLoader(): (ref: LutRef | null) => Promise<Lut3DData | null> {
+  const qc = useQueryClient();
+  return useCallback(
+    async (ref) => {
+      if (!ref) return null;
+      const { hash, name } = ref;
+      const loaded = await qc
+        .fetchQuery({
+          queryKey: developKeys.lut(hash),
+          queryFn: async () => toActiveLut(await loadLut(hash, name)),
+          staleTime: Number.POSITIVE_INFINITY,
+          retry: false,
+        })
+        .catch(() => null);
+      return loaded?.lut ?? null;
+    },
+    [qc],
+  );
 }
 
 /**

@@ -3,7 +3,7 @@
 //! preset Lightroom `.xmp`. Sidecar `.pa.json` nằm ở `crate::sidecar`.
 
 use pa_catalog::{Catalog, PhotoId};
-use pa_color::{EditRecipe, SCHEMA_VERSION, parse_xmp_file};
+use pa_color::{EditRecipe, SCHEMA_VERSION, builtin_looks, parse_xmp_file};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -21,8 +21,23 @@ pub struct PresetItem {
     pub include_wb_exposure: bool,
     /// Nội dung công thức chỉnh màu.
     pub recipe: EditRecipe,
-    /// Thời điểm tạo (Unix ms).
+    /// Thời điểm tạo (Unix ms); 0 với preset có sẵn.
     pub created_at: i64,
+    /// Preset có sẵn trong app: không nằm trong dự án và không xoá được.
+    #[serde(default, skip_deserializing)]
+    pub builtin: bool,
+}
+
+/// Các preset có sẵn trong app, theo thứ tự hiển thị. Định danh bắt đầu bằng `builtin-`.
+fn builtin_presets() -> impl Iterator<Item = PresetItem> {
+    builtin_looks().into_iter().map(|look| PresetItem {
+        id: format!("builtin-{}", look.id),
+        name: look.name.to_string(),
+        include_wb_exposure: false,
+        recipe: look.recipe,
+        created_at: 0,
+        builtin: true,
+    })
 }
 
 /// Thư mục chứa preset của dự án.
@@ -69,13 +84,13 @@ fn write_atomic_json(dest: &Path, bytes: &[u8]) -> Result<(), String> {
     std::fs::rename(&tmp, dest).map_err(|e| e.to_string())
 }
 
-/// Liệt kê toàn bộ preset đã lưu trong dự án (mới nhất lên đầu).
+/// Liệt kê preset đã lưu trong dự án (mới nhất lên đầu), rồi các preset có sẵn trong app.
 pub fn list_presets(project_root: &Path) -> Result<Vec<PresetItem>, String> {
     let dir = presets_dir(project_root);
     if !dir.exists() {
-        return Ok(Vec::new());
+        return Ok(builtin_presets().collect());
     }
-    let mut items = Vec::new();
+    let mut items: Vec<PresetItem> = Vec::new();
     let entries = std::fs::read_dir(&dir).map_err(|e| e.to_string())?;
     for entry in entries.flatten() {
         let path = entry.path();
@@ -89,6 +104,7 @@ pub fn list_presets(project_root: &Path) -> Result<Vec<PresetItem>, String> {
         }
     }
     items.sort_by_key(|a| std::cmp::Reverse(a.created_at));
+    items.extend(builtin_presets());
     Ok(items)
 }
 
@@ -116,6 +132,7 @@ pub fn save_preset(
         include_wb_exposure,
         recipe,
         created_at: ts,
+        builtin: false,
     };
     let path = presets_dir(project_root).join(format!("{}.json", item.id));
     let bytes = serde_json::to_vec_pretty(&item).map_err(|e| e.to_string())?;
@@ -196,6 +213,7 @@ pub fn import_xmp_paths(project_root: &Path, inputs: &[PathBuf]) -> Result<Vec<P
                 include_wb_exposure: parsed.includes_wb_exposure,
                 recipe: parsed.recipe,
                 created_at: ts,
+                builtin: false,
             };
             let dest = presets_dir(project_root).join(format!("{}.json", item.id));
             let bytes = serde_json::to_vec_pretty(&item).map_err(|e| e.to_string())?;
@@ -204,4 +222,26 @@ pub fn import_xmp_paths(project_root: &Path, inputs: &[PathBuf]) -> Result<Vec<P
         }
     }
     Ok(imported)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Preset của người dùng đứng trước preset có sẵn; đọc lại từ file không bao giờ thành preset có sẵn.
+    #[test]
+    fn own_presets_come_before_builtin_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let only_builtin = list_presets(dir.path()).unwrap();
+        assert!(only_builtin.len() > 5 && only_builtin.iter().all(|p| p.builtin && is_valid_id(&p.id)));
+
+        let saved = save_preset(dir.path(), "Cưới Huế", false, EditRecipe::default()).unwrap();
+        let all = list_presets(dir.path()).unwrap();
+        assert_eq!((all[0].id.as_str(), all[0].builtin), (saved.id.as_str(), false));
+        assert_eq!(all.len(), only_builtin.len() + 1);
+
+        delete_preset(dir.path(), &saved.id).unwrap();
+        delete_preset(dir.path(), &only_builtin[0].id).unwrap();
+        assert_eq!(list_presets(dir.path()).unwrap().len(), only_builtin.len());
+    }
 }

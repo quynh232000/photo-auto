@@ -196,7 +196,7 @@ Khâu màu khi xuất trên máy dev (i5-10300H, ảnh 24 MP, hai file, một �
 
 **`normalize`:** `ev` theo stop, tính từ nền phơi sáng của ảnh (engine 2); `temp` neo ở **6500 = WB lúc chụp** (lớn hơn là ấm hơn), `tint` cộng thêm vào WB lúc chụp. `strength` nhân vào cả ba. Giá trị cuối của ảnh là `normalize` cộng `basic`.
 
-**Quy tắc merge Preset → Recipe:** Preset chỉ chứa `basic` (trừ `exposure`, `temp_offset`, `tint_offset`, trừ khi preset được đánh dấu `include_wb_exposure`), `tone_curve`, `hsl`, `lut_ref`, `effects` (trừ `denoise`, vì nhiễu tuỳ từng ảnh chụp). Không bao giờ đụng tới `normalize`, `crop`, `skin`, `retouch_ops`, `local`.
+**Quy tắc merge Preset → Recipe:** Preset chỉ chứa `basic` (trừ `exposure`, `temp_offset`, `tint_offset`, trừ khi preset được đánh dấu `include_wb_exposure`), `tone_curve`, `hsl`, `lut_ref`, `effects` (trừ `denoise`, vì nhiễu tuỳ từng ảnh chụp). Không bao giờ đụng tới `normalize`, `crop`, `skin`, `retouch_ops`, `local`. Preset có sẵn trong app (`pa-color/src/looks.rs`) theo cùng quy tắc và không bao giờ đánh dấu `include_wb_exposure`; id bắt đầu bằng `builtin-`.
 
 **Sao chép chỉnh sửa** mang theo thêm `effects.denoise` nếu ảnh nguồn có khử nhiễu, và các vùng Người và Nền đang chỉnh mà chưa tô cọ, vì mỗi ảnh tự tìm người của nó; chúng thay cho vùng cùng loại ở ảnh nhận. Vùng vẽ tay của ảnh nhận giữ nguyên.
 

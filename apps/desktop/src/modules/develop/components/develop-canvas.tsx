@@ -18,6 +18,7 @@
  * - **Chỉnh da từng người:** phủ {@link SkinOverlay} để bấm chọn khuôn mặt.
  * - **So sánh Trước/Sau:** toàn ảnh (`\`), hoặc thanh quét (`Y`, {@link CompareSplit}). "Trước" là ảnh chưa chỉnh gì
  *   trên cùng engine màu.
+ * - **Xem thử preset:** rê chuột vào một ô preset thì vẽ theo preset đó, recipe thật giữ nguyên.
  *
  * Phóng to và di chuyển ở `hooks/use-zoom`, vẽ ở `hooks/use-painter`, phím hai công cụ ở `hooks/use-crop-keys` và
  * `hooks/use-retouch-keys`.
@@ -137,6 +138,10 @@ export function DevelopCanvas({ sources, sourceSize, problem }: DevelopCanvasPro
   const whiteMode = useDevelopStore((s) => s.whiteMode);
   const enterWhite = useDevelopStore((s) => s.enterWhite);
   const setReadScene = useDevelopStore((s) => s.setReadScene);
+  const setRenderThumb = useDevelopStore((s) => s.setRenderThumb);
+  const previewed = useDevelopStore((s) => s.preview);
+  /** Preset đang rê chuột vào, vẽ thay cho recipe thật. */
+  const preview = previewed?.of === recipe ? previewed : null;
   /** Khung ngoài của vùng xem, nơi đặt dòng hướng dẫn của ống hút. */
   const [hintHost, setHintHost] = useState<HTMLDivElement | null>(null);
   /** Công cụ vẽ lên ảnh đang mở, không kể Cắt. */
@@ -204,12 +209,12 @@ export function DevelopCanvas({ sources, sourceSize, problem }: DevelopCanvasPro
         ? {
             key,
             image,
-            recipe,
-            lut,
+            recipe: preview?.recipe ?? recipe,
+            lut: preview ? preview.lut : lut,
             crop,
             width: bufferWidth,
             height: bufferHeight,
-            before: beforeMode,
+            before: beforeMode && !preview,
             split: split && !cropMode && tool === null,
             shownArea,
           }
@@ -220,6 +225,7 @@ export function DevelopCanvas({ sources, sourceSize, problem }: DevelopCanvasPro
       image,
       recipe,
       lut,
+      preview,
       crop,
       bufferWidth,
       bufferHeight,
@@ -247,6 +253,15 @@ export function DevelopCanvas({ sources, sourceSize, problem }: DevelopCanvasPro
     setReadScene((maxEdge) => gpu.pipeline.readScene(picture, maxEdge));
     return () => setReadScene(null);
   }, [gpu, live, picture, setReadScene]);
+  // Các ô preset vẽ từ đúng hình này. `image` đổi khi có bản nét hơn, mask, da, hay vật vừa xoá: ô phải vẽ lại.
+  useEffect(() => {
+    const shown = image.full ?? image.draft;
+    if (!gpu || !live || !shown) return;
+    setRenderThumb((next, nextLut, edge) =>
+      gpu.pipeline.renderThumbnail(shown, next, nextLut, edge),
+    );
+    return () => setRenderThumb(null);
+  }, [gpu, live, image, setRenderThumb]);
 
   // ── Vật thể đã xoá ──
   const ops = retouchOf(recipe);
@@ -502,6 +517,10 @@ export function DevelopCanvas({ sources, sourceSize, problem }: DevelopCanvasPro
             <CompareLabel className="left-3">Trước</CompareLabel>
             {beforeMode ? null : <CompareLabel className="right-3">Sau</CompareLabel>}
           </>
+        ) : null}
+
+        {preview ? (
+          <CompareLabel className="left-1/2 -translate-x-1/2">Xem thử: {preview.name}</CompareLabel>
         ) : null}
 
         {failure ? (

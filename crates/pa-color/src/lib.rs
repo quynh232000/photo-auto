@@ -25,6 +25,7 @@
 //! | `skin` | [`SkinMap`] (bản đồ da tính sẵn), [`SkinFace`], [`SkinTone`] (làm mịn da và đều màu da, chung hoặc riêng từng người) |
 //! | `local` | [`LocalAdjust`]: chỉnh từng vùng (người, nền, dải chuyển, vùng tròn, cọ), [`PersonMask`] |
 //! | `effects` | [`Denoise`] (khử nhiễu giữ biên), [`Grain`] (hạt phim) |
+//! | `looks` | [`builtin_looks`]: các preset có sẵn trong app |
 //! | `curve` | [`ToneCurveLut`] 1024 mẫu (tham số + Fritsch–Carlson) |
 //! | `oklch` | Oklab/OkLCh, HSL 8 dải, Vibrance bảo vệ tông da |
 //! | `lut` | [`Lut3D`] đọc `.cube`, nội suy tứ diện, [`bake_display_lut`] 65³ |
@@ -39,6 +40,7 @@ mod effects;
 mod error;
 mod highlight;
 mod local;
+mod looks;
 mod lut;
 mod matrix;
 mod oklch;
@@ -57,6 +59,7 @@ pub use effects::{Denoise, Denoised, Grain};
 pub use error::{ColorError, Result};
 pub use highlight::HighlightRecovery;
 pub use local::{LocalAdjust, MAX_LOCAL_AREAS, PersonMask};
+pub use looks::{Look, builtin_looks};
 pub use lut::{BAKED_LUT_SIZE, Lut3D, bake_display_lut, eval_display_steps_7_to_10};
 pub use matrix::{
     Mat3, NEUTRAL_TEMP_RANGE, REC2020_TO_SRGB, REC2020_TO_XYZ, SRGB_TO_REC2020, XYZ_TO_REC2020, camera_to_rec2020,
