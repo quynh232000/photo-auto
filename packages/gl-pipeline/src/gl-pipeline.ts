@@ -17,7 +17,7 @@
  */
 
 import type { ScenePixels } from "./auto";
-import { cropUvMatrix } from "./crop";
+import { cropOutputSize, cropUvMatrix } from "./crop";
 import {
   clarityGain,
   computeDenoise,
@@ -166,8 +166,10 @@ function newSlot(
 const HIST_SAMPLE_SIZE = 256;
 /** Lượng điểm ảnh nạp lên GPU mỗi khung hình trong `createImageSmoothly`: một dải mất ~1 ms luồng chính. */
 const UPLOAD_STEP_BYTES = 6 * 1024 * 1024;
-/** Chu kỳ hỏi GPU đã vẽ xong histogram chưa (ms). */
-const HIST_POLL_MS = 4;
+/** Chu kỳ hỏi GPU đã vẽ xong chưa (ms), khi chờ histogram hoặc ảnh nhỏ. */
+const POLL_MS = 4;
+/** Cạnh dài lớn nhất của `renderThumbnail` (px). */
+const MAX_THUMB_EDGE = 512;
 /** Giá trị mặc định của `TEXTURE_MAX_LOD`: được dùng mọi mức thu nhỏ. */
 const ANY_LOD = 1000;
 
@@ -207,7 +209,12 @@ export class GlColorPipeline {
   private readonly histPbo: WebGLBuffer;
   private readonly histBuf = new Uint8Array(HIST_SAMPLE_SIZE * HIST_SAMPLE_SIZE * 4);
 
+  /** Khung vẽ của `renderThumbnail`, tạo ở lần dùng đầu. */
+  private thumb: { texture: WebGLTexture; fbo: WebGLFramebuffer } | null = null;
+
   private disposed = false;
+  /** LUT sáng tạo đang nạp, để `renderThumbnail` trả lại sau khi mượn chỗ. */
+  private creativeLut: Lut3DData | null = null;
   private creativeLutSize = 0;
   private lastBakeKey = "";
   private shownArea: string | null = null;
@@ -697,6 +704,7 @@ export class GlColorPipeline {
   uploadCreativeLut(lut: Lut3DData | null): void {
     const { gl } = this;
     this.lastBakeKey = "";
+    this.creativeLut = lut;
     if (!lut || lut.size < 2) {
       this.creativeLutSize = 0;
       return;
@@ -922,14 +930,7 @@ export class GlColorPipeline {
     gl.readPixels(0, 0, HIST_SAMPLE_SIZE, HIST_SAMPLE_SIZE, gl.RGBA, gl.UNSIGNED_BYTE, 0);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    const done = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-    if (!done) return null;
-    gl.flush();
-    do {
-      await new Promise((resolve) => setTimeout(resolve, HIST_POLL_MS));
-      if (this.disposed || gl.isContextLost()) return null;
-    } while (gl.clientWaitSync(done, 0, 0) === gl.TIMEOUT_EXPIRED);
-    gl.deleteSync(done);
+    if (!(await this.finished())) return null;
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.histPbo);
     gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, this.histBuf);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
@@ -999,6 +1000,91 @@ export class GlColorPipeline {
     return ready ? { width, height, data, baselineEv } : null;
   }
 
+  /**
+   * Vẽ một ảnh nhỏ theo `recipe`, gồm cả vùng cắt của nó, rồi trả điểm ảnh về; canvas, ảnh đang chọn, vùng cắt và LUT
+   * đang nạp giữ nguyên. Lệnh vẽ gửi ngay trong lời gọi, kết quả về sau khi GPU vẽ xong, luồng chính không phải chờ.
+   * @param image ảnh do pipeline này tạo
+   * @param recipe công thức chỉnh sửa
+   * @param lut LUT sáng tạo của `recipe`, `null` = không dùng
+   * @param edge cạnh dài của kết quả (px), tối đa {@link MAX_THUMB_EDGE}
+   * @returns ảnh sRGB, hàng trên cùng trước; `null` khi pipeline bị huỷ hoặc mất ngữ cảnh đồ hoạ trong lúc chờ
+   */
+  async renderThumbnail(
+    image: GpuImage,
+    recipe: EditRecipe,
+    lut: Lut3DData | null,
+    edge: number,
+  ): Promise<ImageData | null> {
+    const { gl } = this;
+    const full = cropOutputSize(recipe.crop, image.width, image.height);
+    const scale = Math.min(1, Math.min(edge, MAX_THUMB_EDGE) / Math.max(full.width, full.height));
+    const width = Math.max(1, Math.round(full.width * scale));
+    const height = Math.max(1, Math.round(full.height * scale));
+    const pbo = gl.createBuffer();
+    if (!pbo) return null;
+
+    const shown = { image: this.image, crop: this.crop, lut: this.creativeLut };
+    // Recipe không dùng LUT thì shader bỏ qua LUT đang nạp, khỏi phải đổi.
+    const swap = recipe.lut_ref !== null && lut !== shown.lut;
+    if (swap) this.uploadCreativeLut(lut);
+    this.bindImage(image);
+    this.setCrop(recipe.crop);
+    this.draw(recipe, this.openThumb(), width, height, null);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
+    gl.bufferData(gl.PIXEL_PACK_BUFFER, width * height * 4, gl.STREAM_READ);
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    if (swap) this.uploadCreativeLut(shown.lut);
+    this.image = shown.image;
+    this.setCrop(shown.crop);
+
+    if (!(await this.finished())) {
+      gl.deleteBuffer(pbo);
+      return null;
+    }
+    const rows = new Uint8Array(width * height * 4);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
+    gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, rows);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    gl.deleteBuffer(pbo);
+    // GPU trả hàng dưới cùng trước.
+    const pixels = new ImageData(width, height);
+    const stride = width * 4;
+    for (let y = 0; y < height; y++) {
+      const from = (height - 1 - y) * stride;
+      pixels.data.set(rows.subarray(from, from + stride), y * stride);
+    }
+    return pixels;
+  }
+
+  /** Khung vẽ của `renderThumbnail`. */
+  private openThumb(): WebGLFramebuffer {
+    if (this.thumb) return this.thumb.fbo;
+    const { gl } = this;
+    const texture = this.createTexture(gl.NEAREST);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, MAX_THUMB_EDGE, MAX_THUMB_EDGE);
+    const fbo = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+    this.thumb = { texture, fbo };
+    return fbo;
+  }
+
+  /** Chờ GPU làm xong các lệnh đã gửi; `false` khi pipeline bị huỷ hoặc mất ngữ cảnh đồ hoạ trong lúc chờ. */
+  private async finished(): Promise<boolean> {
+    const { gl } = this;
+    const done = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!done) return false;
+    gl.flush();
+    do {
+      await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+      if (this.disposed || gl.isContextLost()) return false;
+    } while (gl.clientWaitSync(done, 0, 0) === gl.TIMEOUT_EXPIRED);
+    gl.deleteSync(done);
+    return true;
+  }
+
   /** Giải phóng tài nguyên GPU của pipeline (gọi khi unmount canvas). Các ảnh đã tạo thì người gọi tự
    * giải phóng trước. */
   dispose(): void {
@@ -1014,6 +1100,10 @@ export class GlColorPipeline {
     gl.deleteTexture(this.creativeLutTex);
     gl.deleteTexture(this.bakedLutTex);
     gl.deleteTexture(this.histTex);
+    if (this.thumb) {
+      gl.deleteTexture(this.thumb.texture);
+      gl.deleteFramebuffer(this.thumb.fbo);
+    }
     gl.deleteVertexArray(this.vao);
     gl.deleteProgram(this.bakeProg);
     gl.deleteProgram(this.displayProg);

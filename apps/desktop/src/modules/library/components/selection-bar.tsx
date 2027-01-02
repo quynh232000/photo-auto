@@ -153,11 +153,18 @@ export function SelectionBar({ photos }: SelectionBarProps) {
               className="bg-raised h-8 w-28 rounded-md px-2 text-[13px] text-neutral-200 outline-none hover:bg-neutral-700"
             >
               <option value="">Áp preset</option>
-              {presets?.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
+              {[false, true].map((builtin) => {
+                const group = presets?.filter((p) => p.builtin === builtin) ?? [];
+                return group.length > 0 ? (
+                  <optgroup key={String(builtin)} label={builtin ? "Có sẵn" : "Của bạn"}>
+                    {group.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                ) : null;
+              })}
             </select>
           ) : null}
           {others.length > 0 ? (

@@ -77,6 +77,25 @@ export interface ShownFrame {
   baselineEv: number | null;
 }
 
+/** Vẽ ảnh đang mở thành ảnh nhỏ theo một recipe khác; xem `GlColorPipeline.renderThumbnail`. */
+export type RenderThumb = (
+  recipe: EditRecipe,
+  lut: Lut3DData | null,
+  edge: number,
+) => Promise<ImageData | null>;
+
+/** Một preset đang được xem thử trên ảnh lớn, chưa áp vào recipe. */
+export interface PresetPreview {
+  /** Tên preset. */
+  name: string;
+  /** Recipe lúc bắt đầu xem thử. Recipe đổi sang bản khác thì bản xem thử này hết hiệu lực. */
+  of: EditRecipe;
+  /** Recipe sau khi áp thử. */
+  recipe: EditRecipe;
+  /** LUT sáng tạo của `recipe`, `null` khi không dùng. */
+  lut: Lut3DData | null;
+}
+
 /** Trạng thái Zustand của màn hình Develop. */
 export interface DevelopState {
   /** Ảnh mà `recipe` thuộc về; `null` khi chưa nạp ảnh nào. */
@@ -146,6 +165,10 @@ export interface DevelopState {
    * xem đặt, vì chỉ nó giữ hình trên GPU.
    */
   readScene: ((maxEdge: number) => ScenePixels | null) | null;
+  /** Vẽ ảnh nhỏ cho các ô preset; đổi sang hàm mới mỗi khi hình đang mở đổi, `null` khi chưa có ảnh. Do vùng xem đặt. */
+  renderThumb: RenderThumb | null;
+  /** Preset đang xem thử trên ảnh lớn. */
+  preview: PresetPreview | null;
   /** Phép sửa đang chọn trong công cụ đang mở (`RetouchOp.id`). */
   retouchSelected: string | null;
   /** Việc dựng các vùng xoá của ảnh đang hiện; do vùng xem ghi vào. */
@@ -244,6 +267,10 @@ export interface DevelopState {
   finishWhite: () => void;
   /** Vùng xem báo cách đọc ảnh đang hiện, `null` = hết đọc được. */
   setReadScene: (readScene: DevelopState["readScene"]) => void;
+  /** Vùng xem báo cách vẽ ảnh nhỏ, `null` = hết vẽ được. */
+  setRenderThumb: (renderThumb: RenderThumb | null) => void;
+  /** Xem thử một preset trên ảnh lớn, `null` = thôi. */
+  setPreview: (preview: PresetPreview | null) => void;
   /** Sửa một lần bóp eo; `commitUndo` ghi một mốc Undo. */
   updateWaist: (
     id: string,
@@ -286,6 +313,7 @@ const untouched = () => ({
   retouchSelected: null,
   localSelected: null,
   localBrush: null,
+  preview: null,
 });
 
 /** Đóng mọi công cụ trừ Cắt ({@link closeCrop}), và tắt chế độ xem Trước. */
@@ -349,6 +377,7 @@ export const useDevelopStore = create<DevelopState>((set) => ({
   retouchStatus: RETOUCH_IDLE,
   retouchRetries: 0,
   readScene: null,
+  renderThumb: null,
   ...untouched(),
 
   hydrate: (photoId, recipe) =>
@@ -540,6 +569,8 @@ export const useDevelopStore = create<DevelopState>((set) => ({
     })),
   finishWhite: () => set({ whiteMode: false }),
   setReadScene: (readScene) => set({ readScene }),
+  setRenderThumb: (renderThumb) => set({ renderThumb }),
+  setPreview: (preview) => set({ preview }),
   updateWaist: (id, change, label, commitUndo = false) =>
     set((s) => {
       const ops = retouchOf(s.recipe).map((op) =>

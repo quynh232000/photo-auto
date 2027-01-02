@@ -124,7 +124,7 @@ export interface LoadedCubeLut {
   data: number[];
 }
 
-/** Một preset đã lưu trong thư mục dự án (`presets/<id>.json`). */
+/** Một preset: đã lưu trong thư mục dự án (`presets/<id>.json`), hoặc có sẵn trong app. */
 export interface PresetItem {
   /** Định danh duy nhất. */
   id: string;
@@ -134,8 +134,10 @@ export interface PresetItem {
   includeWbExposure: boolean;
   /** Công thức chỉnh màu. */
   recipe: EditRecipe;
-  /** Thời điểm tạo (Unix ms). */
+  /** Thời điểm tạo (Unix ms); 0 với preset có sẵn. */
   createdAt: number;
+  /** Có sẵn trong app: không xoá được. */
+  builtin: boolean;
 }
 
 /** Kết quả một lượt gửi file preset lên server (event `preset-upload:done`). */

@@ -134,7 +134,7 @@ export const writeSidecar = (photoId: number) =>
 export const applyToScene = (photoId: number) =>
   command<EditRecipe>("normalize_apply_from_photo", { photoId });
 
-/** Danh sách preset đã lưu của dự án. */
+/** Preset đã lưu của dự án (mới nhất trước), rồi preset có sẵn trong app. */
 export const listPresets = () => command<PresetItem[]>("presets_list");
 
 /** Lưu một preset mới vào dự án. */

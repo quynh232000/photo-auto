@@ -344,6 +344,12 @@ export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
   const openPersonSkin = ({ at }: SkinFace, skin: SkinLevel) =>
     openSkinDialog(() => setPersonSkin({ of: { photoId, at }, skin }));
 
+  /** Đọc lại danh sách preset, ở đây và ở Thư viện. */
+  const refreshPresets = async () => {
+    await qc.invalidateQueries({ queryKey: developKeys.presets() });
+    await qc.invalidateQueries({ queryKey: ["library", "presets"] });
+  };
+
   /** Chuyển sang ảnh khác. */
   const goToPhoto = useCallback(
     (id: number) => {
@@ -530,21 +536,20 @@ export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
             onRestoreHistory={(seq) => void handleRestoreHistory(seq)}
             onSavePreset={async (name, includeWb) => {
               await savePreset(name, includeWb, useDevelopStore.getState().recipe);
-              await qc.invalidateQueries({ queryKey: developKeys.presets() });
+              await refreshPresets();
               showToast(`Đã lưu preset "${name}"`);
             }}
             onImportXmp={async (folderMode) => {
               const count = await importXmpPresets(folderMode);
               if (count > 0) {
-                await qc.invalidateQueries({ queryKey: developKeys.presets() });
-                await qc.invalidateQueries({ queryKey: ["library", "presets"] });
+                await refreshPresets();
                 showToast(`Đã nhập ${count} preset .xmp`);
               }
             }}
             onDeletePreset={(id) => {
-              void deletePreset(id).then(() =>
-                qc.invalidateQueries({ queryKey: developKeys.presets() }),
-              );
+              deletePreset(id)
+                .then(refreshPresets)
+                .catch((e) => showToast(`Chưa xoá được preset: ${e.message ?? e}`));
             }}
             onCopy={copyEdits}
             onPaste={pasteEdits}

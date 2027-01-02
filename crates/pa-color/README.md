@@ -15,6 +15,7 @@
 | `src/skin.rs` | Làm mịn da (đầu bước 2): `SkinMap` (lượng đổi sáng và màu của từng điểm, 8-bit, ±0,75 EV) và `SkinTone` (nhân bản đồ theo hai thanh trượt, mức chung hoặc riêng từng khuôn mặt `SkinFace`); khớp `SKIN_GLSL` của `gl-pipeline` |
 | `src/effects.rs` | Hiệu ứng cả ảnh: `Denoise` (khử nhiễu giữ biên), `Grain` (hạt phim) |
 | `src/local.rs` | Chỉnh từng vùng và viền ảnh (giữa bước 4): `LocalAdjust` tính trọng số từng vùng (hình, đảo, nét cọ) rồi áp tổng mức chỉnh; `PersonMask`; `MAX_LOCAL_AREAS` |
+| `src/looks.rs` | Các preset có sẵn (`builtin_looks`): Gốc, Trong trẻo, Da hồng, Ấm nhẹ, Trầm ấm, Màu phim, Rực rỡ, Dịu nhẹ, hai kiểu đen trắng; không đụng tới phơi sáng và cân bằng trắng |
 | `src/patch.rs` | Xoá vật thể và bóp eo (trước mọi bước màu): `Patch`, một vùng ảnh Rec.2020 tuyến tính f16 kèm độ che phủ ở cỡ gốc; `apply` cho bản xuất, `apply_scaled` cho ảnh làm việc nhỏ hơn; đọc, ghi nhị phân |
 | `src/curve.rs` | Đường cong tham số + spline Fritsch–Carlson đơn điệu (1024 mẫu) |
 | `src/oklch.rs` | Chuyển đổi Oklab/OkLCh, HSL 8 dải raised-cosine và Vibrance bảo vệ tông da |
