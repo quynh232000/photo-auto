@@ -85,14 +85,23 @@ pub struct ParametricCurve {
     pub s: f32,
 }
 
-/// Đường cong tông màu (bước 7): kết hợp dạng tham số và các điểm điều khiển RGB.
+/// Đường cong tông màu (bước 7): các thanh trượt tham số, rồi đường cong chung, rồi đường cong riêng từng kênh.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ToneCurve {
     /// 4 thanh trượt tham số.
     pub parametric: ParametricCurve,
-    /// Danh sách điểm `(x, y)` trong `[0, 1]`, sắp tăng dần theo `x`.
+    /// Đường cong chung cho cả ba kênh: các điểm `(x, y)` trong `[0, 1]`, sắp tăng dần theo `x`.
     pub points_rgb: Vec<[f32; 2]>,
+    /// Đường cong riêng của kênh đỏ, áp sau đường cong chung; rỗng là không đổi.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub points_red: Vec<[f32; 2]>,
+    /// Như `points_red`, cho kênh lục.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub points_green: Vec<[f32; 2]>,
+    /// Như `points_red`, cho kênh lam.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub points_blue: Vec<[f32; 2]>,
 }
 
 impl Default for ToneCurve {
@@ -100,6 +109,9 @@ impl Default for ToneCurve {
         Self {
             parametric: ParametricCurve::default(),
             points_rgb: vec![[0.0, 0.0], [1.0, 1.0]],
+            points_red: Vec::new(),
+            points_green: Vec::new(),
+            points_blue: Vec::new(),
         }
     }
 }
@@ -156,6 +168,68 @@ impl HslAdjust {
     /// `true` nếu mọi dải đều bằng 0.
     pub fn is_identity(&self) -> bool {
         self.bands().iter().all(|b| b.h == 0.0 && b.s == 0.0 && b.l == 0.0)
+    }
+}
+
+/// Màu và độ sáng thêm vào một vùng sáng tối ([`ColorGrade`]).
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GradeZone {
+    /// Màu trên vòng màu (độ, 0..360): 0 đỏ, 60 vàng, 120 lục, 180 lam ngọc, 240 lam, 300 hồng tím.
+    pub h: f32,
+    /// Đậm nhạt (0..=100); 0 là không nhuộm màu.
+    pub s: f32,
+    /// Sáng hơn hoặc tối đi (-100..=100).
+    pub l: f32,
+}
+
+/// Màu riêng cho vùng tối, vùng giữa, vùng sáng và cả ảnh (bước 9a, 05-pipeline-spec §2.3). Các số cùng nghĩa với Color
+/// Grading của Lightroom.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ColorGrade {
+    /// Vùng tối.
+    pub shadows: GradeZone,
+    /// Vùng giữa.
+    pub midtones: GradeZone,
+    /// Vùng sáng.
+    pub highlights: GradeZone,
+    /// Cả ảnh như nhau.
+    pub global: GradeZone,
+    /// Pha trộn (0..=100): các vùng lấn sang nhau nhiều hay ít.
+    pub blending: f32,
+    /// Cân bằng (-100..=100): âm thì vùng tối rộng ra, dương thì vùng sáng rộng ra.
+    pub balance: f32,
+}
+
+impl Default for ColorGrade {
+    fn default() -> Self {
+        let none = GradeZone::default();
+        Self {
+            shadows: none,
+            midtones: none,
+            highlights: none,
+            global: none,
+            blending: 50.0,
+            balance: 0.0,
+        }
+    }
+}
+
+impl ColorGrade {
+    /// Bốn vùng theo thứ tự tối, giữa, sáng, cả ảnh.
+    pub fn zones(&self) -> [GradeZone; 4] {
+        [self.shadows, self.midtones, self.highlights, self.global]
+    }
+
+    /// `true` khi mọi số đang ở mặc định.
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// `true` khi có làm đổi ảnh.
+    pub fn is_active(&self) -> bool {
+        self.zones().iter().any(|z| z.s > 0.0 || z.l != 0.0)
     }
 }
 
@@ -467,6 +541,9 @@ pub struct EditRecipe {
     pub tone_curve: ToneCurve,
     /// Chỉnh HSL 8 dải.
     pub hsl: HslAdjust,
+    /// Màu riêng cho vùng tối, vùng giữa, vùng sáng.
+    #[serde(skip_serializing_if = "ColorGrade::is_default")]
+    pub grade: ColorGrade,
     /// LUT sáng tạo nếu có.
     pub lut_ref: Option<LutRef>,
     /// Preset đang dùng nếu có.
@@ -497,6 +574,7 @@ impl Default for EditRecipe {
             basic: BasicAdjust::default(),
             tone_curve: ToneCurve::default(),
             hsl: HslAdjust::default(),
+            grade: ColorGrade::default(),
             lut_ref: None,
             preset_ref: None,
             effects: Effects::default(),
@@ -610,6 +688,7 @@ impl EditRecipe {
         }
         self.tone_curve = preset.tone_curve.clone();
         self.hsl = preset.hsl.clone();
+        self.grade = preset.grade;
         self.lut_ref = preset.lut_ref.clone();
         self.preset_ref = preset.preset_ref.clone();
         let denoise = self.effects.denoise;
@@ -750,6 +829,30 @@ mod tests {
         preset.effects.denoise = 15.0;
         recipe.apply_preset(&preset, false);
         assert_eq!(recipe.effects.denoise, 15.0);
+    }
+
+    /// Recipe không có màu theo vùng hay đường cong từng kênh lưu y như trước; có thì lưu, đọc lại đúng và đi theo
+    /// preset.
+    #[test]
+    fn grade_and_channel_curves_are_optional_and_follow_presets() {
+        let plain = serde_json::to_value(EditRecipe::default()).unwrap();
+        assert!(plain.get("grade").is_none());
+        assert!(plain["tone_curve"].get("points_red").is_none());
+        // Chỉ ghi vài số: số thiếu là mặc định, gồm Pha trộn 50.
+        let text =
+            r#"{"grade": {"shadows": {"h": 220, "s": 15}}, "tone_curve": {"points_blue": [[0, 0.1], [1, 0.9]]}}"#;
+        let preset: EditRecipe = serde_json::from_str(text).unwrap();
+        assert_eq!((preset.grade.blending, preset.grade.shadows.s), (50.0, 15.0));
+        assert!(preset.grade.is_active() && !EditRecipe::default().grade.is_active());
+        assert_eq!(preset.tone_curve.points_rgb, ToneCurve::default().points_rgb);
+        let json = serde_json::to_string(&preset).unwrap();
+        assert_eq!(serde_json::from_str::<EditRecipe>(&json).unwrap(), preset);
+
+        let mut photo = EditRecipe::default();
+        photo.apply_preset(&preset, false);
+        assert_eq!((photo.grade, &photo.tone_curve), (preset.grade, &preset.tone_curve));
+        photo.apply_preset(&EditRecipe::default(), false);
+        assert!(photo.grade.is_default());
     }
 
     /// Recipe không dùng preset lưu y như trước; tên preset và độ đậm đi cùng các số của nguồn khi áp hay dán.

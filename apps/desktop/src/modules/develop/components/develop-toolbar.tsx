@@ -100,7 +100,10 @@ export function DevelopToolbar({
       <div className="flex-1" />
 
       {toast && (
-        <span className="mr-1 truncate rounded bg-emerald-500/10 px-2 py-0.5 text-emerald-400">
+        <span
+          title={toast}
+          className="mr-1 truncate rounded bg-emerald-500/10 px-2 py-0.5 text-emerald-400"
+        >
           {toast}
         </span>
       )}

@@ -42,9 +42,10 @@ Thứ tự **cố định**. Preview (GLSL) và export (Rust) đều phải theo
 | 4a | **Chỉnh từng vùng**, viền ảnh | scene-linear | `local`, `effects.vignette` | chen giữa Highlights / Shadows và Whites / Blacks, xem [§2.1](#21-chỉnh-từng-vùng) |
 | 5 | Contrast | số mũ của đường cong bước 6 | `basic.contrast` | ghim hai đầu đen, trắng và xám 0,18 |
 | 6 | **Tone mapping** → display-referred | scene → display | cố định theo `engine_version` | đường cong có vai mềm, trắng = mức cảm biến bão hoà. Công thức: xem dưới bảng |
-| 7 | Tone Curve (tham số + điểm) | display Rec.709 gamma 2.4 | `tone_curve` | spline đơn điệu (Fritsch–Carlson) để không bị đảo tông |
+| 7 | Tone Curve (tham số, điểm chung, điểm riêng từng kênh) | display Rec.709 gamma 2.4 | `tone_curve` | spline đơn điệu (Fritsch–Carlson) để không bị đảo tông. Đường riêng của đỏ, lục, lam áp sau đường chung |
 | 8 | HSL (8 dải: đỏ, cam, vàng, lục, lam ngọc, lam, tím, hồng) | OkLCh | `hsl` | trọng số dải mượt (raised cosine) |
 | 9 | Vibrance / Saturation | OkLCh | `basic.vibrance/saturation` | vibrance bảo vệ tông da |
+| 9a | **Màu theo vùng sáng tối** | Rec.709 tuyến tính | `grade` | màu và độ sáng riêng cho vùng tối, giữa, sáng, xem [§2.3](#23-màu-theo-vùng-sáng-tối) |
 | 10 | **Creative 3D LUT** | display Rec.709 gamma 2.4 | `lut_ref` (gồm `lut_ref.strength`) | nội suy tứ diện, LUT 17³–65³, trộn theo `strength` |
 | 12 | Chuyển gam màu đầu ra + OETF | sRGB / AdobeRGB / P3 | `export_profile` | export: hiện chỉ sRGB; `pa-render` nhúng profile ICC sRGB v2 tự sinh (`src/icc.rs`) vào JPEG/TIFF. AdobeRGB/P3: TBD. Preview: sRGB hoặc màn hình (TBD) |
 | 13 | **Hạt phim** | sRGB đã mã hoá | `effects.grain` | trước khi đổi cỡ và làm nét đầu ra, xem [§2.2](#22-hiệu-ứng-cả-ảnh) |
@@ -108,7 +109,7 @@ y = gain · x^c / (x^c + knee)
 
 **Quy ước `crop`:** `x, y, w, h` chuẩn hoá 0..1 theo `W × H` của ảnh đã xoay EXIF; tâm khung `pc = ((x + w/2)·W, (y + h/2)·H)`, khung xuất `w·W × h·H` px theo trục riêng của khung; `angle` (độ) dương = ảnh quay theo chiều kim đồng hồ trong ảnh xuất; điểm xuất lệch `d` khỏi tâm lấy mẫu tại `pc + R(−angle)·d`. Preview: `packages/gl-pipeline/src/crop.ts`; export: `crates/pa-render/src/crop.rs` (cắt thẳng sao chép đúng pixel, có xoay nội suy song tuyến).
 
-**Bước 7–10 nướng thành LUT 3D (ADR-03, chốt sau D3):** tone curve, HSL, vibrance/saturation và creative LUT là một hàm thuần của giá trị display. `pa-color` lấy mẫu hàm này trên lưới **65³** rồi tra bằng nội suy tứ diện. Preview (GLSL) và export (Rust) dùng cùng cách, nên hai bên khớp tới ΔE max 0,07. Sai số của lưới 65³ so với tính trực tiếp (ΔE P99 0,31) được chấp nhận như một phần của đặc tả. Thứ tự và công thức của từng bước 7–10 vẫn giữ nguyên như bảng trên; chúng chỉ chạy lúc **nướng**, không chạy cho từng điểm ảnh.
+**Bước 7–10 nướng thành LUT 3D (ADR-03, chốt sau D3):** tone curve, HSL, vibrance/saturation, màu theo vùng và creative LUT là một hàm thuần của giá trị display. `pa-color` lấy mẫu hàm này trên lưới **65³** rồi tra bằng nội suy tứ diện. Preview (GLSL) và export (Rust) dùng cùng cách, nên hai bên khớp tới ΔE max 0,07. Sai số của lưới 65³ so với tính trực tiếp (ΔE P99 0,31) được chấp nhận như một phần của đặc tả. Thứ tự và công thức của từng bước 7–10 vẫn giữ nguyên như bảng trên; chúng chỉ chạy lúc **nướng**, không chạy cho từng điểm ảnh.
 
 **Không gian display-referred (bước 7–10):** primaries Rec.709, hàm truyền **gamma 2.4 thuần** (BT.1886, đen = 0). Mọi phép từ Tone Curve tới LUT đều tính trên mã này. Chỉ ở bước 12 mới đổi sang OETF của đích (sRGB piecewise, Adobe RGB 2.2, Display P3 sRGB-TRC).
 
@@ -155,6 +156,38 @@ Khâu màu khi xuất trên máy dev (i5-10300H, ảnh 24 MP, hai file, một �
 
 - Còn yếu: bộ ảnh mẫu chỉ tới ISO 500, nên khử nhiễu mới thử với nhiễu **mô phỏng** ISO 3200 và 12800; ở ISO 12800 còn sót hạt trong vùng tối. Cần ảnh tiệc tối thật để hiệu chỉnh.
 
+### 2.3 Màu theo vùng sáng tối
+Cài đặt 2027-01-02: `pa-color/src/grade.rs`, `gl-pipeline/src/grade.ts` + `BAKE_LUT_FRAG`. Như Color Grading của Lightroom: vùng tối, vùng giữa, vùng sáng và cả ảnh, mỗi phần có Màu `h` (0–360°), Đậm nhạt `s` (0–100), Độ sáng `l` (−100..100). Thêm Pha trộn `blending` (0–100, mặc định 50) và Cân bằng `balance` (−100..100). Chạy sau bước 9 nên nhuộm được cả ảnh đen trắng, và chỉ chạy lúc nướng LUT 65³.
+
+**Vùng** xét theo mức xám `t` của điểm ảnh: mã sRGB (0..1) của màu xám có cùng độ sáng OkLab. Với `u = t^(2^(−1,2·balance/100))` và `r = 0,19 + 0,1·blending/100`:
+- tối `1 − S(0,29 − r; 0,29 + r; u)`, sáng `S(0,71 − r; 0,71 + r; u)`, giữa là phần còn lại. Ba trọng số luôn cộng lại bằng 1.
+
+**Độ sáng** chạy trước: lần lượt vùng tối, giữa, sáng, rồi `l` của cả ảnh cho từng vùng, mỗi lần tính lại `t` và trọng số. Với `a = trọng số · l/100`, độ sáng tuyến tính `Y` thành:
+- tối: `Y·(1 + 0,95·a) + 0,006·max(a, 0)`, nâng cả điểm đen như ảnh phim;
+- giữa: `Y·(1 + 0,75·(1 − t)·a)`;
+- sáng: `Y + 0,9·a·(1 − Y)` khi `a > 0`, về trắng chứ không cháy; `Y·(1 + 0,25·a)` khi `a < 0`, hạ cả điểm trắng.
+
+Phần cộng vào là xám, nên hạt nhiễu có màu ở chỗ gần đen không bị khuếch đại. Kéo mọi thanh Độ sáng hết cỡ cũng không đảo thứ tự sáng tối.
+
+**Màu** áp sau, trên ba màu gốc của ProPhoto (tuyến tính, trắng D65), cho từng kênh `c`:
+
+```text
+x_c ← x_c · (1 + (1 − t′) · Σ_vùng w · K · Σ_(vùng, cả ảnh) s/100 · (p_c − t′))
+```
+
+`w` là trọng số theo mức xám lúc đầu, `t′` là mức xám sau khi đổi độ sáng, `K` là 2,5 (tối, sáng) hoặc 1,95 (giữa), `p` là màu thuần của `h` (HSV với S = V = 1). Nhờ vậy lục và vàng làm sáng lên, lam và tím làm trầm xuống, như Lightroom; đen vẫn là đen, trắng vẫn là trắng.
+
+**Hiệu chỉnh:** công thức là của dự án. Các hằng số được chỉnh cho ra màu gần Lightroom, theo ảnh trước và sau mà các bài hướng dẫn đã công bố kèm thông số:
+- [Digital Photography School](https://digital-photography-school.com/lightroom-color-grading): một ảnh ngõ phố dùng cả ba vùng, Pha trộn 0, Cân bằng −54.
+- [Scott Davenport](https://scottdavenportphoto.com/blog/color-grading-balance-blending-sliders-whats-the-difference): bảng ô xám, ba màu đậm khoảng 89, Pha trộn 0 và 100. Số đo nằm trong test `close_to_published_lightroom_patches`.
+- [Fstoppers](https://fstoppers.com/education/five-things-you-didnt-know-about-color-grading-lightroom-532383): dải đen tới trắng với Độ sáng 0 và 100.
+
+Sai số còn lại, tính bằng khoảng cách OkLab × 100 (gần cỡ ΔE): ảnh ngõ phố trung bình 0,9–1,3 ở chỗ gần xám và 1,1–2,0 ở chỗ có màu; bảng ô xám trung bình 1,4 (Pha trộn 0) và 2,5 (Pha trộn 100), nhiều nhất 4,1. Chưa so với preset thật của photographer.
+
+Tốc độ trên máy dev (i5-10300H, Intel UHD): kéo vòng màu 60 khung/giây, như các thanh HSL. Khi xuất, nướng LUT ở Rust mất 47 ms thay vì 27 ms, một lần cho mỗi kiểu màu.
+
+Adobe có bằng sáng chế về tạo đường cong nhuộm màu ([US7830548](https://patents.google.com/patent/US7830548B2/en), Google Patents ghi còn hiệu lực tới 4/2027; chưa nhờ luật sư xem). Vì vậy bước này cố ý nhuộm theo độ sáng chung của điểm ảnh, không dùng đường cong riêng cho từng kênh.
+
 ## 3. EditRecipe — schema
 
 ```jsonc
@@ -171,8 +204,14 @@ Khâu màu khi xuất trên máy dev (i5-10300H, ảnh 24 MP, hai file, một �
     "contrast": 10, "highlights": -30, "shadows": 20, "whites": 5, "blacks": -5,
     "vibrance": 10, "saturation": 0
   },
-  "tone_curve": { "parametric": { "h": 0, "l": 0, "d": 0, "s": 0 }, "points_rgb": [[0,0],[1,1]] },
+  "tone_curve": { "parametric": { "h": 0, "l": 0, "d": 0, "s": 0 }, "points_rgb": [[0,0],[1,1]],
+                  "points_blue": [[0,0.1],[1,0.94]] }, // points_red/green/blue thiếu = kênh đó không có đường riêng
   "hsl": { "orange": { "h": -3, "s": -5, "l": 4 } },
+  "grade": {                                // thiếu = mọi số ở mặc định (§2.3)
+    "shadows": { "h": 210, "s": 14, "l": 8 }, "midtones": { "h": 0, "s": 0, "l": 0 },
+    "highlights": { "h": 42, "s": 12, "l": 0 }, "global": { "h": 0, "s": 0, "l": 0 },
+    "blending": 50, "balance": 10
+  },
   "lut_ref": { "hash": "sha256:…", "name": "Warm Film 01", "strength": 0.8, "input_space": "rec709_g24" },
   "preset_ref": { "id": "builtin-am-nhe", "strength": 0.6 }, // preset đang dùng; thiếu = không có, pipeline không đọc
   "crop": { "x": 0.02, "y": 0.0, "w": 0.96, "h": 1.0, "angle": 0.4 },
@@ -196,13 +235,18 @@ Khâu màu khi xuất trên máy dev (i5-10300H, ảnh 24 MP, hai file, một �
 
 **`normalize`:** `ev` theo stop, tính từ nền phơi sáng của ảnh (engine 2); `temp` neo ở **6500 = WB lúc chụp** (lớn hơn là ấm hơn), `tint` cộng thêm vào WB lúc chụp. `strength` nhân vào cả ba. Giá trị cuối của ảnh là `normalize` cộng `basic`.
 
-**Quy tắc merge Preset → Recipe:** Preset chỉ chứa `basic` (trừ `exposure`, `temp_offset`, `tint_offset`, trừ khi preset được đánh dấu `include_wb_exposure`), `tone_curve`, `hsl`, `lut_ref`, `effects` (trừ `denoise`, vì nhiễu tuỳ từng ảnh chụp). Không bao giờ đụng tới `normalize`, `crop`, `skin`, `retouch_ops`, `local`. Preset có sẵn trong app (`pa-color/src/looks.rs`) theo cùng quy tắc và không bao giờ đánh dấu `include_wb_exposure`; id bắt đầu bằng `builtin-`.
+**Quy tắc merge Preset → Recipe:** Preset chỉ chứa `basic` (trừ `exposure`, `temp_offset`, `tint_offset`, trừ khi preset được đánh dấu `include_wb_exposure`), `tone_curve`, `hsl`, `grade`, `lut_ref`, `effects` (trừ `denoise`, vì nhiễu tuỳ từng ảnh chụp). Không bao giờ đụng tới `normalize`, `crop`, `skin`, `retouch_ops`, `local`. Preset có sẵn trong app (`pa-color/src/looks.rs`) theo cùng quy tắc và không bao giờ đánh dấu `include_wb_exposure`; id bắt đầu bằng `builtin-`.
 
 **Độ đậm của preset:** `preset_ref` ghi ảnh đang dùng preset nào, ở độ đậm `k` nào (0–1). Các số trong recipe đã nhân sẵn với `k`, nên preview và bản xuất không cần đọc `preset_ref`.
 
-- Thanh trượt, HSL, hiệu ứng và `lut_ref.strength` nhân với `k`. Điểm đường cong dời về đường chéo: `y = x + (y₀ − x)·k`; preset cắt đen hoặc cắt trắng được ghim thêm điểm ở mép và cạnh chỗ gãy, vì ngoài điểm đầu và điểm cuối đường cong nằm ngang. Kết quả tính tới phần nghìn; `k = 1` giữ nguyên số của preset.
+- Thanh trượt, HSL, hiệu ứng và `lut_ref.strength` nhân với `k`. `grade` chỉ nhân `s` và `l`: màu nhạt đi chứ không đổi sang màu khác. Điểm của đường cong chung và từng kênh dời về đường chéo: `y = x + (y₀ − x)·k`; preset cắt đen hoặc cắt trắng được ghim thêm điểm ở mép và cạnh chỗ gãy, vì ngoài điểm đầu và điểm cuối đường cong nằm ngang. Kết quả tính tới phần nghìn; `k = 1` giữ nguyên số của preset.
 - Đổi độ đậm chỉ đổi những số còn đúng bằng số của preset ở độ đậm cũ. Số khác đi là người dùng đã tự chỉnh, giữ nguyên.
 - Phép nhân chỉ có ở giao diện (`modules/develop/lib/presets.ts`). Rust chỉ chép `preset_ref` đi cùng các số khi áp hàng loạt hay dán, và bỏ nó khi tạo preset mới.
+
+**Đọc preset Lightroom** (`.xmp`, `pa-color/src/xmp.rs`): lấy các thanh cơ bản, đường cong chung và từng kênh, HSL, Color Grading, Clarity, viền, hạt. Ảnh đen trắng thì tỉ lệ đen trắng theo màu thành Độ sáng của tám dải HSL. Split Toning của các bản cũ không ghi Pha trộn, Lightroom coi là 100 nên app cũng vậy.
+- **Đường cong:** Lightroom vẽ theo mã sRGB và nối điểm bằng spline bậc 3 tự nhiên (suy từ [DNG SDK](https://android.googlesource.com/platform/external/dng_sdk/+/refs/heads/main/source/dng_spline.cpp) mà Adobe công bố); app vẽ theo gamma 2.4, spline đơn điệu. Bộ đọc đổi trục các điểm rồi thêm tối đa 8 điểm vào chỗ lệch nhất, tới khi hai đường cách nhau không quá 1/255. Chỉ đổi trục thì đường cong kiểu phim lệch tới 5–11 mức.
+- **Phần chưa làm được** (profile màu, Calibration, Dehaze, Texture, Point Color, Masking, các thanh sáng tối trước 2012) được ghi tên vào preset (`gaps`) và báo cho người dùng.
+- **Nhập lại** một file đã nhập thì thay số trong preset cũ, kể cả preset do bản app trước nhập, chứ không sinh bản trùng. File `.xmp` không có thông số chỉnh màu (sidecar của máy ảnh) bị bỏ qua và báo tên.
 
 **Sao chép chỉnh sửa** mang theo thêm `effects.denoise` nếu ảnh nguồn có khử nhiễu, và các vùng Người và Nền đang chỉnh mà chưa tô cọ, vì mỗi ảnh tự tìm người của nó; chúng thay cho vùng cùng loại ở ảnh nhận. Vùng vẽ tay của ảnh nhận giữ nguyên.
 

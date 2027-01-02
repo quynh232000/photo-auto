@@ -74,6 +74,7 @@ import { pasteAreas } from "../lib/local-geometry";
 import { uprightSize } from "../lib/photo-source";
 import { DEVELOP_COMMANDS, WHILE_CROPPING } from "../lib/shortcuts";
 import { pasteLevel } from "../lib/skin-people";
+import { xmpReport } from "../lib/xmp-report";
 import { useDevelopStore, withLocal } from "../store/develop.store";
 import type { DevelopPhoto, StoredRecipe } from "../types";
 import { DevelopCanvas } from "./develop-canvas";
@@ -98,6 +99,9 @@ export interface DevelopWorkspaceProps {
 const LIBRARY: BackTarget = { path: "/library", label: "Thư viện" };
 /** Ngừng chỉnh chừng này thì tự lưu (ms). */
 const AUTOSAVE_MS = 800;
+/** Thông báo ngắn hiện ít nhất chừng này (ms); câu dài thì lâu hơn, đủ để đọc hết. */
+const TOAST_MS = 2400;
+const TOAST_MS_PER_CHAR = 80;
 
 const NO_PHOTOS: DevelopPhoto[] = [];
 
@@ -158,7 +162,8 @@ export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
-    window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 2400);
+    const shown = Math.max(TOAST_MS, msg.length * TOAST_MS_PER_CHAR);
+    window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), shown);
   }, []);
 
   // Gửi preset lên server chạy nền ở Rust: chỉ báo khi lỗi, gửi được thì im lặng.
@@ -527,10 +532,13 @@ export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
               showToast(`Đã lưu preset "${name}"`);
             }}
             onImportXmp={async (folderMode) => {
-              const count = await importXmpPresets(folderMode);
-              if (count > 0) {
+              try {
+                const report = await importXmpPresets(folderMode);
+                if (!report) return;
                 await refreshPresets();
-                showToast(`Đã nhập ${count} preset .xmp`);
+                showToast(xmpReport(report));
+              } catch (e) {
+                showToast(`Chưa nhập được preset: ${e instanceof Error ? e.message : e}`);
               }
             }}
             onDeletePreset={(id) => {

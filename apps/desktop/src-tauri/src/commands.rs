@@ -24,7 +24,7 @@ use crate::people::{self, FaceAt, PeopleStatus, PersonFound};
 use crate::person;
 use crate::photo_codes::{self, CodeReport};
 use crate::preset_upload;
-use crate::presets::{self, PresetItem};
+use crate::presets::{self, PresetItem, XmpImport};
 use crate::project_settings::{self, ProjectSettings, ProjectSettingsPatch};
 use crate::retouch::{self, FramePatches, Region, Retouched};
 use crate::sidecar::{self, RestoreReport, SidecarCandidate};
@@ -887,14 +887,14 @@ pub async fn develop_write_sidecar(state: State<'_, AppState>, photo_id: PhotoId
 }
 
 /// Mở hộp thoại chọn 1 hoặc nhiều file preset Lightroom (`.xmp`) hoặc cả thư mục `.xmp`
-/// và nhập vào dự án hiện tại. Trả về số lượng preset đã nhập. Trừ khi tắt bằng `PA_PRESET_UPLOAD=0`, các file
-/// đã nhập được gửi lên server ở nền (`crate::preset_upload`).
+/// và nhập vào dự án hiện tại; `None` khi đóng hộp thoại mà không chọn gì. Trừ khi tắt bằng `PA_PRESET_UPLOAD=0`, các
+/// file đã nhập được gửi lên server ở nền (`crate::preset_upload`).
 #[tauri::command]
 pub async fn presets_import_xmp(
     app: AppHandle,
     state: State<'_, AppState>,
     folder_mode: bool,
-) -> Result<usize, String> {
+) -> Result<Option<XmpImport>, String> {
     let catalog = state.catalog().await?;
     let root = catalog.paths().root.clone();
     let upload_app = app.clone();
@@ -921,15 +921,14 @@ pub async fn presets_import_xmp(
     .map_err(|e| e.to_string())?;
 
     if paths.is_empty() {
-        return Ok(0);
+        return Ok(None);
     }
 
     let imported = tokio::task::spawn_blocking(move || presets::import_xmp_paths(&root, &paths))
         .await
         .map_err(|e| e.to_string())??;
-    let count = imported.len();
-    preset_upload::spawn_if_enabled(upload_app, imported);
-    Ok(count)
+    preset_upload::spawn_if_enabled(upload_app, imported.files.clone());
+    Ok(Some(imported))
 }
 
 /// Xếp một lô xuất ảnh hàng loạt (mỗi ảnh một job `pa-render` trên `pa-jobs`). Trả id lô.

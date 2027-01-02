@@ -1,4 +1,4 @@
-//! Kiểu lỗi của `pa-color` (đọc file `.cube`, kiểm tra recipe).
+//! Kiểu lỗi của `pa-color` (đọc file `.cube` và preset `.xmp`).
 
 use thiserror::Error;
 
@@ -9,8 +9,12 @@ pub enum ColorError {
     #[error("file LUT .cube không hợp lệ: {0}")]
     InvalidCubeLut(String),
 
-    /// Lỗi I/O khi đọc file LUT.
-    #[error("không đọc được file LUT: {0}")]
+    /// File `.xmp` không có thông số chỉnh màu nào của Lightroom / Camera Raw.
+    #[error("file .xmp không có thông số chỉnh màu của Lightroom")]
+    InvalidXmpPreset,
+
+    /// Lỗi I/O khi đọc file LUT hoặc preset.
+    #[error("không đọc được file: {0}")]
     Io(#[from] std::io::Error),
 }
 

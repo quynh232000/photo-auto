@@ -3,8 +3,9 @@
 
 use crate::curve::ToneCurveLut;
 use crate::error::{ColorError, Result};
+use crate::grade::Grade;
 use crate::oklch::apply_hsl_and_vibrance;
-use crate::recipe::EditRecipe;
+use crate::recipe::{BasicAdjust, EditRecipe};
 use rayon::prelude::*;
 use std::path::Path;
 
@@ -233,54 +234,64 @@ fn parse_triple(s: &str, line_no: usize) -> Result<[f32; 3]> {
     Ok([parse_one(it.next())?, parse_one(it.next())?, parse_one(it.next())?])
 }
 
-/// Áp trực tiếp các bước 7–10 lên một điểm ảnh ở không gian display Rec.709 gamma 2.4.
-pub fn eval_display_steps_7_to_10(
-    display_rgb: [f32; 3],
-    curve: &ToneCurveLut,
-    recipe: &EditRecipe,
-    creative_lut: Option<&Lut3D>,
-) -> [f32; 3] {
-    // Bước 7: Tone Curve trên Rec.709 gamma 2.4.
-    let mut c = [
-        curve.eval(display_rgb[0]),
-        curve.eval(display_rgb[1]),
-        curve.eval(display_rgb[2]),
-    ];
+/// Các bước 7–10 của một recipe, đã đổi sẵn từ các thanh trượt và đường cong.
+#[derive(Debug, Clone)]
+pub struct DisplaySteps<'a> {
+    /// Đường cong của từng kênh.
+    curves: [ToneCurveLut; 3],
+    /// Chỉnh màu theo vùng sáng tối, nếu có.
+    grade: Option<Grade>,
+    recipe: &'a EditRecipe,
+    creative_lut: Option<&'a Lut3D>,
+}
 
-    // Bước 8 & 9: đổi sang Rec.709 tuyến tính (gamma 2.4) → OkLCh → đổi lại gamma 1/2.4.
-    if !recipe.hsl.is_identity() || recipe.basic.vibrance != 0.0 || recipe.basic.saturation != 0.0 {
-        let lin = [
-            c[0].clamp(0.0, 1.0).powf(2.4),
-            c[1].clamp(0.0, 1.0).powf(2.4),
-            c[2].clamp(0.0, 1.0).powf(2.4),
-        ];
-        let out_lin = apply_hsl_and_vibrance(lin, &recipe.hsl, recipe.basic.vibrance, recipe.basic.saturation);
-        c = [
-            out_lin[0].clamp(0.0, 1.0).powf(1.0 / 2.4),
-            out_lin[1].clamp(0.0, 1.0).powf(1.0 / 2.4),
-            out_lin[2].clamp(0.0, 1.0).powf(1.0 / 2.4),
-        ];
-    }
-
-    // Bước 10: Creative 3D LUT (nội suy tứ diện), trộn theo `lut_ref.strength`.
-    if let (Some(lut), Some(lref)) = (creative_lut, &recipe.lut_ref) {
-        let strength = lref.strength.clamp(0.0, 1.0);
-        if strength > 0.0 {
-            let mapped = lut.sample_tetrahedral(c);
-            c = [
-                c[0] * (1.0 - strength) + mapped[0] * strength,
-                c[1] * (1.0 - strength) + mapped[1] * strength,
-                c[2] * (1.0 - strength) + mapped[2] * strength,
-            ];
+impl<'a> DisplaySteps<'a> {
+    /// Chuẩn bị các bước 7–10.
+    /// - `creative_lut`: LUT mà `recipe.lut_ref` trỏ tới, nếu có.
+    pub fn new(recipe: &'a EditRecipe, creative_lut: Option<&'a Lut3D>) -> Self {
+        Self {
+            curves: ToneCurveLut::channels(&recipe.tone_curve),
+            grade: Grade::new(&recipe.grade),
+            recipe,
+            creative_lut,
         }
     }
 
-    [c[0].clamp(0.0, 1.0), c[1].clamp(0.0, 1.0), c[2].clamp(0.0, 1.0)]
+    /// Tính trực tiếp, không qua LUT 65³, cho một màu Rec.709 gamma 2.4. Kết quả trong 0..=1.
+    pub fn eval(&self, display_rgb: [f32; 3]) -> [f32; 3] {
+        // Bước 7: Tone Curve trên Rec.709 gamma 2.4.
+        let mut c: [f32; 3] = std::array::from_fn(|i| self.curves[i].eval(display_rgb[i]));
+
+        // Bước 8, 9, 9a: đổi sang Rec.709 tuyến tính (gamma 2.4) → OkLCh → đổi lại gamma 1/2.4.
+        let BasicAdjust {
+            vibrance, saturation, ..
+        } = self.recipe.basic;
+        let hsl = &self.recipe.hsl;
+        if !hsl.is_identity() || vibrance != 0.0 || saturation != 0.0 || self.grade.is_some() {
+            let mut lin = c.map(|v| v.clamp(0.0, 1.0).powf(2.4));
+            lin = apply_hsl_and_vibrance(lin, hsl, vibrance, saturation);
+            if let Some(grade) = &self.grade {
+                lin = grade.apply(lin);
+            }
+            c = lin.map(|v| v.clamp(0.0, 1.0).powf(1.0 / 2.4));
+        }
+
+        // Bước 10: Creative 3D LUT (nội suy tứ diện), trộn theo `lut_ref.strength`.
+        if let (Some(lut), Some(lref)) = (self.creative_lut, &self.recipe.lut_ref) {
+            let strength = lref.strength.clamp(0.0, 1.0);
+            if strength > 0.0 {
+                let mapped = lut.sample_tetrahedral(c);
+                c = std::array::from_fn(|i| c[i] * (1.0 - strength) + mapped[i] * strength);
+            }
+        }
+
+        c.map(|v| v.clamp(0.0, 1.0))
+    }
 }
 
 /// Nướng các bước 7–10 thành LUT 3D 65³ bằng `rayon` (ADR-03).
 pub fn bake_display_lut(recipe: &EditRecipe, creative_lut: Option<&Lut3D>) -> Lut3D {
-    let curve = ToneCurveLut::from_curve(&recipe.tone_curve);
+    let steps = DisplaySteps::new(recipe, creative_lut);
     let size = BAKED_LUT_SIZE;
     let denom = (size - 1) as f32;
     let total = size * size * size;
@@ -292,7 +303,7 @@ pub fn bake_display_lut(recipe: &EditRecipe, creative_lut: Option<&Lut3D>) -> Lu
             let g = (idx / size) % size;
             let b = idx / (size * size);
             let rgb = [r as f32 / denom, g as f32 / denom, b as f32 / denom];
-            eval_display_steps_7_to_10(rgb, &curve, recipe, creative_lut)
+            steps.eval(rgb)
         })
         .collect();
 

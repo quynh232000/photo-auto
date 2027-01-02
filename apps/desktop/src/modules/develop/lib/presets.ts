@@ -4,14 +4,19 @@
  * `EditRecipe::apply_preset` ở Rust (05-pipeline-spec §3).
  */
 import {
+  type ColorGrade,
   defaultRecipe,
   type EditRecipe,
   effectsOf,
+  type GradeZone,
+  gradeOf,
   mergeEffects,
   NO_EFFECTS,
+  NO_GRADE,
   sampleToneCurve1024,
   type ToneCurve,
   withEffects,
+  withGrade,
 } from "@photo-auto/gl-pipeline";
 import type { PresetItem } from "../types";
 
@@ -19,7 +24,7 @@ import type { PresetItem } from "../types";
 type PresetLook = Pick<PresetItem, "id" | "recipe" | "includeWbExposure">;
 
 /** Những phần của recipe mà preset quản. */
-type Look = Pick<EditRecipe, "basic" | "tone_curve" | "hsl" | "lut_ref" | "effects">;
+type Look = Pick<EditRecipe, "basic" | "tone_curve" | "hsl" | "grade" | "lut_ref" | "effects">;
 
 /** Preset mà ảnh đang dùng. */
 export interface PresetInUse {
@@ -65,17 +70,38 @@ function fadedPoints(points: ToneCurve["points_rgb"], k: number): ToneCurve["poi
   return full.sort(byX).map(([x, y]) => [x, scaled(x + (y - x) * k, 1)]);
 }
 
+/** Đường cong nhạt bớt. Kênh không có đường riêng thì vẫn không có; ở mức 0 thì bỏ hết đường riêng. */
+function fadedCurve({ parametric, points_rgb, ...channels }: ToneCurve, k: number): ToneCurve {
+  const own = k === 0 ? [] : Object.entries(channels);
+  return {
+    parametric: scaled(parametric, k),
+    points_rgb: fadedPoints(points_rgb, k),
+    ...Object.fromEntries(own.map(([key, points]) => [key, fadedPoints(points, k)])),
+  };
+}
+
+/** Màu theo vùng nhạt bớt: chỉ giảm Đậm nhạt và Độ sáng, màu nào vẫn là màu đó. */
+function fadedGrade(grade: Readonly<ColorGrade>, k: number): Readonly<ColorGrade> {
+  if (k === 0) return NO_GRADE;
+  const zone = ({ h, s, l }: GradeZone) => ({ h, ...scaled({ s, l }, k) });
+  return {
+    ...grade,
+    shadows: zone(grade.shadows),
+    midtones: zone(grade.midtones),
+    highlights: zone(grade.highlights),
+    global: zone(grade.global),
+  };
+}
+
 /** Phần màu của preset ở một độ đậm: 1 là nguyên vẹn, 0 là như ô Gốc. */
 function faded(look: Look, strength: number): Look {
   if (strength === 1) return look;
   const { basic, tone_curve, hsl, lut_ref } = look;
   return {
     basic: scaled(basic, strength),
-    tone_curve: {
-      parametric: scaled(tone_curve.parametric, strength),
-      points_rgb: fadedPoints(tone_curve.points_rgb, strength),
-    },
+    tone_curve: fadedCurve(tone_curve, strength),
     hsl: scaled(hsl, strength),
+    grade: fadedGrade(gradeOf(look), strength),
     // Ở mức 0 vẫn giữ LUT, để kéo lên lại không phải chờ đọc file.
     lut_ref: lut_ref && { ...lut_ref, strength: scaled(lut_ref.strength, strength) },
     effects: scaled(effectsOf(look), strength),
@@ -93,7 +119,7 @@ export function applyPreset(recipe: EditRecipe, preset: PresetLook, strength = 1
   const look = faded(preset.recipe, strength);
   const { exposure, temp_offset, tint_offset } = recipe.basic;
   return {
-    ...withEffects(recipe, mergeEffects(look, recipe)),
+    ...withGrade(withEffects(recipe, mergeEffects(look, recipe)), gradeOf(look)),
     basic: preset.includeWbExposure
       ? look.basic
       : { ...look.basic, exposure, temp_offset, tint_offset },
@@ -124,6 +150,7 @@ const sameLook = (a: EditRecipe, b: EditRecipe) =>
   sameValues(a.basic, b.basic) &&
   sameValues(a.hsl, b.hsl) &&
   sameValues(a.tone_curve, b.tone_curve) &&
+  sameValues(gradeOf(a), gradeOf(b)) &&
   sameValues(a.lut_ref, b.lut_ref) &&
   sameValues(effectsOf(a), effectsOf(b));
 
@@ -139,15 +166,16 @@ export const canFade = (preset: PresetLook) =>
 const strengthOf = ({ preset_ref: ref }: EditRecipe, { id }: PresetLook) =>
   ref?.id === id ? Math.round(ref.strength * 100) / 100 : 1;
 
-/** Số nào đang đúng bằng `from` thì chuyển sang `to`; số khác `from` là người dùng đã tự chỉnh nên giữ nguyên. */
+/**
+ * Số nào đang đúng bằng `from` thì chuyển sang `to`; số khác `from` là người dùng đã tự chỉnh nên giữ nguyên. Phần có
+ * thể thiếu, như đường cong của một kênh, thì thiếu cũng tính là một giá trị.
+ */
 function follow<T>(now: T, from: T, to: T): T {
   if (sameValues(now, from)) return to;
   if (typeof now !== "object" || now === null || Array.isArray(now)) return now;
-  const entries = Object.entries(now).map(([key, value]) => [
-    key,
-    follow(value, from[key as keyof T], to[key as keyof T]),
-  ]);
-  return Object.fromEntries(entries) as T;
+  const keys = Object.keys({ ...now, ...to }) as Array<keyof T>;
+  const entries = keys.map((key) => [key, follow(now[key], from[key], to[key])]);
+  return Object.fromEntries(entries.filter(([, value]) => value !== undefined)) as T;
 }
 
 /**
@@ -164,8 +192,10 @@ export function setPresetStrength(
 ): EditRecipe {
   const from = applyPreset(recipe, preset, strengthOf(recipe, preset));
   const to = applyPreset(recipe, preset, strength);
+  const effects = follow(effectsOf(recipe), effectsOf(from), effectsOf(to));
+  const grade = follow(gradeOf(recipe), gradeOf(from), gradeOf(to));
   return {
-    ...withEffects(to, follow(effectsOf(recipe), effectsOf(from), effectsOf(to))),
+    ...withGrade(withEffects(to, effects), grade),
     basic: follow(recipe.basic, from.basic, to.basic),
     tone_curve: follow(recipe.tone_curve, from.tone_curve, to.tone_curve),
     hsl: follow(recipe.hsl, from.hsl, to.hsl),

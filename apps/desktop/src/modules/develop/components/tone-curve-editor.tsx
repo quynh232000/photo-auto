@@ -1,26 +1,33 @@
 /**
  * @module modules/develop/components/tone-curve-editor
- * Trình sửa Tone Curve dạng điểm (SVG): vẽ đường cong thật lấy mẫu từ `sampleToneCurve1024`
- * (cùng hàm GPU dùng, nên khớp với ảnh), nền là histogram độ sáng.
+ * Trình sửa một đường cong dạng điểm (SVG), của chung hay của một kênh màu: vẽ đường cong thật lấy mẫu từ
+ * `sampleToneCurve1024` (cùng hàm GPU dùng, nên khớp với ảnh), nền là histogram.
  * Nhấp lên vùng đồ thị để thêm điểm, kéo để di chuyển, nhấp đúp vào điểm để xoá.
  * Hai điểm đầu/cuối chỉ di chuyển theo trục dọc.
  */
 import { sampleToneCurve1024, type ToneCurve } from "@photo-auto/gl-pipeline";
 import { type PointerEvent, useMemo, useRef, useState } from "react";
 
+/** Các điểm `[x, y]` của một đường cong, trong `[0, 1]`. */
+export type CurvePoints = ToneCurve["points_rgb"];
+
 /** Thuộc tính của {@link ToneCurveEditor}. */
 export interface ToneCurveEditorProps {
-  /** Đường cong hiện tại trong recipe. */
+  /** Đường cong cần vẽ: các điểm ở `points_rgb`, cộng phần của các thanh trượt tham số. */
   curve: ToneCurve;
-  /** Histogram độ sáng chuẩn hoá `[0, 1]` để vẽ nền (có thể `null`). */
-  luma: Float32Array | null;
+  /** Tên đường cong, cho trình đọc màn hình. */
+  label: string;
+  /** Màu nét vẽ. */
+  color: string;
+  /** Histogram chuẩn hoá `[0, 1]` để vẽ nền (có thể `null`). */
+  histogram: Float32Array | null;
   /**
    * Gọi khi danh sách điểm thay đổi.
    * @param points các điểm `[x, y]` trong `[0, 1]`, đã sắp theo `x`
    * @param commit `true` khi bắt đầu một thao tác mới (ghi mốc Undo)
    * @param label nhãn thao tác cho lịch sử
    */
-  onChange: (points: Array<[number, number]>, commit: boolean, label: string) => void;
+  onChange: (points: CurvePoints, commit: boolean, label: string) => void;
 }
 
 /** Kích thước hệ toạ độ SVG (đơn vị viewBox). */
@@ -36,7 +43,7 @@ function clamp01(v: number): number {
 }
 
 /** Danh sách điểm hợp lệ, đã sắp theo `x` (tối thiểu hai điểm đầu/cuối). */
-function normalizedPoints(curve: ToneCurve): Array<[number, number]> {
+function normalizedPoints(curve: ToneCurve): CurvePoints {
   const pts = curve.points_rgb
     .map(([x, y]): [number, number] => [clamp01(x), clamp01(y)])
     .sort((a, b) => a[0] - b[0]);
@@ -49,7 +56,13 @@ function normalizedPoints(curve: ToneCurve): Array<[number, number]> {
 }
 
 /** Trình sửa đường cong tông màu dạng điểm. */
-export function ToneCurveEditor({ curve, luma, onChange }: ToneCurveEditorProps) {
+export function ToneCurveEditor({
+  curve,
+  label,
+  color,
+  histogram,
+  onChange,
+}: ToneCurveEditorProps) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [dragIdx, setDragIdx] = useState<number | null>(null);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
@@ -70,17 +83,17 @@ export function ToneCurveEditor({ curve, luma, onChange }: ToneCurveEditorProps)
   }, [samples]);
 
   const histPath = useMemo(() => {
-    if (!luma || luma.length < 2) return null;
-    const n = luma.length;
+    if (!histogram || histogram.length < 2) return null;
+    const n = histogram.length;
     const parts = [`M0 ${SIZE}`];
     for (let i = 0; i < n; i++) {
       const x = (i / (n - 1)) * SIZE;
-      const y = SIZE - (luma[i] ?? 0) * SIZE * 0.9;
+      const y = SIZE - (histogram[i] ?? 0) * SIZE * 0.9;
       parts.push(`L${x.toFixed(1)} ${y.toFixed(1)}`);
     }
     parts.push(`L${SIZE} ${SIZE} Z`);
     return parts.join(" ");
-  }, [luma]);
+  }, [histogram]);
 
   /** Đổi toạ độ chuột sang toạ độ chuẩn hoá `[0, 1]` (y hướng lên). */
   const toLocal = (e: PointerEvent): [number, number] => {
@@ -107,7 +120,7 @@ export function ToneCurveEditor({ curve, luma, onChange }: ToneCurveEditorProps)
   };
 
   /** Di chuyển điểm `idx` tới `(x, y)`, giữ thứ tự và cố định `x` của hai đầu mút. */
-  const movePoint = (idx: number, x: number, y: number): Array<[number, number]> => {
+  const movePoint = (idx: number, x: number, y: number): CurvePoints => {
     const next = points.map((p): [number, number] => [p[0], p[1]]);
     const last = next.length - 1;
     let nx = x;
@@ -191,14 +204,14 @@ export function ToneCurveEditor({ curve, luma, onChange }: ToneCurveEditorProps)
               : "cursor-crosshair"
         }`}
         role="img"
-        aria-label="Đường cong sáng tối"
+        aria-label={label}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerLeave={() => dragIdx === null && setHoverIdx(null)}
         onDoubleClick={handleDoubleClick}
       >
-        {histPath && <path d={histPath} fill="rgba(255,255,255,0.06)" />}
+        {histPath && <path d={histPath} fill={color} fillOpacity={0.07} />}
         {[0.25, 0.5, 0.75].map((t) => (
           <g key={t} stroke="#2b2b2b" strokeWidth={1}>
             <line x1={t * SIZE} y1={0} x2={t * SIZE} y2={SIZE} />
@@ -214,7 +227,7 @@ export function ToneCurveEditor({ curve, luma, onChange }: ToneCurveEditorProps)
           strokeWidth={1}
           strokeDasharray="4 4"
         />
-        <path d={curvePath} fill="none" stroke="#e5e5e5" strokeWidth={1.6} />
+        <path d={curvePath} fill="none" stroke={color} strokeWidth={1.6} />
         {points.map(([px, py], i) => (
           <circle
             // biome-ignore lint/suspicious/noArrayIndexKey: điểm curve không có định danh riêng, thứ tự theo x là ổn định
@@ -223,7 +236,7 @@ export function ToneCurveEditor({ curve, luma, onChange }: ToneCurveEditorProps)
             cy={(1 - py) * SIZE}
             r={i === active ? 5.5 : 4.5}
             fill={i === active ? "#ffffff" : "#1b1b1b"}
-            stroke="#e5e5e5"
+            stroke={color}
             strokeWidth={1.4}
           />
         ))}

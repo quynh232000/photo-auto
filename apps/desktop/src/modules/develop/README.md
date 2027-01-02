@@ -1,6 +1,6 @@
 # modules/develop
 
-Module Develop (chỉnh màu không phá huỷ real-time, Phase 1): tải ảnh làm việc `RGBA16F` từ `FrameServer` (ADR-09), render qua `@photo-auto/gl-pipeline` (WebGL2 + LUT 65³ nướng trên GPU), cung cấp thanh trượt Ánh sáng và Màu sắc, nút Tự động (`A`), lấy màu trắng (`I`), Đường cong sáng tối, Từng màu (HSL 8 kênh), bộ màu `.cube`, cắt & xoay (`R`), xoá vật thể (`Q`), bóp eo (`W`), so sánh Trước/Sau (`\`), hoàn tác (`Ctrl+Z`) và lưu lịch sử vào `pa-catalog`.
+Module Develop (chỉnh màu không phá huỷ real-time, Phase 1): tải ảnh làm việc `RGBA16F` từ `FrameServer` (ADR-09), render qua `@photo-auto/gl-pipeline` (WebGL2 + LUT 65³ nướng trên GPU), cung cấp thanh trượt Ánh sáng và Màu sắc, nút Tự động (`A`), lấy màu trắng (`I`), Đường cong sáng tối, Từng màu (HSL 8 kênh), màu riêng cho vùng tối và vùng sáng, bộ màu `.cube`, cắt & xoay (`R`), xoá vật thể (`Q`), bóp eo (`W`), so sánh Trước/Sau (`\`), hoàn tác (`Ctrl+Z`) và lưu lịch sử vào `pa-catalog`.
 
 ## Bố cục
 
@@ -10,7 +10,7 @@ Panel phải xếp theo thứ tự hay dùng:
 
 1. Luôn hiện ở trên: Histogram, thông số chụp và hàng nút **Cắt**, **Xoá vật**, **Bóp eo**, **Từng vùng**. Bấm nút nào thì mục của công cụ đó hiện ra ngay bên dưới, xong thì mất.
 2. **Ánh sáng** (nút Tự động), **Màu sắc** (nút Lấy màu trắng), **Da**, **Hiệu ứng** (Độ trong, Khử nhiễu, Viền ảnh, Hạt phim), **Cân theo cảnh**.
-3. Thu gọn sẵn: **Đường cong sáng tối** (Tone Curve), **Từng màu** (HSL), **Bộ màu có sẵn** (LUT `.cube`).
+3. Thu gọn sẵn: **Đường cong sáng tối** (Tone Curve: chung, đỏ, lục, lam, thanh trượt), **Từng màu** (HSL), **Màu vùng tối, vùng sáng** (Color Grading), **Bộ màu có sẵn** (LUT `.cube`).
 
 Mục nào đang mở hay đóng được nhớ trên máy (localStorage `pa.develop.sections.v1`). Rê chuột vào tên thanh trượt để xem nó làm gì.
 
@@ -36,6 +36,13 @@ Công cụ Cắt & Xoay: kéo cạnh/góc để đổi khung (`Shift` giữ tỉ
 - Preset của người dùng đứng trước, dưới là preset **có sẵn** (`builtin_looks` ở `crates/pa-color/src/looks.rs`, Thư viện cũng áp được hàng loạt). Ô **Gốc** bỏ màu của preset. Preset có sẵn không đụng tới phơi sáng và cân bằng trắng.
 - Các ô vẽ trên GPU của vùng xem (`GlColorPipeline.renderThumbnail`), từng ô một, chỉ những ô đang nhìn thấy. Ảnh đứng yên 200 ms mới vẽ lại; kéo thanh trượt mà preset quản thì không phải vẽ lại.
 - Nút xoá (chỉ ở preset của người dùng) phải bấm hai lần, vì xoá không hoàn tác được.
+- **Nhập `.xmp` của Lightroom:** báo số preset mới, số preset cũ được cập nhật, file không phải preset, và những phần app chưa làm được kèm số preset có phần đó. Preset đọc thiếu cũng ghi tên phần thiếu ở lời giải thích khi rê chuột. Nhập lại một thư mục thì preset cũ được thay số tại chỗ ([05 §3](../../../../../docs/design/05-pipeline-spec.md#3-editrecipe--schema)).
+
+## Màu vùng tối, vùng sáng
+
+- Bốn vòng màu: **Tối**, **Giữa**, **Sáng**, **Cả ảnh**. Kéo trong vòng để chọn màu: hướng là màu, càng xa tâm càng đậm; nhấp đúp để bỏ màu. Khoảng cách tỉ lệ với căn bậc hai của độ đậm, vì mức hay dùng là 5–30.
+- Ba thanh bên dưới (Màu, Đậm nhạt, Độ sáng) chỉnh tiếp vòng đang chọn. **Pha trộn** và **Cân bằng** mờ đi khi chưa vùng nào đổi màu, vì lúc đó chúng không có tác dụng.
+- Các số cùng nghĩa với Color Grading của Lightroom. Công thức và sai số ở [05 §2.3](../../../../../docs/design/05-pipeline-spec.md#23-màu-theo-vùng-sáng-tối). Mọi số ở mặc định thì recipe không có trường `grade`.
 
 ## Tự động và Lấy màu trắng
 
@@ -89,11 +96,12 @@ Module này import `engine` (dải nhắc chuyển nền màu) và `skin-batch` 
 | Đường dẫn | Vai trò |
 | --- | --- |
 | `index.ts` | Public API: xuất `DevelopWorkspace`, `DEVELOP_SHORTCUTS`, `CROP_SHORTCUTS`, `RETOUCH_SHORTCUTS`, `WAIST_SHORTCUTS`, `LOCAL_SHORTCUTS`, `developKeys` |
-| `types/index.ts` | Kiểu DTO từ Rust (`FrameDescriptor`, `RetouchReply`, `StoredRecipe`, `HistoryEntry`, `LoadedCubeLut`, `PresetItem`) |
+| `types/index.ts` | Kiểu DTO từ Rust (`FrameDescriptor`, `RetouchReply`, `StoredRecipe`, `HistoryEntry`, `LoadedCubeLut`, `PresetItem`, `XmpImport`) |
 | `api/develop.keys.ts` | Khoá React Query của module `develop` |
 | `api/develop.api.ts` | Hàm gọi lệnh Tauri (`develop_*`, gồm `prepareSkinMap`, `preparePersonMask`, `retouch`) qua `@/core/ipc` |
 | `store/develop.store.ts` | State UI cục bộ (Zustand): `recipe` đang chỉnh, `beforeMode`, LUT đang nạp (+ lỗi nạp LUT), ngăn xếp Undo/Redo, trạng thái bản đồ da của ảnh đang mở, trạng thái công cụ Cắt (`cropMode`, tỉ lệ khoá, lưới, vùng cắt lúc mở để Huỷ), công cụ Xoá vật thể (`retouchMode`, cỡ cọ, vùng đang chọn), Chỉnh từng vùng (`localMode`, vùng đang chọn, cọ đang cầm) và Lấy màu trắng (`whiteMode`, `readScene` do canvas cung cấp) |
 | `lib/presets.ts` | Áp preset lên recipe (cùng quy tắc với Rust), đổi độ đậm, nhận ra preset đang dùng |
+| `lib/xmp-report.ts` | Lời báo kết quả nhập preset Lightroom, tên các phần app chưa làm được |
 | `lib/auto-edit.ts` | Nút Tự động và Lấy màu trắng: đọc ảnh đang mở, tính giá trị, ghi vào recipe |
 | `lib/retouch-geometry.ts` | Hình học cọ xoá: cỡ cọ, làm gọn nét, nhận ra nét khoanh kín, đổi giữa ảnh và khung đang hiện |
 | `lib/waist-geometry.ts` | Hình học đường eo: đổi giữa recipe và ảnh, dời đường, vẽ vùng ảnh hưởng |
@@ -134,7 +142,11 @@ Module này import `engine` (dải nhắc chuyển nền màu) và `skin-batch` 
 | `components/tool-strip.tsx` | Hàng nút Cắt, Xoá vật, Bóp eo, Từng vùng |
 | `components/white-picker.tsx` | Lớp phủ khi đang lấy màu trắng: lời nhắc, nhận cú bấm trên ảnh |
 | `components/compare-split.tsx` | Thanh quét Trước/Sau chồng lên ảnh: kéo tay hoặc tự động quét qua lại, ảnh "Trước" chụp sẵn một lần mỗi ảnh |
-| `components/tone-curve-editor.tsx` | Trình sửa Tone Curve dạng điểm (SVG): thêm/kéo/xoá điểm, vẽ đường cong bằng `sampleToneCurve1024` |
+| `components/curve-section.tsx` | Mục "Đường cong sáng tối": đường chung, đường riêng của đỏ, lục, lam, bốn thanh trượt; đặt lại riêng từng đường |
+| `components/tone-curve-editor.tsx` | Trình sửa một đường cong dạng điểm (SVG): thêm/kéo/xoá điểm, vẽ đường cong bằng `sampleToneCurve1024` |
+| `components/grade-section.tsx` | Mục "Màu vùng tối, vùng sáng": bốn vòng màu và các thanh trượt của vùng đang chọn |
+| `components/color-wheel.tsx` | Vòng màu kéo được: hướng là màu, khoảng cách tới tâm là độ đậm |
+| `components/segmented-tabs.tsx` | Hàng nút chọn một (Đường cong sáng tối, Từng màu) |
 | `components/scene-section.tsx` | Mục "Cân theo cảnh": mức đang bù, độ mạnh riêng, áp cho cả cảnh; ẩn khi ảnh không thuộc cảnh nào |
 | `components/skin-people-picker.tsx` | Hàng ảnh đại diện để chọn người cần chỉnh da |
 | `components/skin-overlay.tsx` | Vòng quanh từng khuôn mặt trên ảnh, bấm để chọn người |

@@ -37,9 +37,9 @@
 //! - `report.json`: kết quả so sánh (do lệnh `compare` ghi)
 
 use pa_color::{
-    ColorPipeline, Denoise, EditRecipe, Effects, Grain, HslBand, LocalAdjust, LocalArea, LocalShape, LocalStroke,
-    Lut3D, LutRef, NOMINAL_BASELINE_EV, PersonMask, SRGB_TO_REC2020, SkinFace, SkinMap, SkinPerson, SkinTone, ToneMask,
-    delta_e_srgb, luminance_row, mul_vec, srgb_to_linear,
+    ColorGrade, ColorPipeline, Denoise, EditRecipe, Effects, GradeZone, Grain, HslBand, LocalAdjust, LocalArea,
+    LocalShape, LocalStroke, Lut3D, LutRef, NOMINAL_BASELINE_EV, PersonMask, SRGB_TO_REC2020, SkinFace, SkinMap,
+    SkinPerson, SkinTone, ToneMask, delta_e_srgb, luminance_row, mul_vec, srgb_to_linear,
 };
 use serde_json::{Value, json};
 use std::fs;
@@ -410,6 +410,7 @@ fn cases() -> Vec<Case> {
     ];
     list.push(Case::new("skin-people", r));
 
+    list.extend(grade_cases());
     list.extend(local_cases());
     list.extend(effect_cases());
 
@@ -443,6 +444,72 @@ fn cases() -> Vec<Case> {
 
     list.extend(old);
     list
+}
+
+/// Các ca của màu theo vùng sáng tối và đường cong từng kênh: mức hay dùng, mức mạnh nhất, rồi cùng các bước khác.
+fn grade_cases() -> Vec<Case> {
+    let case = |name: &str, grade: ColorGrade| {
+        let recipe = EditRecipe {
+            grade,
+            ..EditRecipe::default()
+        };
+        Case::new(name, recipe)
+    };
+    let zone = |h, s, l| GradeZone { h, s, l };
+    let split = ColorGrade {
+        shadows: zone(215.0, 35.0, 0.0),
+        highlights: zone(42.0, 30.0, 0.0),
+        ..ColorGrade::default()
+    };
+    let extreme = ColorGrade {
+        shadows: zone(265.0, 100.0, 100.0),
+        midtones: zone(150.0, 100.0, -100.0),
+        highlights: zone(15.0, 100.0, -100.0),
+        global: zone(330.0, 60.0, 40.0),
+        blending: 0.0,
+        balance: -60.0,
+    };
+    let lightness = ColorGrade {
+        shadows: zone(0.0, 0.0, 70.0),
+        midtones: zone(0.0, 0.0, -50.0),
+        highlights: zone(0.0, 0.0, 80.0),
+        global: zone(0.0, 0.0, -20.0),
+        blending: 100.0,
+        balance: 45.0,
+    };
+    let mut curves = Case::new("curves-rgb", EditRecipe::default());
+    let tone = &mut curves.recipe.tone_curve;
+    tone.parametric.d = -30.0;
+    tone.points_rgb = vec![[0.0, 0.05], [0.5, 0.55], [1.0, 1.0]];
+    tone.points_red = vec![[0.0, 0.0], [0.3, 0.22], [0.75, 0.82], [1.0, 1.0]];
+    tone.points_green = vec![[0.0, 0.06], [1.0, 0.95]];
+    tone.points_blue = vec![[0.0, 0.18], [0.5, 0.47], [1.0, 0.86]];
+    // Ảnh đen trắng nhuộm màu, kèm HSL và LUT sáng tạo: thứ tự các bước phải như nhau.
+    let mut all = case(
+        "grade-all",
+        ColorGrade {
+            midtones: zone(30.0, 20.0, 15.0),
+            ..split
+        },
+    );
+    let recipe = &mut all.recipe;
+    recipe.tone_curve = curves.recipe.tone_curve.clone();
+    recipe.hsl.orange.l = 30.0;
+    recipe.basic.saturation = -60.0;
+    recipe.lut_ref = Some(LutRef {
+        hash: "golden:warm-film".to_owned(),
+        name: "warm-film".to_owned(),
+        strength: 0.6,
+        ..LutRef::default()
+    });
+    all.lut = Some(("warm-film", warm_film_lut()));
+    vec![
+        case("grade-split", split),
+        case("grade-max", extreme),
+        case("grade-lightness", lightness),
+        curves,
+        all,
+    ]
 }
 
 /// Mask người giả lập: một hình bầu dục mép mềm ở giữa ảnh.

@@ -83,11 +83,20 @@ const float PI = 3.14159265358979323846;
 const int BAKED_SIZE = 65;
 const int CURVE_LEN = 1024;
 
+// Đường cong của kênh đỏ, lục, lam.
 uniform sampler2D uCurveTex;
 uniform vec3 uHsl[8];
 uniform int uHslActive;
 uniform float uVibrance;
 uniform float uSaturation;
+// Màu kéo về của vùng tối, giữa, sáng, đã nhân độ mạnh; độ mạnh ở .a.
+uniform vec4 uGradeTint[3];
+// Độ sáng -1..1 của vùng tối, giữa, sáng: của từng vùng, rồi của cả ảnh.
+uniform vec3 uGradeLight[2];
+// Khoảng mức xám mà vùng tối tắt dần, rồi khoảng mà vùng sáng hiện dần.
+uniform vec4 uGradeEdges;
+// Số mũ của mức xám, theo Cân bằng; 0 = không chỉnh màu theo vùng.
+uniform float uGradeExponent;
 uniform sampler2D uCreativeLut;
 uniform int uCreativeLutSize;
 uniform float uCreativeLutStrength;
@@ -96,12 +105,12 @@ out vec4 fragColor;
 
 ${TETRAHEDRAL_GLSL}
 
-float evalCurve(float x) {
+float evalCurve(float x, int channel) {
   float t = clamp(x, 0.0, 1.0) * float(CURVE_LEN - 1);
   int i = min(int(floor(t)), CURVE_LEN - 2);
   float frac = t - float(i);
-  float a = texelFetch(uCurveTex, ivec2(i, 0), 0).r;
-  float b = texelFetch(uCurveTex, ivec2(i + 1, 0), 0).r;
+  float a = texelFetch(uCurveTex, ivec2(i, 0), 0)[channel];
+  float b = texelFetch(uCurveTex, ivec2(i + 1, 0), 0)[channel];
   return mix(a, b, frac);
 }
 
@@ -138,6 +147,62 @@ float angleDiffDeg(float a, float b) {
   return d;
 }
 
+float srgbEncode(float v) {
+  float x = clamp(v, 0.0, 1.0);
+  return x <= 0.0031308 ? x * 12.92 : 1.055 * pow(x, 1.0 / 2.4) - 0.055;
+}
+
+// Rec.709 tuyến tính <-> ba màu gốc của ProPhoto, trắng D65 (viết theo cột).
+const mat3 REC709_TO_WIDE = mat3(
+  0.52928957, 0.09835972, 0.01687612,
+  0.33011767, 0.87347668, 0.11765874,
+  0.14059277, 0.02816360, 0.86546514
+);
+const mat3 WIDE_TO_REC709 = mat3(
+   2.03430247, -0.22880092, -0.00856268,
+  -0.72750914,  1.23171469, -0.15326379,
+  -0.30679333, -0.00291377,  1.16182647
+);
+
+// Trọng số của vùng tối, giữa, sáng tại một mức xám; tổng bằng 1.
+vec3 gradeWeights(float tone) {
+  float t = pow(tone, uGradeExponent);
+  float shadows = 1.0 - smoothstep(uGradeEdges.x, uGradeEdges.y, t);
+  float highlights = smoothstep(uGradeEdges.z, uGradeEdges.w, t);
+  return vec3(shadows, 1.0 - shadows - highlights, highlights);
+}
+
+// Màu và độ sáng theo vùng, trên Rec.709 tuyến tính (khớp crates/pa-color/src/grade.rs, cùng hằng số).
+vec3 applyGrade(vec3 lin) {
+  float lightness = clamp(linearRec709ToOklab(lin).x, 0.0, 1.0);
+  float gray = lightness * lightness * lightness;
+
+  // Độ sáng: lần lượt từng vùng, rồi cả ảnh.
+  float gain = 1.0;
+  float lift = 0.0;
+  for (int i = 0; i < 6; i++) {
+    int zone = i % 3;
+    float tone = srgbEncode(gray * gain + lift);
+    float amount = uGradeLight[i / 3][zone] * gradeWeights(tone)[zone];
+    float up = max(amount, 0.0);
+    vec2 change = vec2(1.0, 0.0);
+    if (zone == 0) change = vec2(1.0 + 0.95 * amount, 0.006 * up);
+    else if (zone == 1) change = vec2(1.0 + 0.75 * (1.0 - tone) * amount, 0.0);
+    else if (amount > 0.0) change = vec2(1.0 - 0.9 * amount, 0.9 * amount);
+    else change = vec2(1.0 + 0.25 * amount, 0.0);
+    gain *= change.x;
+    lift = lift * change.x + change.y;
+  }
+
+  // Màu: kéo về phía màu đã chọn, theo vùng của mức xám lúc đầu.
+  float tone = srgbEncode(gray * gain + lift);
+  vec3 w = gradeWeights(srgbEncode(gray));
+  vec4 tint = w.x * uGradeTint[0] + w.y * uGradeTint[1] + w.z * uGradeTint[2];
+  vec3 pull = 1.0 + (1.0 - tone) * (tint.rgb - tint.a * tone);
+  vec3 wide = REC709_TO_WIDE * (lin * gain + lift) * max(pull, 0.0);
+  return clamp(WIDE_TO_REC709 * wide, 0.0, 1.0);
+}
+
 void main() {
   ivec2 px = ivec2(gl_FragCoord.xy);
   int bIdx = px.x / BAKED_SIZE;
@@ -147,7 +212,7 @@ void main() {
   vec3 c = vec3(float(rIdx), float(gIdx), float(bIdx)) / denom;
 
   // Bước 7: Tone Curve trên Rec.709 gamma 2.4.
-  c = vec3(evalCurve(c.r), evalCurve(c.g), evalCurve(c.b));
+  c = vec3(evalCurve(c.r, 0), evalCurve(c.g, 1), evalCurve(c.b, 2));
 
   // Bước 8 & 9: HSL 8 dải + Vibrance/Saturation trong OkLCh.
   if (uHslActive != 0 || uVibrance != 0.0 || uSaturation != 0.0) {
@@ -197,6 +262,11 @@ void main() {
 
     vec3 outLin = clamp(oklabToLinearRec709(vec3(L, C * cos(hRad), C * sin(hRad))), 0.0, 1.0);
     c = pow(outLin, vec3(1.0 / 2.4));
+  }
+
+  // Bước 9a: màu riêng cho từng vùng sáng tối.
+  if (uGradeExponent > 0.0) {
+    c = pow(applyGrade(pow(clamp(c, 0.0, 1.0), vec3(2.4))), vec3(1.0 / 2.4));
   }
 
   // Bước 10: Creative 3D LUT (nội suy tứ diện).

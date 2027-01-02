@@ -70,10 +70,12 @@ P7 Body reshape                                                       ███�
     - **Panel dễ dùng hơn (2027-01-01):** Cắt, Xoá vật, Bóp eo gom vào một hàng nút; Ánh sáng lên đầu, tên mục dễ hiểu hơn, mục ít dùng thu gọn sẵn. Nút Tự động (`A`) và Lấy màu trắng (`I`) chỉ tính giá trị cho các thanh trượt có sẵn, pipeline màu không đổi.
     - **Chỉnh từng vùng (2027-01-02):** công cụ `M`: chỉnh riêng Người, Nền, dải chuyển, vùng tròn hoặc chỗ tô cọ; AI tìm người, cọ thêm bớt. Dán chỉnh sửa mang theo vùng Người, Nền. Công thức và số đo ở [05 §2.1](./05-pipeline-spec.md#21-chỉnh-từng-vùng). Golden nay 50 ca, đều đạt (mean ≤ 0,005, P99 ≤ 0,199).
     - **Hiệu ứng (2027-01-02):** Độ trong, khử nhiễu, viền ảnh, hạt phim; đi theo preset (trừ khử nhiễu) và đọc được từ preset `.xmp`. Công thức và số đo ở [05 §2.2](./05-pipeline-spec.md#22-hiệu-ứng-cả-ảnh).
+    - **Màu theo vùng và đường cong từng kênh (2027-01-02):** bốn vòng màu cho vùng tối, vùng giữa, vùng sáng và cả ảnh, như Color Grading của Lightroom; đường cong riêng cho đỏ, lục, lam. Công thức, nguồn hiệu chỉnh và sai số ở [05 §2.3](./05-pipeline-spec.md#23-màu-theo-vùng-sáng-tối). Golden nay 74 ca, đều đạt (mean ≤ 0,009, P99 ≤ 0,411).
   - Preset: tạo từ ảnh hiện tại, nhập `.cube`, áp hàng loạt.
     - **Preset trực quan (2027-01-02):** mỗi preset là một ô ảnh nhỏ của ảnh đang mở, rê chuột để xem thử trên ảnh lớn. Kèm 10 ô có sẵn (Gốc và 9 bộ màu, `crates/pa-color/src/looks.rs`); màu chỉnh bằng mắt trên vài ảnh mẫu, chưa hiệu chỉnh với photographer.
     - **Đổi phím tắt (2027-01-02):** bảng phím tắt (`?`) có thêm tìm kiếm và chế độ đổi phím: gỡ, thêm, báo trùng, về mặc định. Mặc định giữ nguyên bộ phím cũ; chỉ lưu phần đã đổi, trên máy (`localStorage`). Lệnh khai báo một lần ở `lib/shortcuts.ts` của module, xem [hotkeys](../../apps/desktop/src/core/hotkeys/README.md). Chưa có xuất/nhập bộ phím.
     - **Độ đậm của preset (2027-01-02):** kéo 0–100% để giảm bớt preset đang dùng mà không mất các thanh đã tự chỉnh; mỗi ảnh nhớ preset và độ đậm của nó (`recipe.preset_ref`). Công thức ở [05 §3](./05-pipeline-spec.md#3-editrecipe--schema).
+    - **Đọc preset Lightroom đủ hơn (2027-01-02):** thêm Color Grading, Split Toning, đường cong từng kênh, tỉ lệ đen trắng; đường cong được đổi sang trục của app và khớp cách Adobe nối điểm trong khoảng một mức sáng. Phần chưa làm được (Calibration, Dehaze, profile màu…) được báo tên; nhập lại thì cập nhật preset cũ. Chưa đối chiếu với preset thật và ảnh xuất từ Lightroom. Xem [05 §3](./05-pipeline-spec.md#3-editrecipe--schema).
   - `.pa.json` sidecar (tuỳ chọn), golden-image test trong CI.
     - **Sidecar xong (2026-12-20):** công tắc "Tự ghi .pa.json" theo dự án ở Cài đặt (bảng `project_setting`, migration 0004); khi bật, lưu recipe và áp preset hàng loạt đều ghi lại sidecar. Nhập xong, Thư viện hỏi khôi phục cho ảnh chưa có recipe mà có sidecar; catalog luôn thắng (ADR-04).
     - **Golden-image test xong (2026-12-14):** `pnpm test:golden` (`crates/pa-color/examples/golden.rs` + `packages/gl-pipeline/golden/run-gpu.mjs`), job `golden` trong CI (Chrome headless + SwiftShader). Ảnh test 384×256 sinh bằng thuật toán, 11 recipe (WB, EV, contrast, curve, HSL, vibrance/sat, LUT sáng tạo, tổ hợp cực đoan). Máy dev (i5-10300H, Intel UHD qua ANGLE D3D11, và SwiftShader): mọi ca đạt, ΔE2000 mean ≤ 0,003, P99 = 0, max ≤ 1,14 (ngưỡng ADR-03: mean ≤ 0,5, P99 ≤ 1,5).
@@ -167,7 +169,7 @@ P7 Body reshape                                                       ███�
 
 ### Phase 8+ — Mở rộng (chưa lên lịch)
 - Generative Fill qua cloud proxy có tính credit.
-- Nhập preset Lightroom `.xmp` (chuyển tham số gần đúng).
+- Nhập preset Lightroom `.xmp`: đã có từ Phase 1; còn thiếu Calibration, Dehaze, Texture, Point Color và profile màu.
 - Đẩy ảnh đã xuất lên **Framory** (section theo thư mục/cụm cảnh).
 - Gom theo người (face clustering), điểm biểu cảm.
 - Preset studio đồng bộ, chợ preset.
