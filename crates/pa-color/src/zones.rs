@@ -49,6 +49,13 @@ const SHADOWS_EV: f32 = 2.0;
 /// Khoảng chuyển của trọng số Shadows (EV so với xám trung tính): 1 ở đầu thấp, 0 ở đầu cao.
 const SHADOWS_RANGE: [f32; 2] = [-4.5, 0.5];
 
+/// Độ trong ở +100 kéo chi tiết rộng thêm, ở −100 thu hẹp lại, chừng này phần.
+const CLARITY_GAIN: [f32; 2] = [0.7, 0.6];
+/// Chi tiết lệch khỏi nền chừng này EV thì mức kéo còn một nửa, để cạnh mạnh không bị gắt.
+const CLARITY_SOFT: f32 = 2.0;
+/// Khoảng chuyển của trọng số Độ trong (EV so với xám trung tính): tắt ở vùng gần đen, nơi chi tiết chủ yếu là nhiễu.
+const CLARITY_RANGE: [f32; 2] = [-7.0, -3.0];
+
 /// Mức đổi sáng tối đa của Whites khi thanh trượt ở ±100 (EV).
 const WHITES_EV: f32 = 1.25;
 /// Khoảng chuyển của trọng số Whites (EV so với xám trung tính): 0 ở đầu thấp, 1 ở đầu cao.
@@ -343,7 +350,7 @@ fn box_mean(src: &[f32], w: usize, h: usize, radius: usize) -> Vec<f32> {
     out
 }
 
-/// Phép Highlights / Shadows đã chuẩn bị cho một recipe và một không gian đầu vào.
+/// Phép Highlights / Shadows và Độ trong đã chuẩn bị cho một recipe và một không gian đầu vào.
 #[derive(Debug, Clone, Copy)]
 pub struct LocalTone {
     /// Hàng luminance trong không gian đầu vào (xem [`luminance_row`]).
@@ -354,16 +361,18 @@ pub struct LocalTone {
     highlights: f32,
     /// Mức đổi sáng của Shadows ở trọng số 1 (EV, có dấu).
     shadows: f32,
+    /// Phần chi tiết cộng thêm (dương) hoặc bớt đi (âm).
+    clarity: f32,
 }
 
 impl LocalTone {
-    /// Chuẩn bị phép cục bộ; `None` khi cả hai thanh trượt bằng 0 (không cần mask, không tốn gì).
+    /// Chuẩn bị phép cục bộ; `None` khi cả ba thanh trượt bằng 0 (không cần mask, không tốn gì).
     ///
-    /// - `highlights`, `shadows`: −100..=100.
+    /// - `highlights`, `shadows`, `clarity`: −100..=100.
     /// - `ev`: phơi sáng hiệu dụng của bước 3 (EV).
     /// - `input_to_rec2020`: ma trận từ không gian của điểm ảnh đưa vào [`Self::apply`] sang Rec.2020.
-    pub(crate) fn new(highlights: f32, shadows: f32, ev: f32, input_to_rec2020: &Mat3) -> Option<Self> {
-        if highlights == 0.0 && shadows == 0.0 {
+    pub(crate) fn new([highlights, shadows, clarity]: [f32; 3], ev: f32, input_to_rec2020: &Mat3) -> Option<Self> {
+        if [highlights, shadows, clarity] == [0.0; 3] {
             return None;
         }
         Some(Self {
@@ -371,6 +380,7 @@ impl LocalTone {
             offset: ev - LOG2_MID_GRAY,
             highlights: highlights / 100.0 * HIGHLIGHTS_EV,
             shadows: shadows / 100.0 * SHADOWS_EV,
+            clarity: clarity / 100.0 * CLARITY_GAIN[usize::from(clarity < 0.0)],
         })
     }
 
@@ -386,6 +396,13 @@ impl LocalTone {
     #[inline(always)]
     fn delta(&self, x: f32) -> f32 {
         self.highlights * smoothstep(HIGHLIGHTS_RANGE, x) + self.shadows * (1.0 - smoothstep(SHADOWS_RANGE, x))
+    }
+
+    /// Độ đổi sáng (EV) của Độ trong cho một điểm lệch `detail` EV so với nền sáng `x` của nó. Giữ đúng thứ tự sáng tối
+    /// của các điểm cạnh nhau.
+    #[inline(always)]
+    fn sharpen(&self, detail: f32, x: f32) -> f32 {
+        self.clarity * detail * (CLARITY_SOFT / (CLARITY_SOFT + detail.abs())) * smoothstep(CLARITY_RANGE, x)
     }
 
     /// Nhân hệ số sáng cục bộ vào `px` tại chỗ.
@@ -443,8 +460,10 @@ impl LocalTone {
         }
         let mut gain = [0.0f32; LANES];
         for ((g, y), c) in gain.iter_mut().zip(&y).zip(coeffs) {
-            let base = c[0] * log2_fast(y.max(MIN_LUMINANCE)) + c[1] + self.offset;
-            *g = exp2_fast(self.delta(base));
+            let log_y = log2_fast(y.max(MIN_LUMINANCE));
+            let base = c[0] * log_y + c[1];
+            let x = base + self.offset;
+            *g = exp2_fast(self.delta(x) + self.sharpen(log_y - base, x));
         }
         for (p, g) in px.iter_mut().zip(&gain) {
             p[0] *= g;
@@ -544,7 +563,7 @@ mod tests {
     const IDENTITY: Mat3 = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 
     fn tone(highlights: f32, shadows: f32, ev: f32) -> LocalTone {
-        LocalTone::new(highlights, shadows, ev, &IDENTITY).expect("có chỉnh")
+        LocalTone::new([highlights, shadows, 0.0], ev, &IDENTITY).expect("có chỉnh")
     }
 
     /// Hệ số sáng tại một điểm xám `y` với hệ số mask cho trước.
@@ -552,6 +571,26 @@ mod tests {
         let mut px = [[y; 3]];
         t.apply(&mut px, &[coeffs]);
         px[0][0] / y
+    }
+
+    /// Độ trong kéo điểm sáng hơn nền lên và điểm tối hơn nền xuống, giữ nguyên chính nền đó, không đảo thứ tự.
+    #[test]
+    fn clarity_stretches_detail_around_the_base() {
+        // Nền cố định ở mức xám trung tính.
+        let base = [0.0, LOG2_MID_GRAY];
+        for (clarity, wider) in [(100.0, true), (-100.0, false)] {
+            let t = LocalTone::new([0.0, 0.0, clarity], 0.0, &IDENTITY).expect("có chỉnh");
+            assert!((gain(&t, 0.18, base) - 1.0).abs() < 1e-5);
+            assert_eq!(gain(&t, 0.25, base) > 1.0, wider);
+            assert_eq!(gain(&t, 0.12, base) < 1.0, wider);
+            let steps: Vec<f32> = (-60..60)
+                .map(|i| 0.18 * (i as f32 * 0.1).exp2())
+                .map(|y| y * gain(&t, y, base))
+                .collect();
+            assert!(steps.windows(2).all(|w| w[1] > w[0]));
+            // Vùng gần đen không bị đụng tới.
+            assert!((gain(&t, 0.0005, [0.0, -12.0]) - 1.0).abs() < 1e-5);
+        }
     }
 
     #[test]
@@ -568,7 +607,7 @@ mod tests {
 
     #[test]
     fn zero_sliders_need_no_local_pass() {
-        assert!(LocalTone::new(0.0, 0.0, 1.0, &IDENTITY).is_none());
+        assert!(LocalTone::new([0.0; 3], 1.0, &IDENTITY).is_none());
     }
 
     /// Không đảo tông: vùng sáng hơn trước khi chỉnh vẫn sáng hơn sau khi chỉnh, ở mọi tổ hợp.

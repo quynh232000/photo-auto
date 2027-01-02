@@ -2,7 +2,7 @@
  * @module modules/develop/components/develop-controls
  * Panel phải của Develop (bảng công cụ chỉnh màu). Đứng yên ở trên: histogram, thông số chụp và hàng nút công cụ
  * ({@link ToolStrip}). Phần cuộn: tuỳ chọn của công cụ đang mở, rồi những gì hay dùng nhất trước: Ánh sáng (kèm nút Tự
- * động), Màu sắc (kèm ống hút cân bằng trắng), Da ({@link SkinSection}), Cân theo cảnh. Ba mục nâng cao (Đường cong sáng
+ * động), Màu sắc (kèm ống hút cân bằng trắng), Da ({@link SkinSection}), Hiệu ứng ({@link EffectsSection}), Cân theo cảnh. Ba mục nâng cao (Đường cong sáng
  * tối, Từng màu, Bộ màu `.cube`) đóng sẵn. Chân panel có nút đặt lại toàn bộ.
  * Preset và Lịch sử nằm ở panel trái ({@link DevelopLeftPanel}).
  */
@@ -30,6 +30,7 @@ import type { DevelopPhoto } from "../types";
 import { BaseInfo } from "./base-info";
 import { CollapsibleSection } from "./collapsible-section";
 import { CropPanel } from "./crop-panel";
+import { EffectsSection } from "./effects-section";
 import { HistogramChart } from "./histogram-chart";
 import { LocalPanel } from "./local-panel";
 import { RetouchPanel } from "./retouch-panel";
@@ -235,6 +236,7 @@ export function DevelopControls({
     hslModified ||
     recipe.lut_ref !== null ||
     hasSkinRetouch(recipe) ||
+    recipe.effects !== undefined ||
     retouchOf(recipe).length > 0 ||
     localOf(recipe).length > 0;
 
@@ -386,6 +388,9 @@ export function DevelopControls({
           onApplyToMany={onApplySkin}
           onApplyToPerson={onApplyPersonSkin}
         />
+
+        {/* ── Hiệu ứng ── */}
+        <EffectsSection recipe={recipe} onCommitStart={startEdit} onEdit={applyEdit} />
 
         {/* ── Cân theo cảnh (chỉ khi ảnh thuộc một cảnh) ── */}
         <SceneSection

@@ -134,6 +134,7 @@ fn shown(grid: &LinearGrid, engine: Engine, baseline_ev: f32) -> RgbImage {
         grid.rgb.as_flattened(),
         &ToneMask::neutral(),
         None,
+        None,
         &mut out,
     );
     RgbImage::from_raw(grid.width as u32, grid.height as u32, out).expect("đủ điểm ảnh")

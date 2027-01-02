@@ -18,6 +18,13 @@
 
 import type { ScenePixels } from "./auto";
 import { cropUvMatrix } from "./crop";
+import {
+  clarityGain,
+  computeDenoise,
+  computeGrain,
+  computeVignette,
+  DENOISE_OFFSETS,
+} from "./effects";
 import { computeLocalUniforms, StrokeLayer, strokeGridSize } from "./local";
 import {
   BAKED_LUT_SIZE,
@@ -115,6 +122,8 @@ export interface GpuImage {
   readonly skinPlace: SkinPlace | null;
   /** Texture mask người (dành cho pipeline); `null` = chưa có, vùng người và nền chưa có tác dụng. */
   readonly person: WebGLTexture | null;
+  /** Ảnh làm việc từ file gốc. Ảnh thu nhỏ và hình tạm từ JPEG đã hết nhiễu sẵn nên không khử nhiễu. */
+  readonly raw: boolean;
   /** Nét cọ của các vùng chỉnh riêng (dành cho pipeline), dựng khi vẽ lần đầu. */
   readonly strokes: StrokeTexture | null;
   /** Mask của ảnh khi chưa xoá vật nào, để trả lại (dành cho pipeline). */
@@ -134,12 +143,14 @@ function newSlot(
   height: number,
   baselineEv: number,
   texture: WebGLTexture,
+  raw: boolean,
 ): ImageSlot {
   return {
     width,
     height,
     baselineEv,
     texture,
+    raw,
     mask: null,
     skin: null,
     skinPlace: null,
@@ -336,7 +347,7 @@ export class GlColorPipeline {
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     gl.texImage2D(gl.TEXTURE_2D, 0, internal, width, height, 0, format, type, data);
     if (internal === gl.RGBA16F) this.addMipmaps();
-    const slot = newSlot(width, height, baselineEv, texture);
+    const slot = newSlot(width, height, baselineEv, texture, internal === gl.RGBA16F);
     slot.toneMask = toneMask;
     this.setMask(slot, toneMask);
     return slot;
@@ -378,7 +389,7 @@ export class GlColorPipeline {
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y, width, rows, format, type, data, y * rowValues);
     }
     if (internal === gl.RGBA16F) this.addMipmaps();
-    const slot = newSlot(width, height, baselineEv, texture);
+    const slot = newSlot(width, height, baselineEv, texture, internal === gl.RGBA16F);
     slot.toneMask = toneMask;
     this.setMask(slot, toneMask);
     return slot;
@@ -446,7 +457,7 @@ export class GlColorPipeline {
     gl.deleteTexture(display);
     gl.bindTexture(gl.TEXTURE_2D, texture);
     this.addMipmaps();
-    return newSlot(width, height, baselineEv, texture);
+    return newSlot(width, height, baselineEv, texture, false);
   }
 
   /**
@@ -856,10 +867,25 @@ export class GlColorPipeline {
       gl.uniform4fv(gl.getUniformLocation(prog, "uLocalKind"), local.kind);
       gl.uniform4fv(gl.getUniformLocation(prog, "uLocalShape"), local.shape);
       gl.uniform4fv(gl.getUniformLocation(prog, "uLocalAmount"), local.amount);
-      gl.uniform2f(gl.getUniformLocation(prog, "uLocalAspect"), ...local.aspect);
-      gl.uniform1f(gl.getUniformLocation(prog, "uLocalWhite"), local.white);
       gl.uniform1i(gl.getUniformLocation(prog, "uLocalShown"), local.shown);
     }
+    gl.uniform2f(gl.getUniformLocation(prog, "uLocalAspect"), ...local.aspect);
+    gl.uniform1f(gl.getUniformLocation(prog, "uLocalWhite"), local.white);
+    const vignette = computeVignette(recipe, local.aspect);
+    gl.uniform3f(gl.getUniformLocation(prog, "uVignette"), ...vignette.place);
+    gl.uniformMatrix2fv(gl.getUniformLocation(prog, "uVignetteFrame"), false, vignette.frame);
+    gl.uniform1f(gl.getUniformLocation(prog, "uClarity"), clarityGain(recipe));
+    const denoise = computeDenoise(recipe, image.width, image.height);
+    const [inLuma, inColor] = image.raw ? denoise.inverse : [0, 0];
+    gl.uniform2f(gl.getUniformLocation(prog, "uDenoise"), inLuma, inColor);
+    gl.uniform2f(gl.getUniformLocation(prog, "uDenoiseStep"), ...denoise.step);
+    gl.uniform3fv(gl.getUniformLocation(prog, "uDenoiseTap"), DENOISE_OFFSETS);
+    const [ux = 1, uy = 0] = this.uvXform;
+    const zoom = Math.hypot(ux * image.width, uy * image.height) / width;
+    gl.uniform3f(
+      gl.getUniformLocation(prog, "uGrain"),
+      ...computeGrain(recipe, image.width, image.height, zoom),
+    );
     gl.uniform2f(gl.getUniformLocation(prog, "uLocalEv"), zones.highlights, zones.shadows);
     gl.uniform1f(gl.getUniformLocation(prog, "uEv"), zones.ev);
     gl.uniform3f(gl.getUniformLocation(prog, "uEndpoints"), zones.whites, zones.lift, zones.crush);

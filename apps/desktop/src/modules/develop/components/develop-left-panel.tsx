@@ -4,6 +4,7 @@
  * ảnh hiện tại, nhập `.xmp` Lightroom, xoá) và Lịch sử chỉnh sửa (nhấp để quay về một mốc).
  * Chân panel có Sao chép / Dán chỉnh sửa. Danh sách ảnh để chuyển ảnh nằm ở filmstrip dưới.
  */
+import { mergeEffects, withEffects } from "@photo-auto/gl-pipeline";
 import { useState } from "react";
 import { useDevelopStore } from "../store/develop.store";
 import type { HistoryEntry, PresetItem } from "../types";
@@ -74,7 +75,7 @@ export function DevelopLeftPanel({
     setLastApplied(pr.id);
     updateRecipe(
       (prev) => ({
-        ...prev,
+        ...withEffects(prev, mergeEffects(pr.recipe, prev)),
         basic: pr.includeWbExposure
           ? { ...pr.recipe.basic }
           : {

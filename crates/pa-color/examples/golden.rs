@@ -37,9 +37,9 @@
 //! - `report.json`: kết quả so sánh (do lệnh `compare` ghi)
 
 use pa_color::{
-    ColorPipeline, EditRecipe, HslBand, LocalAdjust, LocalArea, LocalShape, LocalStroke, Lut3D, LutRef,
-    NOMINAL_BASELINE_EV, PersonMask, SRGB_TO_REC2020, SkinFace, SkinMap, SkinPerson, SkinTone, ToneMask, delta_e_srgb,
-    luminance_row, mul_vec, srgb_to_linear,
+    ColorPipeline, Denoise, EditRecipe, Effects, Grain, HslBand, LocalAdjust, LocalArea, LocalShape, LocalStroke,
+    Lut3D, LutRef, NOMINAL_BASELINE_EV, PersonMask, SRGB_TO_REC2020, SkinFace, SkinMap, SkinPerson, SkinTone, ToneMask,
+    delta_e_srgb, luminance_row, mul_vec, srgb_to_linear,
 };
 use serde_json::{Value, json};
 use std::fs;
@@ -144,6 +144,14 @@ fn export(dir: &Path) -> Result<(), String> {
         let pipe = ColorPipeline::build(&case.recipe, case.baseline_ev, case.lut.as_ref().map(|(_, l)| l));
         let mut out = vec![0u8; input_f32.len()];
         let mut pixels = input_f32.clone();
+        if let Some(denoise) = Denoise::new(&case.recipe, WIDTH.max(HEIGHT)) {
+            let clean = denoise.run(WIDTH, HEIGHT, |x, y| {
+                std::array::from_fn(|c| input_f32[(y * WIDTH + x) * 3 + c])
+            });
+            for (i, px) in pixels.as_chunks_mut::<3>().0.iter_mut().enumerate() {
+                *px = clean.at(i % WIDTH, i / WIDTH);
+            }
+        }
         if let Some(tone) = SkinTone::new(&case.recipe.skin, Some(&skin)) {
             for (i, px) in pixels.as_chunks_mut::<3>().0.iter_mut().enumerate() {
                 let (x, y) = ((i % WIDTH) as f32 + 0.5, (i / WIDTH) as f32 + 0.5);
@@ -151,7 +159,8 @@ fn export(dir: &Path) -> Result<(), String> {
             }
         }
         let areas = LocalAdjust::new(&case.recipe, case.baseline_ev, Some(&person), (WIDTH, HEIGHT));
-        pipe.process_image_u8(WIDTH, &pixels, &mask, areas.as_ref(), &mut out);
+        let grain = Grain::new(&case.recipe, (WIDTH, HEIGHT));
+        pipe.process_image_u8(WIDTH, &pixels, &mask, areas.as_ref(), grain.as_ref(), &mut out);
         write(&dir.join("cpu").join(format!("{}.rgb", case.name)), &out)?;
 
         let lut_file = if let Some((lut_name, lut)) = &case.lut {
@@ -402,6 +411,7 @@ fn cases() -> Vec<Case> {
     list.push(Case::new("skin-people", r));
 
     list.extend(local_cases());
+    list.extend(effect_cases());
 
     // Recipe đã lưu ở engine 1 phải vẽ như cũ ở cả hai bên.
     let old: Vec<Case> = list
@@ -533,6 +543,36 @@ fn local_cases() -> Vec<Case> {
         case("local-linear", vec![sky]),
         case("local-radial", vec![round]),
         case("local-brush", vec![brush]),
+        all,
+    ]
+}
+
+/// Các ca của phần hiệu ứng: từng hiệu ứng ở mức mạnh nhất, rồi cả bốn cùng lúc với các bước khác.
+fn effect_cases() -> Vec<Case> {
+    let case = |name: &str, effects: Effects| {
+        let recipe = EditRecipe {
+            effects,
+            ..EditRecipe::default()
+        };
+        Case::new(name, recipe)
+    };
+    let fx = |clarity, vignette, grain, denoise| Effects {
+        clarity,
+        vignette,
+        grain,
+        denoise,
+    };
+    let mut all = case("effects-all", fx(40.0, -60.0, 50.0, 50.0));
+    let basic = &mut all.recipe.basic;
+    (basic.exposure, basic.temp_offset, basic.contrast) = (0.5, 500.0, 15.0);
+    (basic.highlights, basic.shadows) = (-40.0, 30.0);
+    vec![
+        case("clarity-max", fx(100.0, 0.0, 0.0, 0.0)),
+        case("clarity-min", fx(-100.0, 0.0, 0.0, 0.0)),
+        case("vignette-dark", fx(0.0, -100.0, 0.0, 0.0)),
+        case("vignette-light", fx(0.0, 100.0, 0.0, 0.0)),
+        case("grain", fx(0.0, 0.0, 100.0, 0.0)),
+        case("denoise", fx(0.0, 0.0, 0.0, 100.0)),
         all,
     ]
 }

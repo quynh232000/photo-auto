@@ -17,8 +17,8 @@ use crate::normalize::combine;
 use crate::proxy::Proxy;
 use pa_catalog::{PhotoId, Scene, ScenePhoto};
 use pa_color::{
-    ColorPipeline, EditRecipe, Lut3D, Mat3, NormalizeAdjust, PipelineCache, REC2020_TO_XYZ, SkinRetouch, ToneMask,
-    luminance_row, srgb_to_lab,
+    ColorPipeline, EditRecipe, Effects, Lut3D, Mat3, NormalizeAdjust, PipelineCache, REC2020_TO_XYZ, SkinRetouch,
+    ToneMask, luminance_row, srgb_to_lab,
 };
 use pa_normalize::SkinSample;
 use rayon::prelude::*;
@@ -253,6 +253,11 @@ fn forgive_corrections(issues: &mut Vec<ToneIssue>, usual: [f32; 3], own: [f32; 
 /// Recipe chỉ còn phần làm đổi sáng và màu của cả ảnh: bỏ cắt, làm da, xoá vật thể, chỉnh từng vùng.
 fn visible(r: &EditRecipe) -> EditRecipe {
     EditRecipe {
+        // Viền, hạt phim và khử nhiễu không làm lệch tông màu chung.
+        effects: Effects {
+            clarity: r.effects.clarity,
+            ..Effects::default()
+        },
         skin: SkinRetouch::default(),
         retouch_ops: Vec::new(),
         local: Vec::new(),

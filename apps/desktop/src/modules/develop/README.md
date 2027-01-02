@@ -9,7 +9,7 @@ Theo các app chỉnh ảnh chuyên nghiệp: Toolbar trên cùng; panel trái (
 Panel phải xếp theo thứ tự hay dùng:
 
 1. Luôn hiện ở trên: Histogram, thông số chụp và hàng nút **Cắt**, **Xoá vật**, **Bóp eo**, **Từng vùng**. Bấm nút nào thì mục của công cụ đó hiện ra ngay bên dưới, xong thì mất.
-2. **Ánh sáng** (nút Tự động), **Màu sắc** (nút Lấy màu trắng), **Da**, **Cân theo cảnh**.
+2. **Ánh sáng** (nút Tự động), **Màu sắc** (nút Lấy màu trắng), **Da**, **Hiệu ứng** (Độ trong, Khử nhiễu, Viền ảnh, Hạt phim), **Cân theo cảnh**.
 3. Thu gọn sẵn: **Đường cong sáng tối** (Tone Curve), **Từng màu** (HSL), **Bộ màu có sẵn** (LUT `.cube`).
 
 Mục nào đang mở hay đóng được nhớ trên máy (localStorage `pa.develop.sections.v1`). Rê chuột vào tên thanh trượt để xem nó làm gì.
@@ -125,6 +125,7 @@ Module này import `engine` (dải nhắc chuyển nền màu) và `skin-batch` 
 | `components/scene-section.tsx` | Mục "Cân theo cảnh": mức đang bù, độ mạnh riêng, áp cho cả cảnh; ẩn khi ảnh không thuộc cảnh nào |
 | `components/skin-people-picker.tsx` | Hàng ảnh đại diện để chọn người cần chỉnh da |
 | `components/skin-overlay.tsx` | Vòng quanh từng khuôn mặt trên ảnh, bấm để chọn người |
+| `components/effects-section.tsx` | Mục "Hiệu ứng": Độ trong, Khử nhiễu, Viền ảnh, Hạt phim; nhắc phóng ảnh tới 100% khi đang khử nhiễu |
 | `components/skin-section.tsx` | Mục "Da": hai thanh Làm mịn và Đều màu; tìm vùng da khi rê chuột vào mục hoặc khi recipe cần, báo đang tìm / không có mặt / lỗi kèm nút thử lại; chỉnh chung hoặc từng người; nút áp cho nhiều ảnh |
 | `components/collapsible-section.tsx` | Mục thu gọn dùng chung cho hai panel, có nút đặt lại mục; có `id` thì nhớ đang mở hay đóng |
 | `components/histogram-chart.tsx` | Biểu đồ Histogram RGB + Luma (SVG) cập nhật trực tiếp từ WebGL2 |

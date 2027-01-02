@@ -176,7 +176,10 @@ try {
           pipeline.deleteImage(image);
           return out;
         });
-        const formatDiff = px.reduce((sum, v, i) => sum + Math.abs(v - packed[i]), 0) / px.length;
+        // Ảnh thu nhỏ (RGB9E5) cố ý không khử nhiễu.
+        const formatDiff = recipe.effects?.denoise
+          ? 0
+          : px.reduce((sum, v, i) => sum + Math.abs(v - packed[i]), 0) / px.length;
         // readPixels trả hàng dưới cùng trước: lật lại cho hàng trên cùng đứng trước.
         const out = new Uint8Array(px.length);
         const stride = width * 4;

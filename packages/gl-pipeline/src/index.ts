@@ -4,6 +4,7 @@
  */
 export { type AutoTone, autoTone, averageAt, type ScenePixels } from "./auto";
 export { cropOutputSize, cropUvMatrix, FULL_CROP, isIdentityCrop } from "./crop";
+export { effectsOf, mergeEffects, NO_EFFECTS, needsToneMask, withEffects } from "./effects";
 export { GlColorPipeline, type GpuImage, type HistogramData } from "./gl-pipeline";
 export { isLocalActive, localOf, needsPersonMask } from "./local";
 export {
@@ -25,6 +26,7 @@ export {
   type CropRect,
   defaultRecipe,
   type EditRecipe,
+  type Effects,
   ENGINE_VERSION,
   type HslAdjust,
   type HslBand,

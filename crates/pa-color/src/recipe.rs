@@ -355,6 +355,27 @@ impl LocalArea {
     }
 }
 
+/// Hiệu ứng cả ảnh (05-pipeline-spec §2.2). Mọi số bằng 0 là tắt.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Effects {
+    /// Độ trong (-100..=100): làm rõ hoặc làm mềm chi tiết nhỏ mà không đổi sáng tối của từng mảng lớn.
+    pub clarity: f32,
+    /// Viền ảnh (-100..=100): âm là tối dần ra bốn góc, dương là sáng dần. Theo khung đã cắt.
+    pub vignette: f32,
+    /// Hạt phim (0..=100).
+    pub grain: f32,
+    /// Khử nhiễu (0..=100). Tuỳ từng ảnh chụp nên không nằm trong preset.
+    pub denoise: f32,
+}
+
+impl Effects {
+    /// `true` khi không có hiệu ứng nào.
+    pub fn is_off(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// Tham chiếu một file LUT 3D sáng tạo (`.cube`, bước 10).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -428,6 +449,9 @@ pub struct EditRecipe {
     pub hsl: HslAdjust,
     /// LUT sáng tạo nếu có.
     pub lut_ref: Option<LutRef>,
+    /// Độ trong, viền ảnh, hạt phim, khử nhiễu.
+    #[serde(skip_serializing_if = "Effects::is_off")]
+    pub effects: Effects,
     /// Làm mịn da và đều màu da.
     pub skin: SkinRetouch,
     /// Các vật đã xoá và các lần bóp eo. Vị trí chỉ đúng với chính ảnh này nên không theo preset hay sao chép chỉnh sửa.
@@ -451,6 +475,7 @@ impl Default for EditRecipe {
             tone_curve: ToneCurve::default(),
             hsl: HslAdjust::default(),
             lut_ref: None,
+            effects: Effects::default(),
             skin: SkinRetouch::default(),
             retouch_ops: Vec::new(),
             local: Vec::new(),
@@ -542,6 +567,8 @@ impl EditRecipe {
     /// không đụng `engine_version`, `normalize`, `skin`, `retouch_ops` và `crop`; giữ `exposure`/`temp_offset`/`tint_offset`
     /// trừ khi `include_wb_exposure = true`.
     ///
+    /// Khử nhiễu chỉ đổi khi nguồn có khử nhiễu (sao chép từ ảnh khác), vì preset không mang theo mức này.
+    ///
     /// Trong `local`, chỉ các vùng Người và Nền chưa tô cọ là mang sang được, vì mỗi ảnh tự tìm người của nó. Chúng thay
     /// cho các vùng cùng loại đang có; nguồn không có vùng nào như vậy (mọi preset) thì `local` giữ nguyên.
     pub fn apply_preset(&mut self, preset: &EditRecipe, include_wb_exposure: bool) {
@@ -558,6 +585,11 @@ impl EditRecipe {
         self.tone_curve = preset.tone_curve.clone();
         self.hsl = preset.hsl.clone();
         self.lut_ref = preset.lut_ref.clone();
+        let denoise = self.effects.denoise;
+        self.effects = preset.effects;
+        if self.effects.denoise == 0.0 {
+            self.effects.denoise = denoise;
+        }
 
         let portable = |a: &LocalArea| a.shape == LocalShape::Person && a.strokes.is_empty();
         let active = preset.local_areas().iter().filter(|a| portable(a) && a.is_active());
@@ -667,6 +699,30 @@ mod tests {
             even: 5.0,
         });
         assert_eq!((skin.level().even, skin.people.len()), (5.0, 2));
+    }
+
+    /// Recipe không dùng hiệu ứng lưu y như trước; preset thay các hiệu ứng nhưng giữ mức khử nhiễu của ảnh.
+    #[test]
+    fn effects_are_optional_and_presets_keep_denoise() {
+        let mut recipe = EditRecipe::default();
+        assert!(serde_json::to_value(&recipe).unwrap().get("effects").is_none());
+        recipe.effects.denoise = 40.0;
+        recipe.effects.grain = 10.0;
+        let json = serde_json::to_string(&recipe).unwrap();
+        assert_eq!(serde_json::from_str::<EditRecipe>(&json).unwrap(), recipe);
+        let mut preset = EditRecipe::default();
+        preset.effects.vignette = -20.0;
+        recipe.apply_preset(&preset, false);
+        let Effects {
+            vignette,
+            grain,
+            denoise,
+            ..
+        } = recipe.effects;
+        assert_eq!((vignette, grain, denoise), (-20.0, 0.0, 40.0));
+        preset.effects.denoise = 15.0;
+        recipe.apply_preset(&preset, false);
+        assert_eq!(recipe.effects.denoise, 15.0);
     }
 
     /// Các vật đã xoá lưu đúng dạng JSON của 05 §3, recipe cũ không có vẫn đọc được, preset không đụng tới.

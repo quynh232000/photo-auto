@@ -211,7 +211,7 @@ void main() {
 
 /**
  * Bước 4 (khớp `crates/pa-color/src/zones.rs`, cùng hằng số):
- * - `localGain`: hệ số sáng cục bộ của Highlights / Shadows từ mask guided filter và luminance của
+ * - `localGain`: hệ số sáng cục bộ của Highlights / Shadows và Độ trong từ mask guided filter và luminance của
  *   chính điểm ảnh **trước** WB; nội suy song tuyến tự viết để trùng với bản CPU.
  * - `endpoints`: Whites / Blacks theo từng kênh.
  */
@@ -223,6 +223,8 @@ const float MIN_LUMINANCE = 1.0 / 16384.0;
 uniform sampler2D uToneMask;
 // (Highlights, Shadows): mức đổi sáng ở trọng số 1 (EV, có dấu).
 uniform vec2 uLocalEv;
+// Độ trong: phần chi tiết cộng thêm (dương) hoặc bớt đi (âm).
+uniform float uClarity;
 // Tổng phơi sáng (EV), gồm nền của ảnh.
 uniform float uEv;
 // (Whites EV, nâng điểm đen, hạ điểm đen).
@@ -240,8 +242,11 @@ float localGain(vec3 rgbIn, vec2 uv) {
   vec2 c11 = texelFetch(uToneMask, i1, 0).rg;
   vec2 ab = mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
   float y = max(dot(REC2020_LUMA, rgbIn), MIN_LUMINANCE);
-  float x = ab.x * log2(y) + ab.y + uEv - LOG2_MID_GRAY;
-  return exp2(uLocalEv.x * smoothstep(-0.5, 3.0, x) + uLocalEv.y * (1.0 - smoothstep(-4.5, 0.5, x)));
+  float base = ab.x * log2(y) + ab.y;
+  float x = base + uEv - LOG2_MID_GRAY;
+  float detail = log2(y) - base;
+  float clarity = uClarity * detail * (2.0 / (2.0 + abs(detail))) * smoothstep(-7.0, -3.0, x);
+  return exp2(uLocalEv.x * smoothstep(-0.5, 3.0, x) + uLocalEv.y * (1.0 - smoothstep(-4.5, 0.5, x)) + clarity);
 }
 
 float endpoints(float x) {
@@ -324,6 +329,9 @@ uniform vec4 uLocalAmount[${MAX_LOCAL_AREAS}];
 uniform vec2 uLocalAspect;
 // Mức sáng mà phép làm sáng không đẩy quá.
 uniform float uLocalWhite;
+// Viền ảnh: (mức đổi sáng ở góc khung EV, tâm khung), và phép đổi sang toạ độ khung.
+uniform vec3 uVignette;
+uniform mat2 uVignetteFrame;
 // Vùng tô đỏ cho người dùng thấy, -1 = không.
 uniform int uLocalShown;
 uniform sampler2D uPersonMask;
@@ -348,6 +356,10 @@ float localWeight(int i, vec2 uv) {
     w = max(w * s.x, s.y);
   }
   return w;
+}
+
+float vignetteEv(vec2 p) {
+  return uVignette.x * smoothstep(0.3, 1.0, length(uVignetteFrame * (p - uVignette.yz)));
 }
 
 // Màu tô vùng đang chọn.
@@ -378,6 +390,84 @@ vec3 localAdjust(vec3 c, vec4 amount) {
 }
 `;
 
+/** Số điểm lấy mẫu của phép khử nhiễu, không gồm điểm giữa. Khớp `taps` ở `crates/pa-color/src/effects.rs`. */
+export const DENOISE_TAPS = 40;
+
+/** Khử nhiễu và hạt phim (khớp `crates/pa-color/src/effects.rs`, cùng hằng số). */
+const EFFECTS_GLSL = `
+// Nghịch đảo bình phương ngưỡng (sáng, màu); 0 = tắt.
+uniform vec2 uDenoise;
+uniform vec2 uDenoiseStep;
+// (x, y, trọng số); 24 điểm đầu dùng cho cả sáng và màu.
+uniform vec3 uDenoiseTap[${DENOISE_TAPS}];
+// (biên độ, đổi UV sang ô hạt).
+uniform vec3 uGrain;
+
+// (sáng, đỏ − lục, lam − lục) trong miền căn bậc hai có dấu.
+vec3 splitRoot(vec3 c) {
+  vec3 e = sign(c) * sqrt(abs(c));
+  return vec3(dot(e, vec3(0.25, 0.5, 0.25)), e.r - e.g, e.b - e.g);
+}
+
+vec3 joinRoot(vec3 s) {
+  float g = s.x - 0.25 * (s.y + s.z);
+  vec3 e = vec3(g + s.y, g, g + s.z);
+  return e * abs(e);
+}
+
+vec3 denoise(vec3 rgb, sampler2D image, vec2 uv, float bias) {
+  vec3 here = splitRoot(rgb);
+  vec3 sum = here;
+  float near = 1.0;
+  float all = 1.0;
+  for (int i = 0; i < ${DENOISE_TAPS}; i++) {
+    vec3 tap = uDenoiseTap[i];
+    vec3 there = splitRoot(texture(image, uv + tap.xy * uDenoiseStep, bias).rgb);
+    vec3 d = there - here;
+    float dl = d.x * d.x * uDenoise.x;
+    float dc = dot(d.yz, d.yz) * uDenoise.y;
+    if (i < 24) {
+      float w = max(1.0 - dl - dc, 0.0);
+      w *= w * tap.z;
+      near += w;
+      sum.x += w * there.x;
+    }
+    float w = max(1.0 - 0.25 * dl - dc, 0.0);
+    w *= w * tap.z;
+    all += w;
+    sum.yz += w * there.yz;
+  }
+  return joinRoot(sum / vec3(near, all, all));
+}
+
+float grainHash(uvec2 p) {
+  uint h = p.x * 374761393u + p.y * 668265263u;
+  h = (h ^ (h >> 13)) * 1274126177u;
+  return float((h ^ (h >> 16)) & 0xffffu) / 65535.0;
+}
+
+float valueNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = p - i;
+  f = f * f * (3.0 - 2.0 * f);
+  uvec2 n = uvec2(i);
+  return mix(
+    mix(grainHash(n), grainHash(n + uvec2(1u, 0u)), f.x),
+    mix(grainHash(n + uvec2(0u, 1u)), grainHash(n + uvec2(1u, 1u)), f.x),
+    f.y
+  );
+}
+
+vec3 addGrain(vec3 color, vec2 uv) {
+  // Ngoài ảnh không vẽ gì, nên chỉ cần tránh toạ độ âm ở sát mép.
+  vec2 p = max(uv, vec2(0.0)) * uGrain.yz;
+  vec2 q = vec2(1.04 * p.x + 0.78 * p.y, 1.04 * p.y - 0.78 * p.x + 4000.0);
+  float noise = valueNoise(p) + valueNoise(q) - 1.0;
+  float t = 2.0 * clamp(dot(color, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0) - 1.0;
+  return color + uGrain.x * (1.0 - t * t * t * t) * noise;
+}
+`;
+
 /** Bước 5–6: Tương phản + tone map từng kênh (khớp `crates/pa-color/src/tone.rs`). */
 const TONE_GLSL = `
 // 1 = Reinhard mở rộng, 2 = đường cong có nền phơi sáng.
@@ -403,7 +493,7 @@ vec3 toneMap(vec3 c) {
 }
 `;
 
-/** Fragment shader hiển thị chính (bước 2–6 + tra LUT 65³ tứ diện + bước 12 sRGB). */
+/** Fragment shader hiển thị chính (khử nhiễu, bước 2–6 + tra LUT 65³ tứ diện + bước 12 sRGB, hạt phim). */
 export const DISPLAY_FRAG = `#version 300 es
 precision highp float;
 precision highp sampler2DArray;
@@ -437,6 +527,7 @@ ${TETRAHEDRAL_GLSL}
 ${ZONES_GLSL}
 ${SKIN_GLSL}
 ${LOCAL_GLSL}
+${EFFECTS_GLSL}
 ${TONE_GLSL}
 
 float linearToSrgb(float v) {
@@ -449,6 +540,8 @@ void main() {
   vec2 uv = (uUvXform * vec3(vUv.x, 1.0 - vUv.y, 1.0)).xy;
   // Đọc trước khi rẽ nhánh: GPU chọn mức thu nhỏ theo chênh lệch uv giữa các điểm đích kề nhau.
   vec3 c = texture(uImageTex, uv, SHARP_LOD_BIAS).rgb;
+  // Khử nhiễu chạy đầu tiên, trước mọi phép chỉnh.
+  if (uDenoise.x > 0.0) c = denoise(c, uImageTex, uv, SHARP_LOD_BIAS);
   if (any(lessThan(uv, vec2(-1e-3))) || any(greaterThan(uv, vec2(1.001)))) {
     fragColor = vec4(uOutside, 0.0);
     return;
@@ -456,7 +549,7 @@ void main() {
   // Làm mịn da, trước mọi bước chỉnh màu.
   if (uSkinFaces > 0 || any(greaterThan(uSkin, vec2(0.0)))) c *= skinGain(uv);
   // Hệ số cục bộ của bước 4 tính trên điểm ảnh trước WB, như bản CPU.
-  float gain = any(notEqual(uLocalEv, vec2(0.0))) ? localGain(c, uv) : 1.0;
+  float gain = any(notEqual(vec3(uLocalEv, uClarity), vec3(0.0))) ? localGain(c, uv) : 1.0;
 
   // Bước 2 + 3: WB + Exposure trên Rec.2020 tuyến tính.
   c = uWbExpMat * c;
@@ -464,15 +557,14 @@ void main() {
   // Bước 4: Highlights / Shadows (nhân đều ba kênh), chỉnh từng vùng, rồi Whites / Blacks theo từng kênh.
   c *= gain;
   float shown = 0.0;
-  if (uLocalCount > 0) {
-    vec4 amount = vec4(0.0);
-    for (int i = 0; i < uLocalCount; i++) {
-      float w = localWeight(i, uv);
-      amount += w * uLocalAmount[i];
-      if (i == uLocalShown) shown = w;
-    }
-    if (any(notEqual(amount, vec4(0.0)))) c = localAdjust(c, amount);
+  vec4 amount = vec4(0.0);
+  if (uVignette.x != 0.0) amount.x = vignetteEv(uv * uLocalAspect);
+  for (int i = 0; i < uLocalCount; i++) {
+    float w = localWeight(i, uv);
+    amount += w * uLocalAmount[i];
+    if (i == uLocalShown) shown = w;
   }
+  if (any(notEqual(amount, vec4(0.0)))) c = localAdjust(c, amount);
   c = vec3(endpoints(c.r), endpoints(c.g), endpoints(c.b));
 
   // Bước 5 + 6: Contrast và tone map từng kênh.
@@ -488,6 +580,7 @@ void main() {
   // Bước 12: gamma 2.4 → sRGB OETF từng đoạn.
   vec3 outLin = pow(clamp(graded, 0.0, 1.0), vec3(2.4));
   vec3 color = vec3(linearToSrgb(outLin.r), linearToSrgb(outLin.g), linearToSrgb(outLin.b));
+  if (uGrain.x > 0.0) color = addGrain(color, uv);
   fragColor = vec4(mix(color, LOCAL_TINT, LOCAL_TINT_MAX * shown), 1.0);
 }
 `;
