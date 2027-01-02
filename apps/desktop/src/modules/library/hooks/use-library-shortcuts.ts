@@ -118,6 +118,9 @@ export function useLibraryShortcuts(
         return;
       }
 
+      // Phím phải giữ: `use-hold-original` lo.
+      if (command === "original") return;
+
       if (targets.length === 0) return;
 
       if (command === "develop") {

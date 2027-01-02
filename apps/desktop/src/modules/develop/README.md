@@ -33,7 +33,7 @@ Công cụ Cắt & Xoay: kéo cạnh/góc để đổi khung (`Shift` giữ tỉ
 - **Áp cho n ảnh còn lại** mang chỉnh sửa của ảnh đang mở sang cả nhóm. **Mang theo n phần** mở bảng chọn phần (phơi sáng, màu, khung cắt…), dùng chung với nút Dán ở đây và ở Thư viện. Dán mà còn phần chưa được mang theo thì có báo.
 - **Chỉnh cùng lúc:** kéo thanh trượt nào, chọn preset nào thì cả nhóm đổi theo. Phơi sáng, Nhiệt độ và Ngả màu đổi thêm cùng một lượng, các thanh khác về cùng một số. Đầu panel phải luôn nhắc đang chỉnh mấy ảnh. Cắt, Xoá vật, Bóp eo, Từng vùng và mức da từng người vẫn chỉ đổi ảnh đang mở.
 - **Hoàn tác:** một lần `Ctrl+Z` trả lại mọi ảnh mà thao tác đó đã đổi, kể cả một lượt áp, và báo có mấy ảnh khác vừa đổi. Lượt áp còn hoàn tác được ở thẻ kết quả (module [`batch-edit`](../batch-edit/README.md)).
-- Ô ở filmstrip vẽ đúng chỉnh sửa của từng ảnh trên một `TileRenderer` chung (`core/gl`); ảnh chưa chỉnh thì hiện thẳng JPEG của máy.
+- Ô ở filmstrip hiện đúng chỉnh sửa của từng ảnh, kể cả chỉnh sửa chưa lưu (module [`edited-photo`](../edited-photo/README.md)).
 
 Ảnh đi cùng ảnh đang mở nằm trong store (`companions`): chúng chung dòng Hoàn tác và được tự lưu cùng lúc. Quy tắc mang chỉnh sửa và số đo ở [05 §3.1](../../../../../docs/design/05-pipeline-spec.md#31-mang-chỉnh-sửa-sang-ảnh-khác).
 
@@ -99,20 +99,19 @@ Công cụ Cắt & Xoay: kéo cạnh/góc để đổi khung (`Shift` giữ tỉ
 - thanh **Nhiệt độ** hiện Kelvin cuối cùng: kết quả cân cộng phần chỉnh tay. Mốc 6500 K là cân bằng trắng lúc chụp. Đặt lại thì về kết quả cân, không phải về 6500 K;
 - "Đặt lại tất cả", áp preset và dán chỉnh sửa đều giữ nguyên `normalize` của ảnh đang mở.
 
-Module này import `engine` (dải nhắc chuyển nền màu), `skin-batch` (hộp thoại áp mức da) và `batch-edit` (áp cho nhiều ảnh, phần mang theo), không import `normalize`: sau mỗi lần lưu nó làm mới khoá `["normalize","results"]` để lưới bên Cảnh vẽ lại.
+Module này import `engine` (dải nhắc chuyển nền màu), `skin-batch` (hộp thoại áp mức da), `batch-edit` (áp cho nhiều ảnh, phần mang theo) và `edited-photo` (đọc recipe và LUT, ô của filmstrip), không import `normalize`: sau mỗi lần lưu nó làm mới khoá `["normalize","results"]` để lưới bên Cảnh vẽ lại, và dấu "đã chỉnh" ở Thư viện.
 
 ## Tệp
 
 | Đường dẫn | Vai trò |
 | --- | --- |
 | `index.ts` | Public API: xuất `DevelopWorkspace`, `DEVELOP_SHORTCUTS`, `CROP_SHORTCUTS`, `RETOUCH_SHORTCUTS`, `WAIST_SHORTCUTS`, `LOCAL_SHORTCUTS`, `developKeys` |
-| `types/index.ts` | Kiểu DTO từ Rust (`FrameDescriptor`, `RetouchReply`, `StoredRecipe`, `HistoryEntry`, `LoadedCubeLut`, `PresetItem`, `XmpImport`) |
+| `types/index.ts` | Kiểu DTO từ Rust (`FrameDescriptor`, `RetouchReply`, `HistoryEntry`, `PresetItem`, `XmpImport`) |
 | `api/develop.keys.ts` | Khoá React Query của module `develop` |
 | `api/develop.api.ts` | Hàm gọi lệnh Tauri (`develop_*`, gồm `prepareSkinMap`, `preparePersonMask`, `retouch`) qua `@/core/ipc` |
 | `store/develop.store.ts` | State UI cục bộ (Zustand): `recipe` đang chỉnh, recipe của các ảnh đi cùng (`companions`) và bản đã lưu của chúng, `beforeMode`, LUT đang nạp (+ lỗi nạp LUT), ngăn xếp Undo/Redo, trạng thái bản đồ da của ảnh đang mở, trạng thái công cụ Cắt (`cropMode`, tỉ lệ khoá, lưới, vùng cắt lúc mở để Huỷ), công cụ Xoá vật thể (`retouchMode`, cỡ cọ, vùng đang chọn), Chỉnh từng vùng (`localMode`, vùng đang chọn, cọ đang cầm) và Lấy màu trắng (`whiteMode`, `readScene` do canvas cung cấp) |
 | `lib/parts.ts` | Mang chỉnh sửa sang ảnh khác theo từng phần, cùng quy tắc với Rust |
 | `lib/live-edit.ts` | Các ảnh đi cùng ảnh đang mở: chung dòng Hoàn tác, đổi theo khi bật Chỉnh cùng lúc |
-| `lib/strip-thumb.ts` | Recipe để vẽ một ô của filmstrip |
 | `lib/basename.ts` | Tên file trong một đường dẫn |
 | `lib/presets.ts` | Áp preset lên recipe (cùng quy tắc với Rust), đổi độ đậm, nhận ra preset đang dùng |
 | `lib/xmp-report.ts` | Lời báo kết quả nhập preset Lightroom, tên các phần app chưa làm được |
@@ -140,7 +139,7 @@ Module này import `engine` (dải nhắc chuyển nền màu), `skin-batch` (h�
 | `hooks/use-waist-line.ts` | Kẻ, kéo đầu và dời đường eo; chỉ ghi vào recipe khi nhả chuột |
 | `hooks/use-local-tool.ts` | Con trỏ của công cụ Chỉnh từng vùng: tô cọ, kéo tay nắm |
 | `hooks/use-preset-thumbs.ts` | Ảnh nhỏ của ảnh đang mở dưới từng preset: lúc nào vẽ lại, vẽ lần lượt từng ô |
-| `hooks/use-creative-lut-sync.ts` | Giữ LUT trên GPU khớp `recipe.lut_ref.hash` (mở ảnh, áp preset, hoàn tác, dán): đọc LUT từ kho của dự án qua `develop_load_lut`, cache React Query theo hash |
+| `hooks/use-creative-lut-sync.ts` | Giữ LUT trên GPU khớp `recipe.lut_ref.hash` (mở ảnh, áp preset, hoàn tác, dán): đọc LUT từ kho của dự án qua `lutQuery` của `edited-photo`, cache React Query theo hash |
 | `components/develop-workspace.tsx` | Component gốc của route `/develop/:photoId`: ghép bố cục, tải dữ liệu, phím tắt, chuyển ảnh, sao chép và dán, nhóm ảnh, quay về màn đã mở nó (`core/lib/back-target`) |
 | `components/develop-toolbar.tsx` | Thanh trên: quay lại, tên ảnh + vị trí, Undo/Redo, ẩn/hiện panel, sidecar, trạng thái lưu, nút "Xuất…" (mở hộp thoại Xuất qua prop `onExport`) |
 | `components/develop-left-panel.tsx` | Panel trái: ghép mục Preset, Lịch sử, nút Sao chép/Dán và bảng chọn phần mang theo |
@@ -174,5 +173,5 @@ Module này import `engine` (dải nhắc chuyển nền màu), `skin-batch` (h�
 | `components/section-header.tsx` | Nút chỉnh nhanh (cũng dùng ở thanh nhóm ảnh) và dòng báo đang làm việc ở bên phải thanh tiêu đề của mục |
 | `components/histogram-chart.tsx` | Biểu đồ Histogram RGB + Luma (SVG) cập nhật trực tiếp từ WebGL2 |
 | `components/develop-filmstrip.tsx` | Filmstrip dưới, ảo hoá nên giữ được cả dự án, lăn chuột để cuộn: ← →, thanh nhóm ảnh, lọc Tất cả / Giữ / Có sao |
-| `components/filmstrip-thumb.tsx` | Một ô của filmstrip: ảnh vẽ theo chỉnh sửa của nó, số thứ tự, cờ, sao, nhãn màu, viền của nhóm |
+| `components/filmstrip-thumb.tsx` | Một ô của filmstrip: `EditedPhoto` theo recipe đang chỉnh, số thứ tự, cờ, sao, nhãn màu, viền của nhóm |
 | `components/group-bar.tsx` | Thanh nhóm ảnh trên filmstrip (chọn cả cảnh, áp, phần mang theo, Chỉnh cùng lúc) và dòng nhắc ở đầu panel phải |

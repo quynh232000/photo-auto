@@ -6,10 +6,10 @@
 import type { EditRecipe } from "@photo-auto/gl-pipeline";
 import { type RefObject, useEffect, useState } from "react";
 import { deepEqual } from "@/core/lib/deep-equal";
+import { useLutLoader } from "@/modules/edited-photo";
 import { applyPreset, thumbBase } from "../lib/presets";
 import { type RenderThumb, useDevelopStore } from "../store/develop.store";
 import type { PresetItem } from "../types";
-import { useLutLoader } from "./use-creative-lut-sync";
 
 /** Ảnh đang mở đứng yên chừng này rồi mới vẽ lại các ô (ms): lướt qua nhiều ảnh hay đang kéo thanh trượt thì chưa vẽ. */
 const SETTLE_MS = 200;

@@ -443,6 +443,7 @@ mod tests {
     use super::*;
     use crate::ai::{AiConfig, KIND_FACES};
     use crate::import::start_runner;
+    use crate::recipe_rows;
     use pa_ai::Analyzer;
     use pa_catalog::{DecodeSupport, FlagSource, NewAnalysis, NewPhoto};
     use pa_color::{EditRecipe, SkinPerson, SkinRetouch};
@@ -508,9 +509,8 @@ mod tests {
     }
 
     async fn save(catalog: &Catalog, id: PhotoId, recipe: &EditRecipe) {
-        let value = serde_json::to_value(recipe).expect("JSON");
-        let saved = catalog.save_recipe(id, 1, &recipe.engine_version, &value, "Chỉnh tay");
-        saved.await.expect("ghi");
+        let new = recipe_rows::from_recipe(id, recipe).expect("hàng");
+        catalog.save_recipe(&new, "Chỉnh tay").await.expect("ghi");
     }
 
     /// Mọi ảnh nhận mức mới, chỉnh sửa khác còn nguyên, ảnh đã đúng mức không thêm lịch sử; hoàn tác trả lại đúng mức

@@ -19,7 +19,7 @@
 //! |---|---|
 //! | `catalog` | [`Catalog`] (create/open, pool, migration), [`CatalogPaths`], dự án, thư mục nguồn |
 //! | `photos` | nhập theo lô, liệt kê/lọc/đếm, cờ/sao/nhãn |
-//! | `recipes` | recipe hiện tại, lưu một ảnh hoặc theo lô ([`NewRecipe`]), lịch sử chỉnh, ảnh chưa có recipe |
+//! | `recipes` | recipe hiện tại, lưu một ảnh hoặc theo lô ([`NewRecipe`]), dấu "đã chỉnh", lịch sử chỉnh, ảnh chưa có recipe |
 //! | `settings` | thiết lập theo dự án: khoá → giá trị JSON (`setting`, `set_setting`) |
 //! | `analysis` | kết quả phân tích AI thô theo `(ảnh, loại, model)`: [`NewAnalysis`], [`StoredAnalysis`], ảnh còn thiếu, tiến độ |
 //! | `culling` | nhóm burst + điểm chất lượng, áp đề xuất AI vào cờ: [`NewBurst`], [`NewScore`], [`StoredScore`] |

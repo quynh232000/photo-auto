@@ -20,6 +20,7 @@ import {
   type ToneMaskData,
 } from "@photo-auto/gl-pipeline";
 import { paAssetUrl } from "@/core/ipc";
+import { drawsFromJpeg } from "@/modules/edited-photo";
 import { prepareFrame, preparePersonMask, prepareSkinMap, retouch } from "../api/develop.api";
 import type { ArrayLink, DevelopPhoto } from "../types";
 import type { Size } from "./crop-geometry";
@@ -183,15 +184,6 @@ export function aspectOf(photo: DevelopPhoto): number | null {
 function sameAspect(a: Size, b: Size): boolean {
   return Math.abs((a.width * b.height) / (a.height * b.width) - 1) <= MAX_ASPECT_DIFF;
 }
-
-/**
- * Vẽ được ảnh theo recipe này từ JPEG của máy. Engine cũ đọc ảnh nguồn JPEG theo cách khác, dựng từ bản thu nhỏ sẽ sai
- * độ sáng.
- */
-export const drawsFromJpeg = (
-  { decodeSupport }: Pick<DevelopPhoto, "decodeSupport">,
-  recipe: Pick<EditRecipe, "engine_version">,
-) => decodeSupport === "full" || engineOf(recipe) !== 1;
 
 /**
  * Nguồn hình của một ảnh cho recipe sắp vẽ.

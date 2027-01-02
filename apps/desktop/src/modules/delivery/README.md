@@ -4,6 +4,7 @@ Module Soát lỗi trước khi giao: màn **Soát lỗi** (`/delivery`). Đọc
 
 - **Bộ ảnh:** ảnh giữ, ảnh có sao, hoặc một bộ sưu tập, cùng cách chia với màn Xuất. Nút *Xuất bộ này* mở hộp thoại Xuất chọn sẵn đúng bộ đó.
 - **Lệch sáng, lệch màu:** ảnh lệch vẽ cạnh một ảnh cùng cảnh, cả hai theo recipe hiện tại. *Mở để sửa* sang Chỉnh màu, `Esc` quay lại thì màn tự soát lại.
+- **Ảnh trong các thẻ** hiện theo đúng chỉnh sửa của chúng ([`edited-photo`](../edited-photo/README.md)). Riêng cặp ảnh lệch sáng, lệch màu vẽ từ ảnh đo, vì chỗ lệch nhỏ cũng phải thấy.
 - **Ảnh gần trùng:** *Không giao* bỏ cờ giữ của ảnh (hoặc đưa ảnh khỏi bộ sưu tập), có Hoàn tác. Bộ "Có sao" không có nút này vì sẽ phải xoá số sao.
 - **Khách chọn nhưng bị thiếu:** ảnh trong bộ sưu tập nhưng không có trong bộ giao. Không xét khi đang soát riêng một bộ sưu tập.
 - **Cố ý:** app nhớ và không báo lại; *Báo lại tất cả* bỏ mọi dấu của dự án.
@@ -25,4 +26,4 @@ Module Soát lỗi trước khi giao: màn **Soát lỗi** (`/delivery`). Đọc
 
 ## Phụ thuộc
 
-`@/core/ui`, `@/core/ipc`, `@/core/lib/back-target`; `@/modules/normalize` (chỉ ô vẽ ảnh nhỏ theo recipe). Nối với hộp thoại Xuất ở `app/routes/delivery-page.tsx`.
+`@/core/ui`, `@/core/ipc`, `@/core/lib/back-target`; `@/modules/edited-photo`; `@/modules/normalize` (chỉ ô vẽ từ ảnh đo). Nối với hộp thoại Xuất ở `app/routes/delivery-page.tsx`.

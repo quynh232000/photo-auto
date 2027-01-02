@@ -8,7 +8,6 @@ Phần không dùng React của module Develop. Chỉ `auto-edit.ts` dùng store
 | --- | --- |
 | `parts.ts` | Mang chỉnh sửa sang ảnh khác theo từng phần (`takeParts`, `setParts`), những phần đã chỉnh (`editedParts`), hai ảnh có chung được khung cắt không (`sharesCrop`); khớp `pa-color/src/parts.rs` |
 | `live-edit.ts` | Các ảnh đi cùng ảnh đang mở: chung dòng Hoàn tác, và đổi theo khi bật Chỉnh cùng lúc |
-| `strip-thumb.ts` | Recipe để vẽ một ô của filmstrip: bỏ những gì không thấy được ở cỡ đó (`thumbRecipe`) |
 | `basename.ts` | Tên file trong một đường dẫn |
 | `presets.ts` | Áp preset lên recipe, đổi độ đậm của preset, nhận ra preset đang dùng, phần recipe mà ô xem trước phụ thuộc |
 | `xmp-report.ts` | Lời báo kết quả nhập preset Lightroom (`xmpReport`) và tên các phần app chưa làm được (`gapNames`) |
@@ -19,7 +18,7 @@ Phần không dùng React của module Develop. Chỉ `auto-edit.ts` dùng store
 | `local-geometry.ts` | Vùng chỉnh của công cụ Chỉnh từng vùng: vùng mới (`newArea`), tay nắm (`handlesOf`, `dragShape`), tên gọi |
 | `skin-people.ts` | Mức da riêng từng người: đọc, đặt, bỏ; thứ tự khuôn mặt từ trái sang và khung cắt ảnh đại diện |
 | `temperature.ts` | Thang của thanh Nhiệt độ (log₂ Kelvin, 2000–25000 K): đổi giữa Kelvin và vị trí thanh trượt, làm tròn, kẹp biên; đổi theo mired để nhiều ảnh ấm lên như nhau |
-| `photo-source.ts` | Đọc hai nguồn hình của một ảnh: JPEG xem trước và ảnh làm việc từ `FrameServer`; ảnh nào vẽ được từ JPEG (`drawsFromJpeg`), tỉ lệ khung hình (`aspectOf`); `loadSkin` tải bản đồ da, `loadPerson` tải mask người, `loadRetouch` tải các vùng đã xoá vật thể |
+| `photo-source.ts` | Đọc hai nguồn hình của một ảnh: JPEG xem trước và ảnh làm việc từ `FrameServer`; tỉ lệ khung hình (`aspectOf`); `loadSkin` tải bản đồ da, `loadPerson` tải mask người, `loadRetouch` tải các vùng đã xoá vật thể |
 | `photo-images.ts` | `PhotoImages`: giữ hình trên GPU, tải theo thứ tự ưu tiên, giới hạn bộ nhớ; giữ bản đồ da kèm trạng thái (`SkinStatus`) và mask người (`PersonStatus`) của từng ảnh, và dán các vùng đã xoá vật thể (`RetouchStatus`): kết quả về trễ thì bỏ |
 | `motion.ts` | Người dùng có bật giảm chuyển động hay không |
 | `shortcuts.ts` | Lệnh và phím mặc định của Chỉnh màu và các công cụ Cắt, Xoá vật thể, Bóp eo, Chỉnh từng vùng; phím đóng công cụ luôn là phím mở nó |
@@ -27,6 +26,7 @@ Phần không dùng React của module Develop. Chỉ `auto-edit.ts` dùng store
 ## Phụ thuộc
 
 - `@/modules/batch-edit`: kiểu `EditPart`, danh sách `PARTS`.
+- `@/modules/edited-photo`: ảnh nào vẽ được từ JPEG (`drawsFromJpeg`).
 - `@photo-auto/gl-pipeline` (`CropRect`, `FULL_CROP`, `GlColorPipeline`, `engineOf`, `autoTone`, `averageAt`, `neutralOffsets`, `gradeOf`, `withGrade`).
 
 ## Chạy

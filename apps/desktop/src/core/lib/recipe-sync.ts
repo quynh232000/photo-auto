@@ -30,10 +30,22 @@ const RECIPE_DATA = [
   ["normalize", "results"],
 ] as const;
 
+/** Các danh sách ảnh của Thư viện: dấu "đã chỉnh" và bộ lọc của nó theo recipe. */
+const PHOTO_LISTS = ["library", "photos"] as const;
+
 /** Recipe của nhiều ảnh vừa đổi: bỏ bản đang giữ của ảnh không mở, đọc lại phần đang hiện. */
 export function recipesChanged(qc: QueryClient): void {
   for (const queryKey of RECIPE_DATA) {
     qc.removeQueries({ queryKey, type: "inactive" });
     void qc.invalidateQueries({ queryKey });
   }
+  editedMarksChanged(qc);
+}
+
+/**
+ * Có ảnh vừa thành "đã chỉnh", hoặc trở về chưa chỉnh. Danh sách ảnh không bị bỏ: về Thư viện là thấy lưới ngay, dấu cập
+ * nhật sau.
+ */
+export function editedMarksChanged(qc: QueryClient): void {
+  void qc.invalidateQueries({ queryKey: PHOTO_LISTS });
 }

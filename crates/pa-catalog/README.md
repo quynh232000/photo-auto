@@ -18,9 +18,9 @@ Catalog SQLite của **một dự án** ([ADR-04](../../docs/design/01-architect
 |---|---|
 | Mở/tạo | `Catalog::create(dir, name)`, `Catalog::open(dir)` (tự chạy migration), `close()`, `paths()` |
 | Dự án, nguồn | `project()`, `rename_project()`, `add_source(path)` (idempotent), `sources()` |
-| Ảnh | `upsert_photos(source, &[NewPhoto])` (một giao dịch; nhập lại giữ cờ/sao/nhãn), `photo(id)`, `list_photos(filter, page)`, `photos(filter)` (không phân trang), `count_photos(filter)`, `photos_without_serial()` + `set_body_serials(…)` (đọc bổ sung serial cho dự án cũ), `Photo::camera_key()` (khoá thân máy); `PhotoFilter` lọc theo cờ (gồm hoặc trừ), sao, nhãn, nguồn, điểm, nhóm, bộ sưu tập |
+| Ảnh | `upsert_photos(source, &[NewPhoto])` (một giao dịch; nhập lại giữ cờ/sao/nhãn), `photo(id)`, `list_photos(filter, page)`, `photos(filter)` (không phân trang), `count_photos(filter)`, `photos_without_serial()` + `set_body_serials(…)` (đọc bổ sung serial cho dự án cũ), `Photo::camera_key()` (khoá thân máy); `PhotoFilter` lọc theo cờ (gồm hoặc trừ), sao, nhãn, đã chỉnh hay chưa, nguồn, điểm, nhóm, bộ sưu tập |
 | Cờ/sao/nhãn | `set_flag(ids, flag, source)` (AI không đè cờ người dùng), `set_rating(ids, 0..5)`, `set_color_label(ids, label)` |
-| Recipe | `recipe(id)`, `recipes_of(ids)`, `recipes()` (mọi ảnh đã chỉnh), `save_recipe(id, schema_version, engine_version, json, label)` (+1 mục lịch sử), `save_recipes(&[NewRecipe], label, merge_within)` (cả lô trong một giao dịch, gộp mục lịch sử liền nhau cùng nhãn), `history_changes(entries)` (recipe tại và ngay trước các mục của một lô, để hoàn tác), `recipe_engines()` (số recipe theo `engine_version`), `history(id)`, `history_recipe(id, seq)`, `unedited_photos()` (ảnh chưa có recipe, để đề xuất khôi phục sidecar) |
+| Recipe | `recipe(id)`, `recipes_of(ids)`, `recipes()` (mọi ảnh có recipe), `save_recipe(&NewRecipe, label)` (+1 mục lịch sử), `save_recipes(&[NewRecipe], label, merge_within)` (cả lô trong một giao dịch, gộp mục lịch sử liền nhau cùng nhãn), `history_changes(entries)` (recipe tại và ngay trước các mục của một lô, để hoàn tác), `recipe_engines()` (số recipe theo `engine_version`), `history(id)`, `history_recipe(id, seq)`, `photos_without_recipe()` (để đề xuất khôi phục sidecar). `NewRecipe.edited` là dấu "đã chỉnh" ([02-domain](../../docs/design/02-domain.md)): nơi ghi tự tính, vì catalog không đọc nội dung recipe; đọc lại ở `Photo.edited`. `unmarked_recipes()` + `mark_recipes(…)` tính bổ sung cho recipe lưu trước khi có dấu này |
 | Thiết lập dự án | `setting::<T>(key)`, `set_setting(key, &value)`: khoá → JSON, tầng app định nghĩa khoá (vd. `sidecar.autoWrite`) |
 | Phân tích AI | `save_analyses(&[NewAnalysis])` (thêm/thay theo `(ảnh, kind, model_ref)`), `analyses(id)`, `analyses_of_kind(kind, model_ref)`, `photos_missing_analysis(keys, filter)`, `analysis_progress(keys, filter)`, `erase_analyses(kind)` (ghi đè nội dung cũ); kết quả hợp lệ khi `input_hash` = `file_hash` |
 | AI Culling | `replace_culling(bursts, scores, scorer_ref)` (thay toàn bộ + áp cờ, một giao dịch; không đè quyết định của người dùng), `clear_ai_flags()`, `scores()`, `burst_photos(id)`; lọc lưới bằng `PhotoFilter { min_score, collapse_bursts }` |
@@ -50,10 +50,11 @@ Mọi hàm là `async` (sqlx + tokio). `Catalog` rẻ để clone (chia sẻ poo
 | `migrations/0011_camera_clock.sql` | cột `photo.clock_offset_s`: độ lệch giờ của thân máy, đã cộng sẵn vào `capture_time` |
 | `migrations/0010_body_serial.sql` | cột `photo.body_serial` (serial thân máy; NULL = chưa đọc), lấy lại từ số đo màu đã có |
 | `migrations/0012_photo_ceremony.sql` | bảng `photo_ceremony` (phần lễ của từng ảnh) |
+| `migrations/0013_recipe_edited.sql` | cột `edit_recipe.edited`: người dùng đã chỉnh ảnh hay chưa (NULL = lưu trước khi có cột này) |
 | `src/lib.rs` | public API, tài liệu tổng quan |
 | `src/catalog.rs` | `Catalog`, `CatalogPaths`, mở/tạo, dự án, thư mục nguồn |
 | `src/photos.rs` | nhập, liệt kê/lọc/đếm, cờ/sao/nhãn |
-| `src/recipes.rs` | recipe, lưu theo lô, lịch sử chỉnh, ảnh chưa có recipe |
+| `src/recipes.rs` | recipe, lưu theo lô, dấu "đã chỉnh", lịch sử chỉnh, ảnh chưa có recipe |
 | `src/settings.rs` | thiết lập theo dự án (`project_setting`) |
 | `src/analysis.rs` | kết quả phân tích AI (`analysis`), ảnh còn thiếu, tiến độ |
 | `src/culling.rs` | nhóm burst, điểm chất lượng, áp đề xuất vào cờ |

@@ -3,8 +3,8 @@
  * Một mục đáng nghi: ảnh, lý do và việc có thể làm.
  */
 import type { ReactNode } from "react";
-import { paAssetUrl } from "@/core/ipc";
 import { Button } from "@/core/ui";
+import { EditedPhoto } from "@/modules/edited-photo";
 import { PhotoTile, type ScenePhotoView } from "@/modules/normalize";
 import { basename, toneText } from "../lib/labels";
 import type { DeliveryPhoto, Finding } from "../types";
@@ -117,7 +117,7 @@ function Card({
   );
 }
 
-/** Ảnh vẽ đúng như bản xuất, vì ảnh thu nhỏ của máy không cho thấy chỗ lệch. */
+/** Ảnh vẽ từ ảnh đo, đúng như bản xuất: chỗ lệch nhỏ cũng phải thấy. */
 function Rendered({
   view,
   caption,
@@ -145,7 +145,7 @@ function Rendered({
   );
 }
 
-/** Ảnh thu nhỏ của máy, kèm nút riêng của ảnh. */
+/** Ảnh nhỏ theo đúng chỉnh sửa của nó, kèm nút riêng của ảnh. */
 function Thumb({
   photo,
   onOpen,
@@ -164,13 +164,9 @@ function Thumb({
         onClick={() => onOpen(photo.id)}
         className="bg-well block overflow-hidden rounded"
       >
-        <img
-          src={paAssetUrl("thumbs", photo.fileHash)}
-          alt={name}
-          loading="lazy"
-          style={TILE}
-          className="object-contain"
-        />
+        <span className="block" style={TILE}>
+          <EditedPhoto photo={photo} alt={name} />
+        </span>
       </button>
       <figcaption className="mt-1 flex min-h-8 items-center gap-2 text-[12px] text-neutral-400">
         <span className="min-w-0 flex-1 truncate">{name}</span>

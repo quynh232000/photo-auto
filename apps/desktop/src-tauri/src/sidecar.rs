@@ -13,7 +13,8 @@
 //! Ghi luôn nguyên tử (`*.json.tmp` → rename); đây là file duy nhất app được ghi trong thư mục
 //! nguồn, và chỉ khi người dùng chủ động (02-domain, bất biến 1).
 
-use pa_catalog::{Catalog, PhotoId};
+use crate::recipe_rows;
+use pa_catalog::{Catalog, NewRecipe, PhotoId};
 use pa_color::{ENGINE_VERSION, EditRecipe, SCHEMA_VERSION};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -203,9 +204,9 @@ pub fn read_sidecar(path: &Path) -> Result<SidecarFile, String> {
 /// # Errors
 /// Lỗi catalog.
 pub async fn find_candidates(catalog: &Catalog) -> Result<Vec<SidecarCandidate>, String> {
-    let unedited = catalog.unedited_photos().await.map_err(|e| e.to_string())?;
+    let photos = catalog.photos_without_recipe().await.map_err(|e| e.to_string())?;
     tokio::task::spawn_blocking(move || {
-        unedited
+        photos
             .into_iter()
             .filter_map(|(photo_id, source)| {
                 let path = sidecar_path(&source);
@@ -257,16 +258,14 @@ pub async fn restore(catalog: &Catalog, photo_ids: &[PhotoId]) -> Result<Restore
                 continue;
             }
         };
-        match catalog
-            .save_recipe(
-                id,
-                i64::from(file.schema_version),
-                &file.engine_version,
-                &file.recipe,
-                RESTORE_LABEL,
-            )
-            .await
-        {
+        let new = NewRecipe {
+            photo_id: id,
+            schema_version: i64::from(file.schema_version),
+            engine_version: file.engine_version,
+            edited: recipe_rows::is_edited(&file.recipe),
+            recipe: file.recipe,
+        };
+        match catalog.save_recipe(&new, RESTORE_LABEL).await {
             Ok(_) => report.restored += 1,
             Err(e) => report.errors.push(format!("{}: {e}", photo.source_path)),
         }
@@ -364,9 +363,8 @@ mod tests {
             .expect("catalog");
         let source = cat.add_source(&src_dir).await.expect("source");
         let ids = cat.upsert_photos(source, &photos).await.expect("photos");
-        cat.save_recipe(ids[0], 1, ENGINE_VERSION, &recipe, "x")
-            .await
-            .expect("save");
+        let new = |recipe: &serde_json::Value| recipe_rows::from_json(ids[0], recipe.clone()).expect("hàng");
+        cat.save_recipe(&new(&recipe), "x").await.expect("save");
         assert_eq!(auto_write(&cat, &[ids[0]]).await, 0);
         let side_a = sidecar_path(&photos[0].source_path);
         assert!(!side_a.exists());
@@ -389,13 +387,16 @@ mod tests {
         assert_eq!((report.restored, report.skipped, report.errors.len()), (1, 0, 1));
         let stored = cat.recipe(ids[0]).await.expect("recipe").expect("có recipe");
         assert_eq!(stored.recipe, recipe);
+        assert!(
+            cat.photo(ids[0]).await.expect("ảnh").edited,
+            "khôi phục xong là ảnh đã chỉnh"
+        );
         assert!(find_candidates(&cat).await.expect("candidates").is_empty());
 
         // Đã có recipe: khôi phục lần nữa bị bỏ qua, catalog giữ nguyên.
         let edited = serde_json::json!({ "basic": { "exposure": -1.0 } });
-        cat.save_recipe(ids[0], 1, ENGINE_VERSION, &edited, "y")
-            .await
-            .expect("save");
+        let new = recipe_rows::from_json(ids[0], edited.clone()).expect("hàng");
+        cat.save_recipe(&new, "y").await.expect("save");
         let report = restore(&cat, &[ids[0]]).await.expect("restore");
         assert_eq!((report.restored, report.skipped), (0, 1));
         assert_eq!(cat.recipe(ids[0]).await.expect("recipe").expect("có").recipe, edited);

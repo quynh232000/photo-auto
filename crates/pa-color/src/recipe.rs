@@ -364,6 +364,16 @@ pub enum RetouchOp {
     Waist(WaistOp),
 }
 
+impl RetouchOp {
+    /// `true` khi phép này có làm đổi ảnh: xoá vật thì luôn có, bóp eo ở mức 0 thì không.
+    pub fn is_active(&self) -> bool {
+        match self {
+            Self::Inpaint(_) => true,
+            Self::Waist(waist) => waist.amount > 0.0,
+        }
+    }
+}
+
 /// Một nét cọ thêm vào hoặc bớt khỏi vùng chỉnh, trên ảnh đã xoay đúng chiều, chưa cắt.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -602,6 +612,24 @@ impl EditRecipe {
             .any(|a| a.shape == LocalShape::Person && a.is_active())
     }
 
+    /// `true` khi người dùng **đã chỉnh** ảnh (02-domain): có thanh trượt, preset, khung cắt, chỉnh da, vùng chỉnh hay vật
+    /// đã xoá đang làm đổi ảnh.
+    ///
+    /// Phần cân tự động theo cảnh ([`NormalizeAdjust`]) không tính, vì nó có ở mọi ảnh của dự án. Recipe đã đưa về mặc định,
+    /// và những mục còn nằm đó nhưng mọi mức bằng 0, cũng không tính.
+    pub fn is_edited(&self) -> bool {
+        self.basic != BasicAdjust::default()
+            || self.tone_curve != ToneCurve::default()
+            || !self.hsl.is_identity()
+            || self.grade.is_active()
+            || self.lut_ref.as_ref().is_some_and(|lut| lut.strength > 0.0)
+            || !self.effects.is_off()
+            || self.skin.is_active()
+            || self.retouch_ops.iter().any(RetouchOp::is_active)
+            || self.local.iter().any(LocalArea::is_active)
+            || self.crop.is_some_and(|crop| crop != CropRect::default())
+    }
+
     /// Nhiệt độ màu (Kelvin) của riêng lớp chuẩn hoá: nền mà chỉnh tay cộng thêm vào.
     pub fn normalized_temp(&self) -> f32 {
         6500.0 + (self.normalize.temp - 6500.0) * self.normalize.strength
@@ -727,6 +755,96 @@ mod tests {
                 (shown - was).abs() < 0.02,
                 "{normalize} {strength} {exposure}: {was} → {shown}"
             );
+        }
+    }
+
+    /// Đặt một phần của recipe mặc định.
+    type Change = fn(&mut EditRecipe);
+
+    /// Cân theo cảnh, recipe mặc định và những mục để ở mức 0 thì chưa phải là "đã chỉnh".
+    #[test]
+    fn automatic_or_idle_parts_are_not_edits() {
+        assert!(!EditRecipe::default().is_edited());
+        let idle: [(&str, Change); 8] = [
+            ("cân theo cảnh", |r| {
+                r.normalize.ev = 0.8;
+                r.normalize.temp = 5200.0;
+                r.normalize.scene_cluster_id = Some("12".into());
+            }),
+            ("engine cũ", |r| r.engine_version = "1.0.0".into()),
+            ("preset ở độ đậm 0", |r| {
+                r.preset_ref = Some(PresetRef {
+                    id: "p".into(),
+                    strength: 0.0,
+                });
+                r.lut_ref = Some(LutRef {
+                    strength: 0.0,
+                    ..LutRef::default()
+                });
+            }),
+            ("độ pha trộn mà chưa nhuộm màu", |r| r.grade.blending = 80.0),
+            ("người có mức da 0", |r| {
+                r.skin.people = vec![SkinPerson::default()]
+            }),
+            ("vùng chưa chỉnh gì", |r| r.local = vec![LocalArea::default()]),
+            ("bóp eo mức 0", |r| {
+                r.retouch_ops = vec![RetouchOp::Waist(WaistOp::default())]
+            }),
+            ("khung cắt cả ảnh", |r| r.crop = Some(CropRect::default())),
+        ];
+        for (what, change) in idle {
+            let mut recipe = EditRecipe::default();
+            change(&mut recipe);
+            assert!(!recipe.is_edited(), "{what}");
+        }
+    }
+
+    /// Mỗi loại chỉnh tay đều đủ để ảnh được coi là "đã chỉnh".
+    #[test]
+    fn every_kind_of_hand_edit_counts() {
+        let edits: [(&str, Change); 13] = [
+            ("phơi sáng", |r| r.basic.exposure = -0.05),
+            ("màu rực", |r| r.basic.vibrance = 5.0),
+            ("đường cong", |r| {
+                r.tone_curve.points_rgb = vec![[0.0, 0.05], [1.0, 1.0]]
+            }),
+            ("đường cong tham số", |r| r.tone_curve.parametric.s = 4.0),
+            ("HSL", |r| r.hsl.orange.l = 3.0),
+            ("màu theo vùng", |r| r.grade.shadows.s = 10.0),
+            ("LUT", |r| r.lut_ref = Some(LutRef::default())),
+            ("viền ảnh", |r| r.effects.vignette = -10.0),
+            ("da của một người", |r| {
+                r.skin.people = vec![SkinPerson {
+                    smooth: 20.0,
+                    ..SkinPerson::default()
+                }];
+            }),
+            ("xoá vật", |r| {
+                r.retouch_ops = vec![RetouchOp::Inpaint(InpaintOp::default())]
+            }),
+            ("bóp eo", |r| {
+                r.retouch_ops = vec![RetouchOp::Waist(WaistOp {
+                    amount: 10.0,
+                    ..WaistOp::default()
+                })];
+            }),
+            ("một vùng", |r| {
+                r.local = vec![LocalArea {
+                    warmth: 8.0,
+                    ..LocalArea::default()
+                }]
+            }),
+            ("xoay", |r| {
+                r.crop = Some(CropRect {
+                    angle: 1.5,
+                    ..CropRect::default()
+                })
+            }),
+        ];
+        for (what, change) in edits {
+            let mut recipe = EditRecipe::default();
+            change(&mut recipe);
+            assert!(recipe.is_edited(), "{what}");
         }
     }
 

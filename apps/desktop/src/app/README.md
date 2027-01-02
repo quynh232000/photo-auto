@@ -5,7 +5,7 @@ Tầng **định tuyến và ghép module**: không gọi Rust trực tiếp, kh
 | File                        | Vai trò                                                                     |
 | --------------------------- | --------------------------------------------------------------------------- |
 | `app.tsx`                   | gốc cây React: `Providers` + `RouterProvider`                               |
-| `providers.tsx`             | React Query client (không tự thử lại)                                       |
+| `providers.tsx`             | React Query client: không tự thử lại, kết quả về cùng lúc thì dựng giao diện một lượt |
 | `router.tsx`                | bảng route (hash router)                                                    |
 | `layout.tsx`                | khung cửa sổ: thanh điều hướng hẹp bên trái + `<Outlet />`; gắn hộp thoại Xuất, bảng phím tắt và cột thẻ nổi (áp chỉnh sửa hàng loạt, chỉnh da hàng loạt, tiến độ xuất); đặt tiêu đề cửa sổ theo brand |
 | `routes/library-page.tsx`   | `/library` = module `library`, nối nút Xuất với hộp thoại Xuất                                               |

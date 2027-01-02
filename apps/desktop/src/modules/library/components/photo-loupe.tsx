@@ -1,21 +1,23 @@
 /**
  * @module modules/library/components/photo-loupe
- * Chế độ xem lớn một ảnh (preview 2048 px qua `pa://`), kèm thanh EXIF và nút gắn
- * cờ/sao/nhãn nhanh. Mở bằng `Space` / `Enter` hoặc nhấp đúp trên lưới. Ảnh đã phân tích AI thì
- * hiện thêm khung mặt (bật/tắt được) và các số đo; đã lọc tự động thì hiện điểm và lý do gợi ý.
+ * Chế độ xem lớn một ảnh theo đúng chỉnh sửa của nó (vẽ từ preview 2048 px), kèm thanh EXIF và nút gắn
+ * cờ/sao/nhãn nhanh. Mở bằng `Space` / `Enter` hoặc nhấp đúp trên lưới; giữ nút hoặc phím Ảnh gốc để so. Ảnh đã phân
+ * tích AI thì hiện thêm khung mặt (bật/tắt được) và các số đo; đã lọc tự động thì hiện điểm và lý do gợi ý.
  */
-import { useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { useKeyHints } from "@/core/hotkeys";
-import { paAssetUrl } from "@/core/ipc";
 import { Button, Icon, IconButton } from "@/core/ui";
 import { explainParts, explainSuggestion, scorePoints, useScoreMap } from "@/modules/culling";
+import { lookOf, type ShownPicture, undrawnParts, usePhotoRecipe } from "@/modules/edited-photo";
 import { usePhotoAnalysis } from "../hooks/use-analysis";
+import { boxInCrop } from "../lib/crop-box";
 import { basename, formatShutter } from "../lib/format";
 import { LIBRARY_COMMANDS } from "../lib/shortcuts";
 import { useLibraryStore } from "../store/library.store";
 import type { Photo } from "../types";
 import { FaceOverlay } from "./face-overlay";
+import { LoupeStage } from "./loupe-stage";
 import { PhotoMarks } from "./photo-marks";
 
 /** Thuộc tính của {@link PhotoLoupe}. */
@@ -26,12 +28,13 @@ export interface PhotoLoupeProps {
   photoId: number;
 }
 
-/** Cửa sổ phủ toàn màn hình xem preview 2048 px của một ảnh. */
+/** Cửa sổ phủ toàn màn hình xem lớn một ảnh. */
 export function PhotoLoupe({ photos, photoId }: PhotoLoupeProps) {
   const { hint } = useKeyHints();
   const setLoupePhotoId = useLibraryStore((s) => s.setLoupePhotoId);
   const selectSingle = useLibraryStore((s) => s.selectSingle);
   const setBurstReviewId = useLibraryStore((s) => s.setBurstReviewId);
+  const showOriginal = useLibraryStore((s) => s.showOriginal);
   const navigate = useNavigate();
 
   const [showFaces, setShowFaces] = useState(true);
@@ -39,6 +42,7 @@ export function PhotoLoupe({ photos, photoId }: PhotoLoupeProps) {
   const faces = analysis?.faces ?? [];
   const quality = analysis?.quality;
   const score = useScoreMap().get(photoId);
+  const recipe = usePhotoRecipe(photoId) ?? null;
 
   const index = photos.findIndex((p) => p.id === photoId);
   const photo = index >= 0 ? photos[index] : undefined;
@@ -62,6 +66,18 @@ export function PhotoLoupe({ photos, photoId }: PhotoLoupeProps) {
   ].filter(Boolean);
 
   const burstId = score?.burstId ?? null;
+  const differs = lookOf(photo, recipe, "previews") !== null;
+  const undrawn = recipe ? undrawnParts(photo, recipe) : [];
+
+  /** Khung mặt, đặt lại theo vùng cắt khi đang hiện bản đã chỉnh. */
+  const faceBoxes = (picture: ShownPicture): ReactNode => {
+    if (!showFaces || faces.length === 0) return null;
+    const crop = picture.original ? null : recipe?.crop;
+    const placed = crop
+      ? faces.map((f) => ({ ...f, bbox: boxInCrop(f.bbox, crop, picture) }))
+      : faces;
+    return <FaceOverlay faces={placed} />;
+  };
 
   return (
     <div className="bg-canvas fixed inset-0 z-50 flex flex-col">
@@ -75,6 +91,14 @@ export function PhotoLoupe({ photos, photoId }: PhotoLoupeProps) {
         <span className="min-w-0 flex-1 truncate text-[13px] text-neutral-400">
           {exifParts.join(" · ") || "Không có thông số chụp"}
         </span>
+        {undrawn.length > 0 ? (
+          <span
+            title="Mở Chỉnh màu để xem đủ. Ảnh xuất ra vẫn có đủ."
+            className="min-w-0 truncate text-[13px] text-neutral-400"
+          >
+            Chưa hiện ở đây: {undrawn.join(", ")}
+          </span>
+        ) : null}
         <div className="flex items-center gap-1.5">
           {score && burstId !== null ? (
             <Button
@@ -88,6 +112,7 @@ export function PhotoLoupe({ photos, photoId }: PhotoLoupeProps) {
               Nhóm {score.burstSize} ảnh
             </Button>
           ) : null}
+          <OriginalButton disabled={!differs} />
           <Button
             icon="sliders"
             title={hint("Chỉnh màu", LIBRARY_COMMANDS.develop)}
@@ -104,15 +129,7 @@ export function PhotoLoupe({ photos, photoId }: PhotoLoupeProps) {
 
       <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden p-4">
         <LoupeArrow dir="left" disabled={index <= 0} onClick={() => go(-1)} />
-        {/* Khung cha co theo đúng kích thước ảnh để khung mặt đặt theo phần trăm. */}
-        <div className="relative grid max-h-full max-w-full grid-rows-[minmax(0,1fr)]">
-          <img
-            src={paAssetUrl("previews", photo.fileHash)}
-            alt={basename(photo.sourcePath)}
-            className="block max-h-[calc(100vh-8.5rem)] max-w-full"
-          />
-          {showFaces && faces.length > 0 ? <FaceOverlay faces={faces} /> : null}
-        </div>
+        <LoupeStage photos={photos} photo={photo} original={showOriginal} overlay={faceBoxes} />
         <LoupeArrow dir="right" disabled={index >= photos.length - 1} onClick={() => go(1)} />
       </div>
 
@@ -153,6 +170,31 @@ export function PhotoLoupe({ photos, photoId }: PhotoLoupeProps) {
 /** Tỉ lệ 0..1 → phần trăm một số lẻ, dấu phẩy kiểu Việt. */
 const percent = (ratio: number) =>
   `${(ratio * 100).toLocaleString("vi-VN", { maximumFractionDigits: 1 })}%`;
+
+/** Nút phải giữ để xem ảnh gốc. */
+function OriginalButton({ disabled }: { disabled: boolean }) {
+  const { hint } = useKeyHints();
+  const showOriginal = useLibraryStore((s) => s.showOriginal);
+  const setShowOriginal = useLibraryStore((s) => s.setShowOriginal);
+  // Đang giữ mà nút bị gỡ (`Esc`, sang Chỉnh màu) thì không nhận được lần thả chuột.
+  useEffect(() => () => setShowOriginal(false), [setShowOriginal]);
+  return (
+    <Button
+      icon="compare"
+      aria-pressed={showOriginal}
+      disabled={disabled}
+      title={hint("Giữ để xem ảnh gốc", LIBRARY_COMMANDS.original)}
+      className={showOriginal ? "bg-neutral-600" : ""}
+      onPointerDown={(e) => {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        setShowOriginal(true);
+      }}
+      onLostPointerCapture={() => setShowOriginal(false)}
+    >
+      Ảnh gốc
+    </Button>
+  );
+}
 
 /** Nút chuyển ảnh ở mép trái/phải. */
 function LoupeArrow({

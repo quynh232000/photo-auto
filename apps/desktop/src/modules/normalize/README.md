@@ -75,7 +75,7 @@ Kéo thanh trượt ở cảnh 60 ảnh với 22 ô đang vẽ: trung vị 16,6 
 ## Phụ thuộc
 
 - `@/core/ui`, `@/core/gl`, `@/core/ipc`, `@/core/lib`, `@photo-auto/gl-pipeline`.
-- `@/modules/develop`: chỉ `developKeys`, để Chỉnh màu đọc lại recipe sau khi cân. `develop` không import ngược lại.
+- `@/modules/develop` và `@/modules/edited-photo`: chỉ khoá React Query, để các màn khác đọc lại recipe và lịch sử sau khi cân. Hai module đó không import ngược lại.
 - `@/modules/engine`: dải nhắc chuyển nền màu, và khoá để đếm lại sau khi cân (Cân lại chuyển các cảnh chưa khoá sang nền mới).
 - Ảnh đo và mask tải từ `FrameServer` (ADR-09), không qua `invoke`.
 

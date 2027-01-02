@@ -1,6 +1,6 @@
 /**
  * @module modules/library/components/face-overlay
- * Khung khuôn mặt vẽ đè lên ảnh xem lớn. Đặt trong phần tử cha `relative` có đúng kích thước ảnh:
+ * Khung khuôn mặt vẽ đè lên ảnh xem lớn. Đặt trong phần tử cha `relative` có đúng kích thước hình:
  * toạ độ mặt đã chuẩn hoá 0..1 nên dùng thẳng phần trăm. Mặt có kết quả mắt tin được thì ghi mức
  * khép mắt (phần trăm, mắt mở hơn trong hai mắt) dưới khung.
  */

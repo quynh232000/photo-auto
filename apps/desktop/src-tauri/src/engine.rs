@@ -123,6 +123,7 @@ mod tests {
     use super::*;
     use crate::baseline::testutil::seed;
     use crate::normalize::testutil::{BASELINE, patch, project};
+    use crate::recipe_rows;
     use pa_catalog::{DecodeSupport, NewPhoto};
     use pa_color::{EditRecipe, NOMINAL_BASELINE_EV, ToneMap};
     use std::path::Path;
@@ -233,9 +234,8 @@ mod tests {
             };
             r.basic.exposure = exposure;
             r.basic.shadows = 20.0;
-            let json = serde_json::to_value(&r).expect("JSON");
-            let saved = cat.save_recipe(ids[i], 1, &r.engine_version, &json, "Chỉnh tay");
-            saved.await.expect("ghi");
+            let new = recipe_rows::from_recipe(ids[i], &r).expect("hàng");
+            cat.save_recipe(&new, "Chỉnh tay").await.expect("ghi");
         }
         assert_eq!(upgrade(&cat).await, Ok(4));
 

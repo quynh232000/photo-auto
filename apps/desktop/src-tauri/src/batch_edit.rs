@@ -10,9 +10,9 @@
 //! quả ([`save_followers`]).
 
 use crate::normalize::{LOCK, Recipes};
-use crate::sidecar;
-use pa_catalog::{Catalog, JobGroup, JobGroupId, NewRecipe, PhotoFilter, PhotoId};
-use pa_color::{EditPart, EditRecipe, SCHEMA_VERSION};
+use crate::{recipe_rows, sidecar};
+use pa_catalog::{Catalog, JobGroup, JobGroupId, PhotoFilter, PhotoId};
+use pa_color::{EditPart, EditRecipe};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::time::Duration;
@@ -229,16 +229,8 @@ fn report(group: JobGroup) -> Option<BatchEditReport> {
 /// Recipe không đọc được, ảnh không tồn tại, hoặc lỗi catalog; khi đó không ảnh nào bị đổi.
 pub async fn save_followers(catalog: &Catalog, photos: Vec<PhotoRecipe>) -> Result<(), String> {
     let ids: Vec<PhotoId> = photos.iter().map(|p| p.photo_id).collect();
-    let row = |PhotoRecipe { photo_id, recipe }| {
-        let engine = EditRecipe::deserialize(&recipe).map_err(|e| e.to_string())?;
-        Ok(NewRecipe {
-            photo_id,
-            schema_version: i64::from(SCHEMA_VERSION),
-            engine_version: engine.engine_version,
-            recipe,
-        })
-    };
-    let rows = photos.into_iter().map(row).collect::<Result<Vec<_>, String>>()?;
+    let rows = photos.into_iter().map(|p| recipe_rows::from_json(p.photo_id, p.recipe));
+    let rows = rows.collect::<Result<Vec<_>, String>>()?;
     let saved = catalog.save_recipes(&rows, FOLLOW_LABEL, Some(MERGE_WITHIN)).await;
     saved.map_err(|e| e.to_string())?;
     sidecar::auto_write(catalog, &ids).await;
@@ -272,9 +264,8 @@ mod tests {
     }
 
     async fn save(catalog: &Catalog, id: PhotoId, recipe: &EditRecipe) {
-        let value = serde_json::to_value(recipe).expect("JSON");
-        let saved = catalog.save_recipe(id, 1, &recipe.engine_version, &value, "Chỉnh tay");
-        saved.await.expect("ghi");
+        let new = recipe_rows::from_recipe(id, recipe).expect("hàng");
+        catalog.save_recipe(&new, "Chỉnh tay").await.expect("ghi");
     }
 
     async fn recipe(catalog: &Catalog, id: PhotoId) -> EditRecipe {

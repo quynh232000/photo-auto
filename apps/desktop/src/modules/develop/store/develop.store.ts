@@ -31,6 +31,7 @@ import {
 } from "@photo-auto/gl-pipeline";
 import { create } from "zustand";
 import { deepEqual } from "@/core/lib/deep-equal";
+import type { CreativeLut } from "@/modules/edited-photo";
 import { type AspectId, normalizeCrop, type Size } from "../lib/crop-geometry";
 import {
   ALONE,
@@ -60,16 +61,6 @@ export const CROP_GUIDES: readonly CropGuide[] = ["thirds", "grid", "golden", "d
 
 /** Cọ của công cụ Chỉnh từng vùng: tô thêm vào vùng, hoặc bớt đi. */
 export type LocalBrush = "add" | "erase";
-
-/** Dữ liệu LUT sáng tạo đang nạp trên phiên Develop hiện tại. */
-export interface ActiveCreativeLut {
-  /** Hash nội dung `sha256:<hex>` (khớp `recipe.lut_ref.hash` khi đã nạp xong). */
-  hash: string;
-  /** Tên hiển thị. */
-  name: string;
-  /** Dữ liệu LUT phẳng cho `GlColorPipeline`. */
-  lut: Lut3DData;
-}
 
 /** Lỗi nạp một LUT sáng tạo. */
 export interface CreativeLutError {
@@ -127,7 +118,7 @@ export interface DevelopState {
   /** Chế độ xem Trước (ảnh gốc chưa chỉnh). */
   beforeMode: boolean;
   /** LUT 3D sáng tạo đang nạp trên GPU (nếu có). */
-  creativeLut: ActiveCreativeLut | null;
+  creativeLut: CreativeLut | null;
   /** Lỗi nạp LUT mà recipe tham chiếu (LUT không có trong dự án, recipe cũ…), `null` nếu ổn. */
   creativeLutError: CreativeLutError | null;
   /** Histogram RGB + Luma mới nhất tính từ WebGL2. */
@@ -241,7 +232,7 @@ export interface DevelopState {
   /** Bật/tắt chế độ xem Trước/Sau. */
   toggleBeforeMode: () => void;
   /** Đặt hoặc bỏ LUT sáng tạo `.cube`. */
-  setCreativeLut: (lut: ActiveCreativeLut | null) => void;
+  setCreativeLut: (lut: CreativeLut | null) => void;
   /** Ghi hoặc xoá lỗi nạp LUT. */
   setCreativeLutError: (error: CreativeLutError | null) => void;
   /** Cập nhật dữ liệu histogram mới nhất. */

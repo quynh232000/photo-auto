@@ -36,6 +36,7 @@ mod presets;
 mod project_settings;
 mod protocol;
 mod proxy;
+mod recipe_rows;
 mod retouch;
 mod sidecar;
 mod skin;

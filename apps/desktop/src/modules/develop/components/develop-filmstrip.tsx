@@ -6,17 +6,8 @@
  *
  * Dải ảnh chỉ dựng những ô đang nhìn thấy, luôn đưa ảnh đang chỉnh về giữa, và cuộn ngang được bằng con lăn chuột.
  */
-import {
-  type ReactNode,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type WheelEvent,
-} from "react";
-import { TileRenderer } from "@/core/gl";
-import { useLutLoader } from "../hooks/use-creative-lut-sync";
+import { type ReactNode, useLayoutEffect, useMemo, useRef, useState, type WheelEvent } from "react";
+import { EditedPhotoProvider } from "@/modules/edited-photo";
 import type { PickMode } from "../hooks/use-photo-group";
 import { basename } from "../lib/basename";
 import { prefersReducedMotion } from "../lib/motion";
@@ -67,7 +58,7 @@ const WHEEL_CHAIN_MS = 250;
 /** Mức lăn nhỏ hơn thế này là bàn di chuột: đi theo ngón tay ngay, không thêm chuyển động (px). */
 const WHEEL_NOTCH = 40;
 /** Số ảnh giữ trên GPU: đủ vài màn, để cuộn qua lại không phải tải lại. */
-const MAX_IMAGES = 80;
+const MAX_THUMBS = 80;
 
 /**
  * Cuộn ngang và chọn ô cần dựng cho dải ảnh.
@@ -143,9 +134,6 @@ export function DevelopFilmstrip({
   const index = photos.findIndex((p) => p.id === currentPhotoId);
   const strip = useStrip(photos.length, index);
   const grouped = useMemo(() => new Set(group.map(({ id }) => id)), [group]);
-  const loadLut = useLutLoader();
-  const [renderer] = useState(() => new TileRenderer(loadLut, MAX_IMAGES));
-  useEffect(() => () => renderer.dispose(), [renderer]);
 
   return (
     <div className="bg-panel flex h-[112px] shrink-0 flex-col border-t border-black/50">
@@ -198,22 +186,23 @@ export function DevelopFilmstrip({
         className="min-h-0 flex-1 overflow-x-auto overflow-y-hidden"
       >
         {photos.length > 0 ? (
-          <div className="relative h-full" style={{ width: strip.width }}>
-            {photos.slice(strip.start, strip.end).map((photo, i) => (
-              <FilmstripThumb
-                key={photo.id}
-                photo={photo}
-                name={basename(photo.sourcePath)}
-                number={strip.start + i + 1}
-                left={EDGE + (strip.start + i) * PITCH}
-                width={THUMB_WIDTH}
-                current={photo.id === currentPhotoId}
-                grouped={grouped.has(photo.id)}
-                renderer={renderer}
-                onPick={onPick}
-              />
-            ))}
-          </div>
+          <EditedPhotoProvider maxThumbs={MAX_THUMBS}>
+            <div className="relative h-full" style={{ width: strip.width }}>
+              {photos.slice(strip.start, strip.end).map((photo, i) => (
+                <FilmstripThumb
+                  key={photo.id}
+                  photo={photo}
+                  name={basename(photo.sourcePath)}
+                  number={strip.start + i + 1}
+                  left={EDGE + (strip.start + i) * PITCH}
+                  width={THUMB_WIDTH}
+                  current={photo.id === currentPhotoId}
+                  grouped={grouped.has(photo.id)}
+                  onPick={onPick}
+                />
+              ))}
+            </div>
+          </EditedPhotoProvider>
         ) : (
           <span className="flex h-full items-center px-4 text-[12px] text-neutral-600">
             Không có ảnh nào khớp bộ lọc.
