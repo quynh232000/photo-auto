@@ -9,7 +9,7 @@ import { Button, PERCENT, SliderRow } from "@/core/ui";
 import { DEFAULT_AMOUNT, DEFAULT_REACH, REACH_RANGE } from "../lib/waist-geometry";
 import { useDevelopStore } from "../store/develop.store";
 import { CollapsibleSection } from "./collapsible-section";
-import { Working } from "./retouch-panel";
+import { Working } from "./section-header";
 
 /** Mục Bóp eo; chỉ gắn vào cây khi công cụ đang mở. */
 export function WaistPanel() {

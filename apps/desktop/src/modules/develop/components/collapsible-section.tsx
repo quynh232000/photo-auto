@@ -1,7 +1,7 @@
 /**
  * @module modules/develop/components/collapsible-section
- * Khung mục thu gọn dùng chung cho hai panel của Develop: tiêu đề có chevron, nút phụ
- * bên phải (tuỳ chọn), nút "đặt lại mục" hiện khi rê chuột (tuỳ chọn). Mục có `id` thì app nhớ đang mở hay đóng.
+ * Khung mục thu gọn dùng chung cho hai panel của Develop: tiêu đề có chevron, nút "đặt lại mục"
+ * hiện khi rê chuột (tuỳ chọn), rồi nút phụ sát mép phải (tuỳ chọn, xem `section-header`). Mục có `id` thì app nhớ đang mở hay đóng.
  */
 import { type ReactNode, useState } from "react";
 
@@ -58,12 +58,12 @@ export function CollapsibleSection({
 
   return (
     <section className="group/section border-b border-neutral-800/70">
-      <div className="flex items-center pr-2">
+      <div className="flex items-center pr-3">
         <button
           type="button"
           aria-expanded={open}
           onClick={toggle}
-          className="flex flex-1 items-center gap-2 py-2.5 pl-3 text-left text-[12.5px] font-semibold transition-colors hover:text-neutral-100"
+          className="flex min-w-0 flex-1 items-center gap-2 py-2.5 pl-3 text-left text-[12.5px] font-semibold transition-colors hover:text-neutral-100"
         >
           <svg
             className={`h-2.5 w-2.5 shrink-0 text-neutral-500 transition-transform duration-150 ${open ? "rotate-90" : ""}`}
@@ -73,17 +73,18 @@ export function CollapsibleSection({
           >
             <path d="M4 1.5L9.5 6L4 10.5V1.5Z" />
           </svg>
-          <span className={modified ? "text-neutral-200" : "text-neutral-400"}>{title}</span>
-          {modified && <span className="bg-lamp-400 h-1 w-1 rounded-full" />}
+          <span className={`truncate ${modified ? "text-neutral-200" : "text-neutral-400"}`}>
+            {title}
+          </span>
+          {modified && <span className="bg-lamp-400 h-1 w-1 shrink-0 rounded-full" />}
         </button>
-        {trailing && <div className="flex items-center gap-1">{trailing}</div>}
         {onReset && (
           <button
             type="button"
             title={`Đặt lại ${title}`}
             disabled={!modified}
             onClick={onReset}
-            className="ml-1 flex h-5 w-5 items-center justify-center rounded text-neutral-500 opacity-0 transition-opacity group-hover/section:opacity-100 hover:bg-neutral-800 hover:text-neutral-200 disabled:pointer-events-none disabled:opacity-0"
+            className="ml-1 flex h-5 w-5 shrink-0 items-center justify-center rounded text-neutral-500 opacity-0 transition-opacity group-hover/section:opacity-100 hover:bg-neutral-800 hover:text-neutral-200 disabled:pointer-events-none disabled:opacity-0"
           >
             <svg
               className="h-3 w-3"
@@ -98,6 +99,7 @@ export function CollapsibleSection({
             </svg>
           </button>
         )}
+        {trailing && <div className="ml-1 flex shrink-0 items-center gap-2">{trailing}</div>}
       </div>
       {open && <div className="px-3 pb-3">{children}</div>}
     </section>

@@ -18,9 +18,9 @@ import {
   type SkinFace,
   type SkinLevel,
 } from "@photo-auto/gl-pipeline";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { deepEqual } from "@/core/lib/deep-equal";
-import { Icon, type IconName, SliderRow } from "@/core/ui";
+import { SliderRow } from "@/core/ui";
 import { pickCubeLut } from "../api/develop.api";
 import { toActiveLut, useSeedLutCache } from "../hooks/use-creative-lut-sync";
 import type { Size } from "../lib/crop-geometry";
@@ -35,6 +35,7 @@ import { HistogramChart } from "./histogram-chart";
 import { LocalPanel } from "./local-panel";
 import { RetouchPanel } from "./retouch-panel";
 import { SceneSection } from "./scene-section";
+import { QuickButton } from "./section-header";
 import { SkinSection } from "./skin-section";
 import { ToneCurveEditor, type ToneCurveEditorProps } from "./tone-curve-editor";
 import { ToolStrip } from "./tool-strip";
@@ -643,41 +644,6 @@ function PhotoSummary({ photo }: { photo: DevelopPhoto | null }) {
 function LiveToneCurve(props: Omit<ToneCurveEditorProps, "luma">) {
   const luma = useDevelopStore((s) => s.histogram?.luma ?? null);
   return <ToneCurveEditor {...props} luma={luma} />;
-}
-
-/** Nút nhỏ trên thanh tiêu đề của một mục, cho cách chỉnh nhanh. */
-function QuickButton({
-  icon,
-  active = false,
-  disabled,
-  title,
-  onClick,
-  children,
-}: {
-  icon: IconName;
-  active?: boolean;
-  disabled: boolean;
-  title: string;
-  onClick: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      disabled={disabled}
-      title={title}
-      onClick={onClick}
-      className={`flex items-center gap-1.5 rounded-md px-2 py-1 text-[12px] transition-colors disabled:opacity-40 ${
-        active
-          ? "bg-lamp-500/15 text-lamp-300"
-          : "bg-neutral-800/70 text-neutral-300 hover:bg-neutral-700/70 hover:text-neutral-100"
-      }`}
-    >
-      <Icon name={icon} className="h-3.5 w-3.5" />
-      {children}
-    </button>
-  );
 }
 
 /** Nhóm nút chọn một trong nhiều (segmented control). */
