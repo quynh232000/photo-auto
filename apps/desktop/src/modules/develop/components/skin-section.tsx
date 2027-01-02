@@ -23,6 +23,7 @@ import { Button, SliderRow } from "@/core/ui";
 import { clearPerson, leftToRight, levelOf, setPerson } from "../lib/skin-people";
 import { useDevelopStore } from "../store/develop.store";
 import { CollapsibleSection } from "./collapsible-section";
+import { QuickButton, Working } from "./section-header";
 import { SkinPeople } from "./skin-people-picker";
 
 /** Thuộc tính của {@link SkinSection}. */
@@ -105,10 +106,10 @@ export function SkinSection({
       modified={hasSkinRetouch(recipe) || personal > 0}
       trailing={
         <>
-          {status.state === "loading" && <Searching />}
-          <button
-            type="button"
-            aria-pressed={byPerson}
+          {status.state === "loading" && <Working>Đang tìm…</Working>}
+          <QuickButton
+            icon="face"
+            active={byPerson}
             disabled={alone && !byPerson}
             title={
               alone
@@ -118,14 +119,9 @@ export function SkinSection({
                   : "Chỉnh riêng từng người trong ảnh"
             }
             onClick={() => setSkinByPerson(!byPerson)}
-            className={`rounded px-2 py-0.5 text-[12px] whitespace-nowrap transition-colors disabled:opacity-40 ${
-              byPerson
-                ? "bg-lamp-500/15 text-lamp-300"
-                : "text-neutral-400 enabled:hover:bg-neutral-800 enabled:hover:text-neutral-100"
-            }`}
           >
             Từng người
-          </button>
+          </QuickButton>
         </>
       }
       onReset={() => {
@@ -242,21 +238,5 @@ function LevelNote({
         </button>
       ) : null}
     </div>
-  );
-}
-
-/**
- * Báo đang tìm da, nằm trên thanh tiêu đề để các mục bên dưới không bị đẩy đi khi đang kéo. Hiện chậm một nhịp
- * để không nháy khi vùng da đã có sẵn.
- */
-function Searching() {
-  return (
-    <span
-      role="status"
-      className="flex items-center gap-1.5 text-[11.5px] leading-4 text-neutral-400 transition-opacity delay-150 duration-150 starting:opacity-0"
-    >
-      <span className="border-t-lamp-500 h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-neutral-700" />
-      Đang tìm vùng da…
-    </span>
   );
 }

@@ -128,5 +128,6 @@ Module này import `engine` (dải nhắc chuyển nền màu) và `skin-batch` 
 | `components/effects-section.tsx` | Mục "Hiệu ứng": Độ trong, Khử nhiễu, Viền ảnh, Hạt phim; nhắc phóng ảnh tới 100% khi đang khử nhiễu |
 | `components/skin-section.tsx` | Mục "Da": hai thanh Làm mịn và Đều màu; tìm vùng da khi rê chuột vào mục hoặc khi recipe cần, báo đang tìm / không có mặt / lỗi kèm nút thử lại; chỉnh chung hoặc từng người; nút áp cho nhiều ảnh |
 | `components/collapsible-section.tsx` | Mục thu gọn dùng chung cho hai panel, có nút đặt lại mục; có `id` thì nhớ đang mở hay đóng |
+| `components/section-header.tsx` | Nút chỉnh nhanh và dòng báo đang làm việc ở bên phải thanh tiêu đề của mục, dùng chung cho mọi mục |
 | `components/histogram-chart.tsx` | Biểu đồ Histogram RGB + Luma (SVG) cập nhật trực tiếp từ WebGL2 |
 | `components/develop-filmstrip.tsx` | Filmstrip dưới, ảo hoá nên giữ được cả dự án, lăn chuột để cuộn: ← →, vị trí, thumbnail (cờ, sao, nhãn màu), lọc Tất cả / Giữ / Có sao |

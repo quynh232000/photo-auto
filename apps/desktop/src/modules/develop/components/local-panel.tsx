@@ -24,7 +24,7 @@ import {
 import { brushToSlider, sliderToBrush } from "../lib/retouch-geometry";
 import { type LocalBrush, useDevelopStore, withLocal } from "../store/develop.store";
 import { CollapsibleSection } from "./collapsible-section";
-import { Working } from "./retouch-panel";
+import { Working } from "./section-header";
 
 /** Các loại vùng thêm được, theo thứ tự hay dùng. */
 const KINDS: ReadonlyArray<{ kind: LocalKind; icon: IconName; title: string }> = [
@@ -98,7 +98,7 @@ export function LocalPanel() {
     <CollapsibleSection
       title="Chỉnh từng vùng"
       modified={areas.length > 0}
-      trailing={finding && <Working>Đang tìm người…</Working>}
+      trailing={finding && <Working>Đang tìm…</Working>}
       onReset={() => updateRecipe((p) => withLocal(p, []), "Bỏ mọi vùng chỉnh", true)}
     >
       <div className="flex flex-col gap-3">

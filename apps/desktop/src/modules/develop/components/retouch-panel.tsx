@@ -8,6 +8,7 @@ import { Button, SliderRow } from "@/core/ui";
 import { brushToSlider, DEFAULT_BRUSH, sliderToBrush } from "../lib/retouch-geometry";
 import { useDevelopStore } from "../store/develop.store";
 import { CollapsibleSection } from "./collapsible-section";
+import { Working } from "./section-header";
 
 /** Mục Xoá vật thể; chỉ gắn vào cây khi công cụ đang mở. */
 export function RetouchPanel() {
@@ -63,19 +64,6 @@ function Count({ count }: { count: number }) {
   return (
     <span className="text-[12px] text-neutral-500 tabular-nums">
       {count > 0 ? `Đã xoá ${count} vùng` : "Chưa xoá vật nào"}
-    </span>
-  );
-}
-
-/** Báo đang làm việc, trên thanh tiêu đề để các mục bên dưới không bị đẩy đi. Hiện chậm một nhịp để không nháy. */
-export function Working({ children = "Đang xoá…" }: { children?: string }) {
-  return (
-    <span
-      role="status"
-      className="flex items-center gap-1.5 text-[11.5px] leading-4 text-neutral-400 transition-opacity delay-150 duration-150 starting:opacity-0"
-    >
-      <span className="border-t-lamp-500 h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-neutral-700" />
-      {children}
     </span>
   );
 }
