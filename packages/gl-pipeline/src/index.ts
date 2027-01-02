@@ -5,7 +5,13 @@
 export { type AutoTone, autoTone, averageAt, type ScenePixels } from "./auto";
 export { cropOutputSize, cropUvMatrix, FULL_CROP, isIdentityCrop } from "./crop";
 export { effectsOf, mergeEffects, NO_EFFECTS, needsToneMask, withEffects } from "./effects";
-export { GlColorPipeline, type GpuImage, type HistogramData } from "./gl-pipeline";
+export {
+  displayLutKey,
+  GlColorPipeline,
+  type GpuImage,
+  type HistogramData,
+} from "./gl-pipeline";
+export { type GradeZoneKey, gradeOf, NO_GRADE, withGrade } from "./grade";
 export { isLocalActive, localOf, needsPersonMask } from "./local";
 export {
   BAKED_LUT_SIZE,
@@ -23,11 +29,13 @@ export { type SkinPlace, skinPersonOf } from "./skin";
 export {
   type BasicAdjust,
   type BrushStroke,
+  type ColorGrade,
   type CropRect,
   defaultRecipe,
   type EditRecipe,
   type Effects,
   ENGINE_VERSION,
+  type GradeZone,
   type HslAdjust,
   type HslBand,
   hasSkinRetouch,

@@ -11,6 +11,7 @@
  */
 import {
   cropOutputSize,
+  displayLutKey,
   type EditRecipe,
   GlColorPipeline,
   type GpuImage,
@@ -96,10 +97,6 @@ async function fetchArray(
     buffer: await res.arrayBuffer(),
   };
 }
-
-/** Phần recipe quyết định LUT hiển thị đã nướng của pipeline (bước 7–10). */
-const bakeKey = ({ tone_curve, hsl, basic, lut_ref }: EditRecipe) =>
-  JSON.stringify([tone_curve, hsl, basic.vibrance, basic.saturation, lut_ref]);
 
 /** Bộ vẽ ảnh nhỏ dùng chung cho một màn hình. */
 export class TileRenderer {
@@ -284,7 +281,7 @@ export class TileRenderer {
     this.frame = 0;
     const jobs = [...this.dirty]
       .filter((slot) => this.isComplete(slot))
-      .map((slot) => ({ slot, key: slot.recipe ? bakeKey(slot.recipe) : "" }));
+      .map((slot) => ({ slot, key: slot.recipe ? displayLutKey(slot.recipe) : "" }));
     this.dirty.clear();
     jobs.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
     for (const { slot } of jobs) this.paint(slot);

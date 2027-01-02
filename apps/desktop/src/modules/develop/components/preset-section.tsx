@@ -17,6 +17,7 @@ import {
   presetInUse,
   setPresetStrength,
 } from "../lib/presets";
+import { gapNames } from "../lib/xmp-report";
 import { useDevelopStore } from "../store/develop.store";
 import type { PresetItem } from "../types";
 import { CollapsibleSection } from "./collapsible-section";
@@ -304,7 +305,11 @@ function PresetTile({
       <button
         type="button"
         aria-pressed={applied}
-        title={preset.name}
+        title={
+          preset.gaps?.length
+            ? `${preset.name}\nChưa đọc được từ Lightroom: ${gapNames(preset.gaps)}`
+            : preset.name
+        }
         onClick={onApply}
         // Lề cuộn bằng thanh Độ đậm đang dính, để ô được chọn bằng phím Tab không nằm khuất sau nó.
         className="block w-full scroll-mt-14 text-left"

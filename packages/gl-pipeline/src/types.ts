@@ -55,12 +55,18 @@ export interface ParametricCurve {
   s: number;
 }
 
-/** Đường cong tông màu (bước 7). */
+/** Đường cong tông màu (bước 7): các thanh trượt tham số, rồi đường cong chung, rồi đường cong riêng từng kênh. */
 export interface ToneCurve {
   /** 4 thanh trượt tham số. */
   parametric: ParametricCurve;
-  /** Danh sách điểm `[x, y]` trong `[0, 1]`. */
+  /** Đường cong chung cho cả ba kênh: các điểm `[x, y]` trong `[0, 1]`. */
   points_rgb: Array<[number, number]>;
+  /** Đường cong riêng của kênh đỏ, áp sau đường cong chung; thiếu là không đổi. */
+  points_red?: Array<[number, number]>;
+  /** Như `points_red`, cho kênh lục. */
+  points_green?: Array<[number, number]>;
+  /** Như `points_red`, cho kênh lam. */
+  points_blue?: Array<[number, number]>;
 }
 
 /** Chỉnh H/S/L cho một dải màu (-100..100). */
@@ -91,6 +97,35 @@ export interface HslAdjust {
   purple: HslBand;
   /** Hồng (330°). */
   magenta: HslBand;
+}
+
+/** Màu và độ sáng thêm vào một vùng sáng tối. */
+export interface GradeZone {
+  /** Màu trên vòng màu (độ, 0..360): 0 đỏ, 60 vàng, 120 lục, 180 lam ngọc, 240 lam, 300 hồng tím. */
+  h: number;
+  /** Đậm nhạt (0..100); 0 là không nhuộm màu. */
+  s: number;
+  /** Sáng hơn hoặc tối đi (-100..100). */
+  l: number;
+}
+
+/**
+ * Màu riêng cho vùng tối, vùng giữa, vùng sáng và cả ảnh (bước 9a, 05-pipeline-spec §2.3). Các số cùng nghĩa với Color
+ * Grading của Lightroom.
+ */
+export interface ColorGrade {
+  /** Vùng tối. */
+  shadows: GradeZone;
+  /** Vùng giữa. */
+  midtones: GradeZone;
+  /** Vùng sáng. */
+  highlights: GradeZone;
+  /** Cả ảnh như nhau. */
+  global: GradeZone;
+  /** Pha trộn (0..100, mặc định 50): các vùng lấn sang nhau nhiều hay ít. */
+  blending: number;
+  /** Cân bằng (-100..100): âm thì vùng tối rộng ra, dương thì vùng sáng rộng ra. */
+  balance: number;
 }
 
 /** Một mức chỉnh da. */
@@ -282,6 +317,8 @@ export interface EditRecipe {
   tone_curve: ToneCurve;
   /** Chỉnh HSL 8 dải. */
   hsl: HslAdjust;
+  /** Màu riêng cho vùng tối, vùng giữa, vùng sáng; thiếu khi mọi số ở mặc định (xem `gradeOf`). */
+  grade?: ColorGrade;
   /** LUT sáng tạo nếu có. */
   lut_ref: LutRef | null;
   /** Preset đang dùng; thiếu khi ảnh chưa áp preset nào. */

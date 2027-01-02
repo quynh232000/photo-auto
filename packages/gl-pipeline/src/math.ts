@@ -5,7 +5,7 @@
  *   phơi sáng của ảnh.
  * - Mức đổi sáng của Highlights / Shadows / Whites / Blacks (bước 4) từ thanh trượt.
  * - Đường cong Tương phản + tone map (bước 5–6) theo engine của recipe.
- * - Bảng đường cong tông màu 1024 mẫu (tham số + spline Fritsch–Carlson đơn điệu).
+ * - Bảng đường cong tông màu 1024 mẫu (tham số + spline Fritsch–Carlson đơn điệu), chung và từng kênh.
  */
 import type { EditRecipe, ParametricCurve, ToneCurve } from "./types";
 
@@ -325,14 +325,13 @@ function applyParametric(x: number, p: ParametricCurve): number {
 }
 
 /**
- * Lấy mẫu `ToneCurve` thành bảng 1024 điểm `Float32Array` (tham số + spline Fritsch–Carlson),
- * khớp 1-1 với `pa_color::ToneCurveLut`.
- * @param curve đường cong tông màu
+ * Spline Fritsch–Carlson đơn điệu đi qua các điểm; dưới hai điểm thì là đường chéo.
+ * @param points các điểm `[x, y]`, thứ tự nào cũng được
  */
-export function sampleToneCurve1024(curve: ToneCurve): Float32Array {
+function splineThrough(points: ToneCurve["points_rgb"]): (x: number) => number {
   const raw =
-    curve.points_rgb.length >= 2
-      ? curve.points_rgb
+    points.length >= 2
+      ? points
           .map(([x, y]): [number, number] => [clamp01(x), clamp01(y)])
           .sort((a, b) => a[0] - b[0])
       : ([
@@ -397,7 +396,7 @@ export function sampleToneCurve1024(curve: ToneCurve): Float32Array {
     }
   }
 
-  const evalSpline = (x: number) => {
+  return (x) => {
     const first = pt(0);
     const last = pt(n - 1);
     if (x <= first[0]) return first[1];
@@ -421,12 +420,34 @@ export function sampleToneCurve1024(curve: ToneCurve): Float32Array {
     const h11 = t3 - t2;
     return h00 * pLo[1] + h10 * h * at(slopes, lo) + h01 * pHi[1] + h11 * h * at(slopes, hi);
   };
+}
 
+/**
+ * Lấy mẫu phần chung cho ba kênh của `ToneCurve` thành bảng 1024 điểm `Float32Array` (tham số + spline
+ * Fritsch–Carlson), khớp 1-1 với `pa_color::ToneCurveLut::from_curve`.
+ * @param curve đường cong tông màu
+ */
+export function sampleToneCurve1024(curve: ToneCurve): Float32Array {
+  const shared = splineThrough(curve.points_rgb);
   const out = new Float32Array(CURVE_SAMPLES);
   const denom = CURVE_SAMPLES - 1;
   for (let i = 0; i < CURVE_SAMPLES; i++) {
-    const x = i / denom;
-    out[i] = clamp01(evalSpline(applyParametric(x, curve.parametric)));
+    out[i] = clamp01(shared(applyParametric(i / denom, curve.parametric)));
+  }
+  return out;
+}
+
+/**
+ * Bảng của kênh đỏ, lục, lam: phần chung, rồi đường cong riêng của kênh. Khớp `pa_color::ToneCurveLut::channels`.
+ * @param curve đường cong tông màu
+ * @returns `1024 * 4` số xen kẽ `đỏ, lục, lam, 0`, để nạp thẳng vào texture `RGBA32F`
+ */
+export function sampleCurveChannels(curve: ToneCurve): Float32Array {
+  const shared = sampleToneCurve1024(curve);
+  const out = new Float32Array(CURVE_SAMPLES * 4);
+  for (const [c, points] of [curve.points_red, curve.points_green, curve.points_blue].entries()) {
+    const own = points?.length ? splineThrough(points) : null;
+    for (const [i, x] of shared.entries()) out[i * 4 + c] = own ? clamp01(own(x)) : x;
   }
   return out;
 }

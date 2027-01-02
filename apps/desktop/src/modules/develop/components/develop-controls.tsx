@@ -2,8 +2,9 @@
  * @module modules/develop/components/develop-controls
  * Panel phải của Develop (bảng công cụ chỉnh màu). Đứng yên ở trên: histogram, thông số chụp và hàng nút công cụ
  * ({@link ToolStrip}). Phần cuộn: tuỳ chọn của công cụ đang mở, rồi những gì hay dùng nhất trước: Ánh sáng (kèm nút Tự
- * động), Màu sắc (kèm ống hút cân bằng trắng), Da ({@link SkinSection}), Hiệu ứng ({@link EffectsSection}), Cân theo cảnh. Ba mục nâng cao (Đường cong sáng
- * tối, Từng màu, Bộ màu `.cube`) đóng sẵn. Chân panel có nút đặt lại toàn bộ.
+ * động), Màu sắc (kèm ống hút cân bằng trắng), Da ({@link SkinSection}), Hiệu ứng ({@link EffectsSection}), Cân theo
+ * cảnh. Các mục nâng cao đóng sẵn: Đường cong sáng tối ({@link CurveSection}), Từng màu, Màu vùng tối và vùng sáng
+ * ({@link GradeSection}), Bộ màu `.cube`. Chân panel có nút đặt lại toàn bộ.
  * Preset và Lịch sử nằm ở panel trái ({@link DevelopLeftPanel}).
  */
 import {
@@ -32,14 +33,16 @@ import type { DevelopPhoto } from "../types";
 import { BaseInfo } from "./base-info";
 import { CollapsibleSection } from "./collapsible-section";
 import { CropPanel } from "./crop-panel";
+import { CurveSection } from "./curve-section";
 import { EffectsSection } from "./effects-section";
+import { GradeSection } from "./grade-section";
 import { HistogramChart } from "./histogram-chart";
 import { LocalPanel } from "./local-panel";
 import { RetouchPanel } from "./retouch-panel";
 import { SceneSection } from "./scene-section";
 import { QuickButton } from "./section-header";
+import { SegmentedTabs } from "./segmented-tabs";
 import { SkinSection } from "./skin-section";
-import { ToneCurveEditor, type ToneCurveEditorProps } from "./tone-curve-editor";
 import { ToolStrip } from "./tool-strip";
 import { WaistPanel } from "./waist-panel";
 
@@ -63,7 +66,6 @@ export interface DevelopControlsProps {
 
 type HslChannelKey = keyof HslAdjust;
 type HslField = "h" | "s" | "l";
-type CurveMode = "point" | "parametric";
 
 /** 8 kênh HSL: nhãn tiếng Việt, màu đại diện và sắc độ hai kênh lân cận (để tô dải Hue). */
 const HSL_CHANNELS: ReadonlyArray<{
@@ -88,13 +90,6 @@ const HSL_TABS: ReadonlyArray<{ field: HslField; label: string }> = [
   { field: "s", label: "Bão hoà" },
   { field: "l", label: "Độ sáng" },
 ];
-
-const CURVE_ZONES = [
-  ["h", "Vùng sáng nhất"],
-  ["l", "Vùng sáng"],
-  ["d", "Vùng tối"],
-  ["s", "Vùng tối nhất"],
-] as const;
 
 /** Dải màu cho thanh HSL theo trường đang chỉnh. */
 function hslTrack(field: HslField, ch: (typeof HSL_CHANNELS)[number]): string {
@@ -150,7 +145,6 @@ export function DevelopControls({
     if (tool !== null) scrollRef.current?.scrollTo({ top: 0 });
   }, [tool]);
   const [hslField, setHslField] = useState<HslField>("h");
-  const [curveMode, setCurveMode] = useState<CurveMode>("point");
   const [lutError, setLutError] = useState<string | null>(null);
   /** Thay đổi kế tiếp mở đầu một thao tác mới, nên phải ghi mốc Undo. */
   const commitNext = useRef(false);
@@ -229,15 +223,15 @@ export function DevelopControls({
   };
   const lightModified = changed(LIGHT_KEYS);
   const colorModified = changed(COLOR_KEYS);
-  const curveModified = !deepEqual(recipe.tone_curve, DEFAULTS.tone_curve);
   const hslLabel = HSL_TABS.find((t) => t.field === hslField)?.label.toLowerCase();
   const hslModified = !deepEqual(recipe.hsl, DEFAULTS.hsl);
   const anyModified =
     lightModified ||
     colorModified ||
     recipe.crop !== null ||
-    curveModified ||
+    !deepEqual(recipe.tone_curve, DEFAULTS.tone_curve) ||
     hslModified ||
+    recipe.grade !== undefined ||
     recipe.lut_ref !== null ||
     hasSkinRetouch(recipe) ||
     recipe.effects !== undefined ||
@@ -411,83 +405,7 @@ export function DevelopControls({
         />
 
         {/* ── Đường cong sáng tối ── */}
-        <CollapsibleSection
-          id="curve"
-          defaultOpen={false}
-          title="Đường cong sáng tối"
-          modified={curveModified}
-          onReset={() =>
-            updateRecipe(
-              (p) => ({ ...p, tone_curve: structuredClone(DEFAULTS.tone_curve) }),
-              "Đặt lại Đường cong",
-              true,
-            )
-          }
-        >
-          <SegmentedTabs
-            value={curveMode}
-            onChange={setCurveMode}
-            options={[
-              { value: "point", label: "Kéo điểm" },
-              { value: "parametric", label: "Thanh trượt" },
-            ]}
-          />
-          <div className="mt-2">
-            <LiveToneCurve
-              curve={recipe.tone_curve}
-              onChange={(points, commit, label) =>
-                updateRecipe(
-                  (p) => ({ ...p, tone_curve: { ...p.tone_curve, points_rgb: points } }),
-                  label,
-                  commit,
-                )
-              }
-            />
-          </div>
-          {curveMode === "point" ? (
-            <p className="mt-1.5 text-[11px] leading-4 text-neutral-500">
-              Nhấp để thêm điểm, kéo để chỉnh, nhấp đúp vào điểm để xoá.
-            </p>
-          ) : (
-            <div className="mt-2 flex flex-col gap-1.5">
-              {CURVE_ZONES.map(([key, label]) => (
-                <SliderRow
-                  key={key}
-                  label={label}
-                  value={recipe.tone_curve.parametric[key]}
-                  min={-100}
-                  max={100}
-                  onCommitStart={startEdit}
-                  onChange={(v) =>
-                    applyEdit(
-                      (p) => ({
-                        ...p,
-                        tone_curve: {
-                          ...p.tone_curve,
-                          parametric: { ...p.tone_curve.parametric, [key]: v },
-                        },
-                      }),
-                      `Đường cong: ${label} ${v}`,
-                    )
-                  }
-                  onReset={() =>
-                    updateRecipe(
-                      (p) => ({
-                        ...p,
-                        tone_curve: {
-                          ...p.tone_curve,
-                          parametric: { ...p.tone_curve.parametric, [key]: 0 },
-                        },
-                      }),
-                      `Đặt lại Đường cong: ${label}`,
-                      true,
-                    )
-                  }
-                />
-              ))}
-            </div>
-          )}
-        </CollapsibleSection>
+        <CurveSection recipe={recipe} onCommitStart={startEdit} onEdit={applyEdit} />
 
         {/* ── HSL ── */}
         <CollapsibleSection
@@ -541,6 +459,9 @@ export function DevelopControls({
             ))}
           </div>
         </CollapsibleSection>
+
+        {/* ── Màu vùng tối, vùng sáng ── */}
+        <GradeSection recipe={recipe} onCommitStart={startEdit} onEdit={applyEdit} />
 
         {/* ── LUT sáng tạo ── */}
         <CollapsibleSection
@@ -645,42 +566,6 @@ function PhotoSummary({ photo }: { photo: DevelopPhoto | null }) {
           <span key={i}>{shot[i] ?? "—"}</span>
         ))}
       </div>
-    </div>
-  );
-}
-
-/** {@link ToneCurveEditor} trên nền histogram đang đếm, cùng lý do với {@link PhotoSummary}. */
-function LiveToneCurve(props: Omit<ToneCurveEditorProps, "luma">) {
-  const luma = useDevelopStore((s) => s.histogram?.luma ?? null);
-  return <ToneCurveEditor {...props} luma={luma} />;
-}
-
-/** Nhóm nút chọn một trong nhiều (segmented control). */
-function SegmentedTabs<T extends string>({
-  value,
-  onChange,
-  options,
-}: {
-  value: T;
-  onChange: (value: T) => void;
-  options: ReadonlyArray<{ value: T; label: string }>;
-}) {
-  return (
-    <div className="bg-well flex rounded-md p-0.5">
-      {options.map((opt) => (
-        <button
-          key={opt.value}
-          type="button"
-          onClick={() => onChange(opt.value)}
-          className={`flex-1 rounded-[5px] py-1 text-center text-[12px] font-medium transition-colors ${
-            value === opt.value
-              ? "bg-neutral-700/80 text-neutral-100"
-              : "text-neutral-500 hover:text-neutral-300"
-          }`}
-        >
-          {opt.label}
-        </button>
-      ))}
     </div>
   );
 }

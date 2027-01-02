@@ -1,6 +1,6 @@
-//! Đường cong tông màu (bước 7): kết hợp dạng tham số (4 vùng) và spline điểm đơn điệu
-//! Fritsch–Carlson, lấy mẫu thành bảng 1024 điểm để cả Rust và GLSL nội suy tuyến tính
-//! giống hệt nhau.
+//! Đường cong tông màu (bước 7): dạng tham số (4 vùng), rồi spline điểm đơn điệu
+//! Fritsch–Carlson chung cho ba kênh, rồi spline riêng của từng kênh. Lấy mẫu thành bảng 1024 điểm
+//! để cả Rust và GLSL nội suy tuyến tính giống hệt nhau.
 
 use crate::recipe::{ParametricCurve, ToneCurve};
 
@@ -14,19 +14,34 @@ pub struct ToneCurveLut {
 }
 
 impl ToneCurveLut {
-    /// Xây bảng 1024 điểm từ [`ToneCurve`] (áp tham số trước, rồi spline điểm).
+    /// Xây bảng 1024 điểm của phần chung cho ba kênh trong [`ToneCurve`] (áp tham số trước, rồi spline điểm).
     pub fn from_curve(curve: &ToneCurve) -> Self {
-        let pts = sanitize_points(&curve.points_rgb);
-        let slopes = fritsch_carlson_slopes(&pts);
-
-        let mut samples = [0.0f32; CURVE_SAMPLES];
         let denom = (CURVE_SAMPLES - 1) as f32;
-        for (i, slot) in samples.iter_mut().enumerate() {
-            let x = i as f32 / denom;
-            let after_param = apply_parametric(x, curve.parametric);
-            *slot = eval_spline(&pts, &slopes, after_param).clamp(0.0, 1.0);
+        Self {
+            samples: std::array::from_fn(|i| apply_parametric(i as f32 / denom, curve.parametric)),
         }
-        Self { samples }
+        .then(&curve.points_rgb)
+    }
+
+    /// Bảng của kênh đỏ, lục, lam: phần chung, rồi đường cong riêng của kênh.
+    pub fn channels(curve: &ToneCurve) -> [Self; 3] {
+        let shared = Self::from_curve(curve);
+        [&curve.points_red, &curve.points_green, &curve.points_blue].map(|own| {
+            if own.is_empty() {
+                shared.clone()
+            } else {
+                shared.then(own)
+            }
+        })
+    }
+
+    /// Bảng này, rồi spline đi qua `points`.
+    fn then(&self, points: &[[f32; 2]]) -> Self {
+        let pts = sanitize_points(points);
+        let slopes = fritsch_carlson_slopes(&pts);
+        Self {
+            samples: self.samples.map(|x| eval_spline(&pts, &slopes, x).clamp(0.0, 1.0)),
+        }
     }
 
     /// Mảng 1024 mẫu (dùng để gửi trực tiếp sang texture 1D của GLSL nếu cần).
@@ -62,7 +77,7 @@ fn apply_parametric(x: f32, p: ParametricCurve) -> f32 {
 }
 
 /// Chuẩn hoá danh sách điểm: kẹp `[0, 1]`, sắp tăng dần theo `x`, loại điểm trùng `x`.
-fn sanitize_points(raw: &[[f32; 2]]) -> Vec<[f32; 2]> {
+pub(crate) fn sanitize_points(raw: &[[f32; 2]]) -> Vec<[f32; 2]> {
     if raw.len() < 2 {
         return vec![[0.0, 0.0], [1.0, 1.0]];
     }
@@ -176,8 +191,8 @@ mod tests {
     #[test]
     fn s_curve_is_monotone() {
         let curve = ToneCurve {
-            parametric: ParametricCurve::default(),
             points_rgb: vec![[0.0, 0.0], [0.25, 0.18], [0.75, 0.84], [1.0, 1.0]],
+            ..ToneCurve::default()
         };
         let lut = ToneCurveLut::from_curve(&curve);
         let mut prev = 0.0f32;
@@ -185,5 +200,21 @@ mod tests {
             assert!(v + 1e-5 >= prev, "đường cong bị đảo tông: {v} < {prev}");
             prev = v;
         }
+    }
+
+    /// Đường cong riêng của một kênh áp lên kết quả của đường cong chung, và chỉ đổi kênh đó.
+    #[test]
+    fn channel_curves_come_after_the_shared_one() {
+        let curve = ToneCurve {
+            points_rgb: vec![[0.0, 0.2], [1.0, 1.0]],
+            points_blue: vec![[0.0, 0.0], [0.2, 0.5], [1.0, 1.0]],
+            ..ToneCurve::default()
+        };
+        let shared = ToneCurveLut::from_curve(&curve);
+        let [red, green, blue] = ToneCurveLut::channels(&curve);
+        assert_eq!(red.samples(), shared.samples());
+        assert_eq!(green.samples(), shared.samples());
+        assert!((blue.eval(0.0) - 0.5).abs() < 1e-5, "{}", blue.eval(0.0));
+        assert!((blue.eval(1.0) - 1.0).abs() < 1e-5);
     }
 }

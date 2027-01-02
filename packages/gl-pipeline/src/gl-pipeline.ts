@@ -25,6 +25,7 @@ import {
   computeVignette,
   DENOISE_OFFSETS,
 } from "./effects";
+import { computeGrade } from "./grade";
 import { computeLocalUniforms, StrokeLayer, strokeGridSize } from "./local";
 import {
   BAKED_LUT_SIZE,
@@ -33,7 +34,7 @@ import {
   computeWbExposureMat3ColMajor,
   computeZoneUniforms,
   filmCurve,
-  sampleToneCurve1024,
+  sampleCurveChannels,
 } from "./math";
 import { BAKE_LUT_FRAG, DISPLAY_FRAG, FULLSCREEN_VERT, SCENE_FROM_DISPLAY_FRAG } from "./shaders";
 import { computeSkinUniforms, SKIN_OFF, type SkinPlace } from "./skin";
@@ -48,6 +49,13 @@ import {
   skinOf,
   type ToneMaskData,
 } from "./types";
+
+/**
+ * Phần recipe quyết định LUT hiển thị 65³ (bước 7–10), dạng chuỗi để so: hai recipe cho cùng chuỗi thì dùng chung được
+ * một LUT. Dữ liệu của LUT sáng tạo không nằm trong này, chỉ có tham chiếu tới nó.
+ */
+export const displayLutKey = ({ tone_curve, hsl, basic, grade, lut_ref }: EditRecipe): string =>
+  JSON.stringify([tone_curve, hsl, basic.vibrance, basic.saturation, grade, lut_ref]);
 
 function compileShader(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader {
   const shader = gl.createShader(type);
@@ -733,21 +741,14 @@ export class GlColorPipeline {
 
   /** Nướng lại LUT hiển thị 65³ khi tham số của bước 7–10 thay đổi. */
   private ensureBakedLut(recipe: EditRecipe): void {
-    const bakeKey = JSON.stringify({
-      tc: recipe.tone_curve,
-      hsl: recipe.hsl,
-      vib: recipe.basic.vibrance,
-      sat: recipe.basic.saturation,
-      lut: recipe.lut_ref,
-      lutSz: this.creativeLutSize,
-    });
+    const bakeKey = `${displayLutKey(recipe)} ${this.creativeLutSize}`;
     if (bakeKey === this.lastBakeKey) return;
     this.lastBakeKey = bakeKey;
 
     const { gl } = this;
-    const curve = sampleToneCurve1024(recipe.tone_curve);
+    const curve = sampleCurveChannels(recipe.tone_curve);
     gl.bindTexture(gl.TEXTURE_2D, this.curveTex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, CURVE_SAMPLES, 1, 0, gl.RED, gl.FLOAT, curve);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, CURVE_SAMPLES, 1, 0, gl.RGBA, gl.FLOAT, curve);
 
     const bands = [
       recipe.hsl.red,
@@ -787,6 +788,11 @@ export class GlColorPipeline {
     gl.uniform1i(gl.getUniformLocation(this.bakeProg, "uHslActive"), hslActive);
     gl.uniform1f(gl.getUniformLocation(this.bakeProg, "uVibrance"), recipe.basic.vibrance);
     gl.uniform1f(gl.getUniformLocation(this.bakeProg, "uSaturation"), recipe.basic.saturation);
+    const grade = computeGrade(recipe);
+    gl.uniform4fv(gl.getUniformLocation(this.bakeProg, "uGradeTint"), grade.tints);
+    gl.uniform3fv(gl.getUniformLocation(this.bakeProg, "uGradeLight"), grade.light);
+    gl.uniform4f(gl.getUniformLocation(this.bakeProg, "uGradeEdges"), ...grade.edges);
+    gl.uniform1f(gl.getUniformLocation(this.bakeProg, "uGradeExponent"), grade.exponent);
     gl.uniform1i(gl.getUniformLocation(this.bakeProg, "uCreativeLutSize"), this.creativeLutSize);
     gl.uniform1f(
       gl.getUniformLocation(this.bakeProg, "uCreativeLutStrength"),

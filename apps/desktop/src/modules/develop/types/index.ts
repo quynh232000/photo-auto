@@ -124,6 +124,31 @@ export interface LoadedCubeLut {
   data: number[];
 }
 
+/** Phần của preset Lightroom mà app chưa làm được (`pa_color::XmpGap`). */
+export type XmpGap =
+  | "profile"
+  | "calibration"
+  | "dehaze"
+  | "texture"
+  | "point_color"
+  | "masking"
+  | "old_process"
+  | "other";
+
+/** Kết quả một lượt nhập preset Lightroom (`presets::XmpImport`). */
+export interface XmpImport {
+  /** Số preset mới. */
+  added: number;
+  /** Số preset nhập từ trước, nay đọc được đủ hơn nên thay các số bên trong. */
+  updated: number;
+  /** Số preset đã có sẵn, y như trong file. */
+  unchanged: number;
+  /** Tên các file không đọc được. */
+  failed: string[];
+  /** Những phần app chưa làm được và số preset có phần đó, nhiều nhất trước. */
+  gaps: Array<[XmpGap, number]>;
+}
+
 /** Một preset: đã lưu trong thư mục dự án (`presets/<id>.json`), hoặc có sẵn trong app. */
 export interface PresetItem {
   /** Định danh duy nhất. */
@@ -134,6 +159,8 @@ export interface PresetItem {
   includeWbExposure: boolean;
   /** Công thức chỉnh màu. */
   recipe: EditRecipe;
+  /** Những phần của file `.xmp` mà app chưa làm được; thiếu khi đọc đủ hoặc preset không từ `.xmp`. */
+  gaps?: XmpGap[];
   /** Thời điểm tạo (Unix ms); 0 với preset có sẵn. */
   createdAt: number;
   /** Có sẵn trong app: không xoá được. */

@@ -24,7 +24,7 @@ use crate::effects::Grain;
 use crate::local::LocalAdjust;
 use crate::lut::{Lut3D, bake_display_lut};
 use crate::matrix::{Mat3, REC2020_TO_SRGB, mul_mat, mul_vec, wb_exposure_matrix};
-use crate::recipe::{EditRecipe, HslAdjust, LutRef, ToneCurve};
+use crate::recipe::{ColorGrade, EditRecipe, HslAdjust, LutRef, ToneCurve};
 use crate::tone::ToneMap;
 use crate::zones::{Endpoints, LocalTone, ToneMask};
 use rayon::prelude::*;
@@ -326,6 +326,7 @@ struct DisplayKey {
     hsl: HslAdjust,
     vibrance: f32,
     saturation: f32,
+    grade: ColorGrade,
     lut_ref: Option<LutRef>,
     has_lut: bool,
 }
@@ -347,6 +348,7 @@ impl PipelineCache {
             hsl: recipe.hsl.clone(),
             vibrance: recipe.basic.vibrance,
             saturation: recipe.basic.saturation,
+            grade: recipe.grade,
             lut_ref: recipe.lut_ref.clone(),
             has_lut: creative_lut.is_some(),
         };
@@ -369,10 +371,9 @@ const IDENTITY: Mat3 = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::curve::ToneCurveLut;
     use crate::delta_e::delta_e_srgb;
-    use crate::lut::eval_display_steps_7_to_10;
-    use crate::recipe::HslBand;
+    use crate::lut::DisplaySteps;
+    use crate::recipe::{GradeZone, HslBand};
 
     /// Nền phơi sáng của ảnh dùng trong test (EV).
     const BASELINE: f32 = 1.2;
@@ -382,7 +383,7 @@ mod tests {
     fn cached_pipelines_match_fresh_ones() {
         let cache = PipelineCache::default();
         let lut = Lut3D::identity(5);
-        let edits: [fn(&mut EditRecipe); 8] = [
+        let edits: [fn(&mut EditRecipe); 10] = [
             |_| {},
             |r| r.basic.exposure = 0.7,
             |r| r.basic.temp_offset = 900.0,
@@ -391,6 +392,8 @@ mod tests {
             |r| r.basic.saturation = 50.0,
             |r| r.hsl.red.h = 60.0,
             |r| r.tone_curve.parametric.l = 40.0,
+            |r| r.tone_curve.points_red = vec![[0.0, 0.1], [1.0, 1.0]],
+            |r| r.grade.midtones.s = 30.0,
         ];
         for edit in edits {
             for (engine, lut) in engines().into_iter().zip([None, Some(&lut)]) {
@@ -405,7 +408,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(cache.known.lock().expect("khoá").len(), 8);
+        assert_eq!(cache.known.lock().expect("khoá").len(), 12);
     }
 
     /// Recipe mặc định của từng engine còn hỗ trợ.
@@ -546,16 +549,23 @@ mod tests {
             s: -15.0,
             l: -5.0,
         };
+        recipe.grade.shadows = GradeZone {
+            h: 220.0,
+            s: 20.0,
+            l: 10.0,
+        };
+        recipe.grade.highlights.h = 45.0;
+        recipe.grade.highlights.s = 15.0;
 
         let pipe = ColorPipeline::build(&recipe, BASELINE, None);
-        let curve = ToneCurveLut::from_curve(&recipe.tone_curve);
+        let direct = DisplaySteps::new(&recipe, None);
 
         let mut sum_de = 0.0f32;
         let mut count = 0usize;
         for r in (0..=8).map(|i| i as f32 / 8.0) {
             for g in (0..=8).map(|i| i as f32 / 8.0) {
                 for b in (0..=8).map(|i| i as f32 / 8.0) {
-                    let direct_g24 = eval_display_steps_7_to_10([r, g, b], &curve, &recipe, None);
+                    let direct_g24 = direct.eval([r, g, b]);
                     let baked_g24 = pipe.baked_lut().sample_tetrahedral([r, g, b]);
                     let direct_srgb = [
                         linear_to_srgb(direct_g24[0].powf(2.4)),
