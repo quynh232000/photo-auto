@@ -175,7 +175,7 @@ impl Working {
     fn render(&self, recipe: &EditRecipe) -> RgbImage {
         let mut out = vec![0u8; self.rgb.len()];
         let pipeline = ColorPipeline::build(recipe, NOMINAL_BASELINE_EV, None);
-        pipeline.process_image_u8(self.width, &self.rgb, &self.mask, None, &mut out);
+        pipeline.process_image_u8(self.width, &self.rgb, &self.mask, None, None, &mut out);
         ImageBuffer::from_raw(self.width as u32, self.height as u32, out).expect("đúng kích thước")
     }
 }

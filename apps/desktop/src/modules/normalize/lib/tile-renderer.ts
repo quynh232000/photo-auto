@@ -16,6 +16,7 @@ import {
   type GpuImage,
   type Lut3DData,
   type LutRef,
+  needsToneMask,
 } from "@photo-auto/gl-pipeline";
 
 /** Cạnh của canvas WebGL ẩn (px) = cạnh dài nhất của ảnh đo (`MEASURE_EDGE` ở `pa-normalize`). */
@@ -95,8 +96,6 @@ async function fetchArray(
     buffer: await res.arrayBuffer(),
   };
 }
-
-const needsMask = ({ basic }: EditRecipe) => basic.highlights !== 0 || basic.shadows !== 0;
 
 /** Phần recipe quyết định LUT hiển thị đã nướng của pipeline (bước 7–10). */
 const bakeKey = ({ tone_curve, hsl, basic, lut_ref }: EditRecipe) =>
@@ -295,7 +294,7 @@ export class TileRenderer {
   private isComplete({ entry, recipe }: Slot): boolean {
     if (!entry.gpu || !recipe) return false;
     let complete = true;
-    if (needsMask(recipe) && entry.mask !== "ready") {
+    if (needsToneMask(recipe) && entry.mask !== "ready") {
       if (entry.mask === "none") void this.fillMask(entry);
       complete = false;
     }

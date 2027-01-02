@@ -20,6 +20,7 @@ Render full-size và xuất ảnh hàng loạt cho `photo-auto` (Phase 2, ADR-03
 | `src/jpeg.rs` | Encode JPEG song song: cắt dải 256 hàng (bội số MCU: 8 px với 4:4:4 từ q90, 16 px với 4:2:0 dưới q90), encode từng dải với restart interval bằng số MCU của dải, ghép header + dữ liệu entropy + `RSTn`; trùng từng byte với encode một luồng cùng interval |
 | `examples/README.md` | Danh sách công cụ đo và kiểm tra trong `examples/` |
 | `examples/color_bench.rs` | Benchmark riêng khâu màu (bản vô hướng làm chuẩn): hướng gốc / xoay 90° theo cột / theo dải, nội suy LUT 65³/33³/17³, LUT không rẽ nhánh (kiểm trùng bit) |
+| `examples/effects_look.rs` | Xuất RAW thật ở vài mức Độ trong, khử nhiễu, viền, hạt phim để soi bằng mắt; in ISO và thời gian khâu màu |
 | `examples/export_bench.rs` | Benchmark xuất trên bộ RAW mẫu: thời gian từng khâu (tuần tự, bỏ bằng `--no-seq`) và thông lượng + mức dùng CPU (Windows) khi chạy K ảnh đồng thời; `--sharpen screen\|glossy\|matte` bật làm nét đầu ra, `--zones` bật Highlights / Shadows / Whites / Blacks |
 | `examples/base_look.rs` | Nền phơi sáng và mức giống JPEG của máy trên một thư mục RAW; `--dump` ghi số liệu để hiệu chỉnh đường cong |
 | `examples/zone_check.rs` | So preview (ảnh làm việc nửa cỡ) với bản xuất full-size trên RAW thật bằng ΔE2000, gồm các recipe kéo mạnh Highlights / Shadows; `--dump <thư mục>` ghi ảnh để xem bằng mắt |

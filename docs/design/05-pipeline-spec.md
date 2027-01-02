@@ -34,11 +34,12 @@ Thứ tự **cố định**. Preview (GLSL) và export (Rust) đều phải theo
 | 0 | Unpack + black/white level + demosaic | camera RGB tuyến tính | `demosaic` | LibRaw (OpenMP) **chỉ** `unpack`; phần còn lại tự viết (ADR-12). Nhân WB as-shot **trước** demosaic. Ảnh làm việc: gộp 2×2 / 3×3. Full-size: MHC (nhanh), thuật toán chất lượng cao (RCD/DHT, Phase 2) cho file xuất; Markesteijn cho X-Trans (Phase 2). Khôi phục vùng cháy: xem dưới bảng |
 | 1 | Camera → XYZ → **Rec.2020 tuyến tính** | scene-linear | `camera_profile` | ma trận LibRaw hoặc profile riêng theo dòng máy |
 | 1a | **Xoá vật thể** | scene-linear | `retouch_ops` | dán các miếng vá dựng sẵn ở cỡ gốc, xem [§6.2](#62-xoá-vật-thể). Mọi bước sau, kể cả mask của bước 4 và bản đồ da, thấy ảnh đã xoá |
+| 1a' | **Khử nhiễu** | scene-linear | `effects.denoise` | sau khi dán miếng vá, trước làm mịn da, xem [§2.2](#22-hiệu-ứng-cả-ảnh) |
 | 1b | **Làm mịn da** | scene-linear | `skin.smooth/even` | nhân từng điểm theo bản đồ da dựng sẵn, xem [§6.1](#61-làm-mịn-da). Mask của bước 4 vẫn dựng từ ảnh **chưa** làm mịn |
 | 2 | **White balance** | scene-linear | `normalize.temp/tint` + `basic.temp_offset/tint_offset` | dùng Bradford CAT. Temp/Tint quy đổi qua quỹ tích Planck |
 | 3 | **Exposure** | scene-linear | `normalize.ev` + `basic.exposure` | nhân `2^EV`, `EV = nền phơi sáng + normalize.ev × strength + exposure`. Nền đo theo từng ảnh, xem dưới bảng (engine 1: không có nền) |
-| 4 | Highlights / Shadows, rồi Whites / Blacks | scene-linear | `basic.*` | Highlights / Shadows chỉnh **cục bộ** theo mask luminance (guided filter, giữ biên nên không có quầng sáng). Whites / Blacks là phép **toàn ảnh** theo từng kênh. Công thức: xem dưới bảng |
-| 4a | **Chỉnh từng vùng** | scene-linear | `local` | chen giữa Highlights / Shadows và Whites / Blacks, xem [§2.1](#21-chỉnh-từng-vùng) |
+| 4 | Highlights / Shadows và Độ trong, rồi Whites / Blacks | scene-linear | `basic.*`, `effects.clarity` | Highlights / Shadows chỉnh **cục bộ** theo mask luminance (guided filter, giữ biên nên không có quầng sáng). Whites / Blacks là phép **toàn ảnh** theo từng kênh. Công thức: xem dưới bảng |
+| 4a | **Chỉnh từng vùng**, viền ảnh | scene-linear | `local`, `effects.vignette` | chen giữa Highlights / Shadows và Whites / Blacks, xem [§2.1](#21-chỉnh-từng-vùng) |
 | 5 | Contrast | số mũ của đường cong bước 6 | `basic.contrast` | ghim hai đầu đen, trắng và xám 0,18 |
 | 6 | **Tone mapping** → display-referred | scene → display | cố định theo `engine_version` | đường cong có vai mềm, trắng = mức cảm biến bão hoà. Công thức: xem dưới bảng |
 | 7 | Tone Curve (tham số + điểm) | display Rec.709 gamma 2.4 | `tone_curve` | spline đơn điệu (Fritsch–Carlson) để không bị đảo tông |
@@ -46,6 +47,7 @@ Thứ tự **cố định**. Preview (GLSL) và export (Rust) đều phải theo
 | 9 | Vibrance / Saturation | OkLCh | `basic.vibrance/saturation` | vibrance bảo vệ tông da |
 | 10 | **Creative 3D LUT** | display Rec.709 gamma 2.4 | `lut_ref` (gồm `lut_ref.strength`) | nội suy tứ diện, LUT 17³–65³, trộn theo `strength` |
 | 12 | Chuyển gam màu đầu ra + OETF | sRGB / AdobeRGB / P3 | `export_profile` | export: hiện chỉ sRGB; `pa-render` nhúng profile ICC sRGB v2 tự sinh (`src/icc.rs`) vào JPEG/TIFF. AdobeRGB/P3: TBD. Preview: sRGB hoặc màn hình (TBD) |
+| 13 | **Hạt phim** | sRGB đã mã hoá | `effects.grain` | trước khi đổi cỡ và làm nét đầu ra, xem [§2.2](#22-hiệu-ứng-cả-ảnh) |
 
 **Làm nét đầu ra (sau bước 12, chỉ khi xuất):** thuộc `ExportProfile.sharpen_output`, không thuộc EditRecipe, nên preview không hiển thị và không nằm trong ràng buộc tương đương của ADR-03. Thứ tự khi xuất: cắt → resize → làm nét → encode. Unsharp mask trên luma Rec.709 của giá trị sRGB đã mã hoá (cùng delta cho R, G, B), ngưỡng mềm 1/255. Bán kính tính theo **pixel đầu ra**, không theo cạnh dài (khác quy tắc của tham số recipe), vì độ mềm cần bù phụ thuộc mật độ điểm ảnh của file đích. Giá trị v1 (σ px; hệ số Nhẹ/Chuẩn/Cao): Màn hình 0,6; 0,30/0,55/0,85 · Giấy bóng 0,8; 0,45/0,80/1,15 · Giấy mờ 1,0; 0,60/1,00/1,40. In ấn chưa tính theo ppi. Code: `crates/pa-render/src/sharpen.rs`.
 
@@ -140,6 +142,19 @@ Mọi kích thước tính theo cạnh dài của ảnh đã xoay EXIF, **chưa 
 - Còn yếu: người cắt sát khung, người tối và mờ ở tiền cảnh, hoa hay bình trắng sát người, bàn tay với ra xa; thỉnh thoảng nhận nhầm một mảng trên cánh cửa tối và nhòe. Người dùng sửa bằng cọ Tô thêm / Bớt đi.
 - Lưới ảnh ở màn Cảnh **chưa** tải mask người, nên vùng Người và Nền không hiện ở đó; các loại vùng khác có.
 
+### 2.2 Hiệu ứng cả ảnh
+Cài đặt 2027-01-02: `pa-color/src/effects.rs` và `gl-pipeline/src/effects.ts` + `EFFECTS_GLSL`; Độ trong nằm trong `zones.rs`, viền ảnh trong `local.rs`.
+
+- **Độ trong** (`clarity`, −100..100): dùng lại mask của bước 4. `nền = a·log2(Y) + b`, `d = log2(Y) − nền`, nhân sáng `2^(q·d·2/(2 + |d|)·S(−7; −3; x))`, `q = 0,7·clarity/100` khi dương, `0,6·clarity/100` khi âm, `x` là nền sáng so với xám 0,18. Mask giữ biên nên không có quầng sáng; vùng gần đen không bị đụng vì ở đó chi tiết chủ yếu là nhiễu.
+- **Viền ảnh** (`vignette`, −100..100): cộng `2 EV · vignette/100 · S(0,3; 1; r)` vào mức Sáng của §2.1, nên viền sáng cũng không làm cháy. `r` là khoảng cách tới tâm **khung đã cắt**, tính theo hình bầu dục của khung, bằng 1 ở góc.
+- **Khử nhiễu** (`denoise`, 0..100): bộ lọc giữ biên trong miền căn bậc hai, nơi nhiễu hạt ánh sáng gần đều nhau ở mọi độ sáng. Phần sáng lấy 24 điểm (5 × 5), phần màu thêm 16 điểm ở xa tới 6 bậc và ngưỡng rộng gấp 2,5. Ngưỡng `0,16·s^1,5·(1 + 0,4·(bậc − 1))`; một bậc là `max(1, làm tròn(cạnh dài / 3400))` điểm ảnh, để ảnh nửa cỡ và ảnh đủ cỡ lọc gần cùng một vùng.
+  - Lưới ảnh theo cảnh và hình tạm từ JPEG không khử nhiễu: ảnh đã thu nhỏ thì hết nhiễu sẵn.
+- **Hạt phim** (`grain`, 0..100): nhiễu hai lớp trên lưới 2000 ô dọc cạnh dài, cộng như nhau vào ba kênh sRGB, biên độ `0,11·grain/100`, tắt dần ở trắng và đen. Gắn với ảnh gốc. Điểm ảnh rộng hơn một ô thì biên độ chia cho bề rộng đó, nên ảnh xem nhỏ giống ảnh xuất đã thu nhỏ.
+
+Khâu màu khi xuất trên máy dev (i5-10300H, ảnh 24 MP, hai file, một ảnh một lúc): không hiệu ứng 223–228 ms, Độ trong 292–297 ms, khử nhiễu 761–956 ms, viền + hạt phim 710–724 ms. Soi lại: `cargo run -p pa-render --release --example effects_look`.
+
+- Còn yếu: bộ ảnh mẫu chỉ tới ISO 500, nên khử nhiễu mới thử với nhiễu **mô phỏng** ISO 3200 và 12800; ở ISO 12800 còn sót hạt trong vùng tối. Cần ảnh tiệc tối thật để hiệu chỉnh.
+
 ## 3. EditRecipe — schema
 
 ```jsonc
@@ -161,6 +176,7 @@ Mọi kích thước tính theo cạnh dài của ảnh đã xoay EXIF, **chưa 
   "lut_ref": { "hash": "sha256:…", "name": "Warm Film 01", "strength": 0.8, "input_space": "rec709_g24" },
   "preset_ref": { "id": "pr_9", "version": 3 },
   "crop": { "x": 0.02, "y": 0.0, "w": 0.96, "h": 1.0, "angle": 0.4 },
+  "effects": { "clarity": 15, "vignette": -10, "grain": 0, "denoise": 30 }, // thiếu = không có (§2.2)
   "skin": { "smooth": 40, "even": 30,       // 0–100, thiếu = 0 (tắt); bản đồ da là cache, không nằm trong recipe
             "people": [ { "at": [0.41, 0.32], "smooth": 0, "even": 0 } ] }, // mức riêng từng người, thiếu = không có (§6.1)
   "retouch_ops": [
@@ -180,9 +196,9 @@ Mọi kích thước tính theo cạnh dài của ảnh đã xoay EXIF, **chưa 
 
 **`normalize`:** `ev` theo stop, tính từ nền phơi sáng của ảnh (engine 2); `temp` neo ở **6500 = WB lúc chụp** (lớn hơn là ấm hơn), `tint` cộng thêm vào WB lúc chụp. `strength` nhân vào cả ba. Giá trị cuối của ảnh là `normalize` cộng `basic`.
 
-**Quy tắc merge Preset → Recipe:** Preset chỉ chứa `basic` (trừ `exposure`, `temp_offset`, `tint_offset`, trừ khi preset được đánh dấu `include_wb_exposure`), `tone_curve`, `hsl`, `lut_ref`. Không bao giờ đụng tới `normalize`, `crop`, `skin`, `retouch_ops`, `local`.
+**Quy tắc merge Preset → Recipe:** Preset chỉ chứa `basic` (trừ `exposure`, `temp_offset`, `tint_offset`, trừ khi preset được đánh dấu `include_wb_exposure`), `tone_curve`, `hsl`, `lut_ref`, `effects` (trừ `denoise`, vì nhiễu tuỳ từng ảnh chụp). Không bao giờ đụng tới `normalize`, `crop`, `skin`, `retouch_ops`, `local`.
 
-**Sao chép chỉnh sửa** mang theo thêm các vùng Người và Nền đang chỉnh mà chưa tô cọ, vì mỗi ảnh tự tìm người của nó; chúng thay cho vùng cùng loại ở ảnh nhận. Vùng vẽ tay của ảnh nhận giữ nguyên.
+**Sao chép chỉnh sửa** mang theo thêm `effects.denoise` nếu ảnh nguồn có khử nhiễu, và các vùng Người và Nền đang chỉnh mà chưa tô cọ, vì mỗi ảnh tự tìm người của nó; chúng thay cho vùng cùng loại ở ảnh nhận. Vùng vẽ tay của ảnh nhận giữ nguyên.
 
 **Migration:** mỗi lần tăng `schema_version` có một hàm `migrate_vN_to_vN+1` thuần, có test. `engine_version` tăng major khi thuật toán làm đổi pixel. Recipe cũ vẫn render bằng nhánh tương thích, ra đúng từng điểm ảnh như trước.
 

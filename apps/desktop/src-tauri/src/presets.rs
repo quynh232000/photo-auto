@@ -103,6 +103,8 @@ pub fn save_preset(
     recipe.retouch_ops.clear();
     recipe.local.clear();
     recipe.skin.people.clear();
+    // Nhiễu nhiều hay ít là tuỳ ISO của từng ảnh.
+    recipe.effects.denoise = 0.0;
     let trimmed = name.trim();
     if trimmed.is_empty() {
         return Err("Tên preset không được để trống".to_string());

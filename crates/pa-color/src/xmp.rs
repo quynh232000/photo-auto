@@ -4,6 +4,7 @@
 //! - Cơ bản: `Exposure2012`, `Temperature`/`IncrementalTemperature`, `Tint`/`IncrementalTint`,
 //!   `Contrast2012`, `Highlights2012`, `Shadows2012`, `Whites2012`, `Blacks2012`,
 //!   `Vibrance`, `Saturation`, và `ConvertToGrayscale="True"` (ảnh đen trắng → `saturation = -100`).
+//! - Hiệu ứng: `Clarity2012`, `PostCropVignetteAmount`, `GrainAmount`. Khử nhiễu bị bỏ qua vì tuỳ từng ảnh chụp.
 //! - Tone Curve: 4 thanh trượt tham số (`Parametric*`) và danh sách điểm `ToneCurvePV2012` (0..255 → 0..1).
 //! - HSL 8 kênh: `HueAdjustment*`, `SaturationAdjustment*`, `LuminanceAdjustment*` (Red..Magenta).
 
@@ -82,6 +83,16 @@ pub fn parse_xmp_str(xml: &str, fallback_name: &str) -> Result<ParsedXmpPreset> 
     }
     if let Some(v) = read_f32(xml, "Saturation") {
         recipe.basic.saturation = v.clamp(-100.0, 100.0);
+    }
+
+    if let Some(v) = read_f32(xml, "Clarity2012") {
+        recipe.effects.clarity = v.clamp(-100.0, 100.0);
+    }
+    if let Some(v) = read_f32(xml, "PostCropVignetteAmount") {
+        recipe.effects.vignette = v.clamp(-100.0, 100.0);
+    }
+    if let Some(v) = read_f32(xml, "GrainAmount") {
+        recipe.effects.grain = v.clamp(0.0, 100.0);
     }
 
     // Preset đen trắng của Lightroom (`ConvertToGrayscale="True"`).
@@ -275,10 +286,14 @@ mod tests {
 
     #[test]
     fn parses_bw_xmp() {
-        let sample = r#"<rdf:Description crs:ConvertToGrayscale="True" crs:Contrast2012="25" />"#;
+        let sample = r#"<rdf:Description crs:ConvertToGrayscale="True" crs:Contrast2012="25" crs:GrainAmount="30" crs:PostCropVignetteAmount="-12" />"#;
         let parsed = parse_xmp_str(sample, "ALEXIA BW").expect("parse ok");
         assert_eq!(parsed.name, "ALEXIA BW");
         assert_eq!(parsed.recipe.basic.saturation, -100.0);
         assert_eq!(parsed.recipe.basic.contrast, 25.0);
+        assert_eq!(
+            (parsed.recipe.effects.grain, parsed.recipe.effects.vignette),
+            (30.0, -12.0)
+        );
     }
 }

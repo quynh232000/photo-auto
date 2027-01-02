@@ -28,10 +28,12 @@
 import {
   defaultRecipe,
   type EditRecipe,
+  mergeEffects,
   retouchOf,
   type SkinFace,
   type SkinLevel,
   skinOf,
+  withEffects,
 } from "@photo-auto/gl-pipeline";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -393,7 +395,7 @@ export function DevelopWorkspace({ photoId, onExport }: DevelopWorkspaceProps) {
     // được mang theo của ảnh nguồn.
     updateRecipe(
       (own) => ({
-        ...withLocal(copied, pasteAreas(copied, own)),
+        ...withEffects(withLocal(copied, pasteAreas(copied, own)), mergeEffects(copied, own)),
         normalize: own.normalize,
         engine_version: own.engine_version,
         retouch_ops: [...retouchOf(own)],

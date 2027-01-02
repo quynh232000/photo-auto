@@ -14,8 +14,8 @@ use crate::working::{JpegDecode, orient};
 use image::imageops::FilterType;
 use image::{DynamicImage, ImageBuffer, ImageDecoder, ImageReader, Rgb};
 use pa_color::{
-    ColorPipeline, EditRecipe, Engine, HighlightRecovery, LocalAdjust, Lut3D, Mat3, NOMINAL_BASELINE_EV, Patch,
-    PersonMask, SRGB_TO_REC2020, SkinMap, SkinTone, ToneMask, camera_to_rec2020, mul_vec,
+    ColorPipeline, Denoise, EditRecipe, Engine, Grain, HighlightRecovery, LocalAdjust, Lut3D, Mat3,
+    NOMINAL_BASELINE_EV, Patch, PersonMask, SRGB_TO_REC2020, SkinMap, SkinTone, ToneMask, camera_to_rec2020, mul_vec,
 };
 use pa_raw::RawFile;
 use rayon::prelude::*;
@@ -274,8 +274,27 @@ struct ColorInput<'a, F> {
     fetch: &'a F,
 }
 
+impl<'a, F> ColorInput<'a, F> {
+    /// Cùng ảnh này, nhưng điểm ảnh đọc từ `fetch`, đã ở Rec.2020.
+    fn in_rec2020<'b, G>(&'b self, column_order: bool, fetch: &'b G) -> ColorInput<'b, G>
+    where
+        'a: 'b,
+    {
+        ColorInput {
+            width: self.width,
+            height: self.height,
+            to_rec2020: IDENTITY,
+            column_order,
+            baseline_ev: self.baseline_ev,
+            skin: self.skin.clone(),
+            person: self.person,
+            fetch,
+        }
+    }
+}
+
 /// [`render_color`] trên ảnh đã dán `patches`. Miếng vá ở Rec.2020 nên điểm ảnh được đổi sang đó trước khi dán; ảnh
-/// không có miếng vá thì giữ đường nhanh (gộp ma trận).
+/// không có miếng vá thì giữ đường nhanh (gộp ma trận). Khử nhiễu cũng ở đây, sau khi dán: nó cần cả ảnh ở Rec.2020.
 fn render_patched<F: Fn(usize, usize) -> [f32; 3] + Sync>(
     input: &ColorInput<'_, F>,
     patches: &[Patch],
@@ -284,7 +303,8 @@ fn render_patched<F: Fn(usize, usize) -> [f32; 3] + Sync>(
     format: ExportFormat,
     t: &mut RenderTimings,
 ) -> (Quantized, usize, usize) {
-    if patches.is_empty() {
+    let denoise = Denoise::new(recipe, input.width.max(input.height));
+    if patches.is_empty() && denoise.is_none() {
         return render_color(input, recipe, creative_lut, format, t);
     }
     let fetch = |x: usize, y: usize| {
@@ -294,17 +314,18 @@ fn render_patched<F: Fn(usize, usize) -> [f32; 3] + Sync>(
         }
         rgb
     };
-    let patched = ColorInput {
-        width: input.width,
-        height: input.height,
-        to_rec2020: IDENTITY,
-        column_order: input.column_order,
-        baseline_ev: input.baseline_ev,
-        skin: input.skin.clone(),
-        person: input.person,
-        fetch: &fetch,
-    };
-    render_color(&patched, recipe, creative_lut, format, t)
+    match denoise {
+        Some(denoise) => {
+            let clean = denoise.run(input.width, input.height, fetch);
+            // Ảnh đã lọc nằm theo hàng của ảnh đã xoay, dù file gốc xoay thế nào.
+            let fetch = |x: usize, y: usize| clean.at(x, y);
+            render_color(&input.in_rec2020(false, &fetch), recipe, creative_lut, format, t)
+        }
+        None => {
+            let input = input.in_rec2020(input.column_order, &fetch);
+            render_color(&input, recipe, creative_lut, format, t)
+        }
+    }
 }
 
 /// Khâu màu dùng chung cho mọi loại nguồn: cắt/xoay theo recipe rồi chạy toàn bộ pipeline màu.
@@ -331,6 +352,7 @@ fn render_color<F: Fn(usize, usize) -> [f32; 3] + Sync>(
     let fused = pipeline.fused_input_matrix(&working);
     // Chỉnh từng vùng làm trên điểm ảnh đã qua ma trận gộp, nên phần còn lại của pipeline nhận ma trận đơn vị.
     let areas = LocalAdjust::new(recipe, input.baseline_ev, input.person, (width, height));
+    let grain = Grain::new(recipe, (width, height));
 
     let t0 = Instant::now();
     let local = pipeline.local_tone(&input.to_rec2020).map(|tone| {
@@ -405,6 +427,11 @@ fn render_color<F: Fn(usize, usize) -> [f32; 3] + Sync>(
                     }
                 }
                 pipeline.process_batch_with_matrix(if areas.is_some() { &IDENTITY } else { fused }, px);
+                if let Some(grain) = &grain {
+                    for (p, &at) in px.iter_mut().zip(at) {
+                        grain.apply(p, source_uv(at));
+                    }
+                }
             }
         },
     );

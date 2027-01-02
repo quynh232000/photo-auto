@@ -16,7 +16,7 @@
 //! Preview tính lại y hệt bằng `gl-pipeline/src/local.ts` (lưới nét cọ) và `LOCAL_GLSL` (phần còn lại): đổi một bên là phải
 //! đổi bên kia.
 
-use crate::recipe::{EditRecipe, LocalArea, LocalShape, LocalStroke};
+use crate::recipe::{CropRect, EditRecipe, LocalArea, LocalShape, LocalStroke};
 use crate::tone::Engine;
 use crate::zones::smoothstep;
 use rayon::prelude::*;
@@ -37,6 +37,11 @@ const WARMTH_EV: f32 = 0.35;
 const CONTRAST_SLOPE: f32 = 0.5;
 /// Tương phản thôi tăng khi cách mức xám xa hơn chừng này (EV), để vùng sáng không cháy thêm.
 const CONTRAST_REACH: f32 = 3.0;
+
+/// Viền ảnh ở mức 100 đổi sáng bốn góc chừng này (EV).
+const VIGNETTE_EV: f32 = 2.0;
+/// Viền bắt đầu từ chừng này phần đường từ tâm ra góc khung, và đậm hẳn ở góc.
+const VIGNETTE_START: f32 = 0.3;
 
 /// Mask người của một ảnh, do AI tìm: 255 = chắc chắn là người. Theo ảnh đã xoay đúng chiều và **chưa cắt**.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -227,10 +232,48 @@ impl Ready<'_> {
     }
 }
 
-/// Mọi vùng chỉnh của một recipe trên một ảnh, dựng sẵn để chạy từng điểm ảnh.
+/// Viền tối hoặc sáng theo khung đã cắt (05-pipeline-spec §2.2).
+#[derive(Debug, Clone, Copy)]
+struct Vignette {
+    /// Mức đổi sáng ở góc khung (EV).
+    ev: f32,
+    /// Tâm khung, đơn vị cạnh dài.
+    center: [f32; 2],
+    /// Hai hàng của phép đổi độ lệch khỏi tâm sang toạ độ khung, dài 1 ở góc khung.
+    rows: [[f32; 2]; 2],
+}
+
+impl Vignette {
+    /// `None` khi mức bằng 0. `aspect`: cỡ ảnh chưa cắt theo đơn vị cạnh dài.
+    fn new(amount: f32, crop: Option<CropRect>, aspect: [f32; 2]) -> Option<Self> {
+        if amount == 0.0 {
+            return None;
+        }
+        let CropRect { x, y, w, h, angle } = crop.unwrap_or_default();
+        let (sin, cos) = angle.to_radians().sin_cos();
+        // Nửa cạnh khung nhân căn hai: góc khung ở khoảng cách 1.
+        let scale = |side: f32| std::f32::consts::SQRT_2 / side.max(1e-4);
+        let (sx, sy) = (scale(w * aspect[0]), scale(h * aspect[1]));
+        Some(Self {
+            ev: (amount / 100.0).clamp(-1.0, 1.0) * VIGNETTE_EV,
+            center: [(x + w / 2.0) * aspect[0], (y + h / 2.0) * aspect[1]],
+            rows: [[cos * sx, -sin * sx], [sin * sy, cos * sy]],
+        })
+    }
+
+    /// Mức đổi sáng (EV) tại `p` (đơn vị cạnh dài).
+    fn ev_at(&self, p: [f32; 2]) -> f32 {
+        let d = [p[0] - self.center[0], p[1] - self.center[1]];
+        let [x, y] = self.rows.map(|r| r[0] * d[0] + r[1] * d[1]);
+        self.ev * smoothstep([VIGNETTE_START, 1.0], (x * x + y * y).sqrt())
+    }
+}
+
+/// Mọi vùng chỉnh của một recipe trên một ảnh, kèm viền ảnh, dựng sẵn để chạy từng điểm ảnh.
 #[derive(Debug, Clone)]
 pub struct LocalAdjust<'a> {
     areas: Vec<Ready<'a>>,
+    vignette: Option<Vignette>,
     /// Đổi toạ độ 0..1 sang đơn vị cạnh dài.
     aspect: [f32; 2],
     /// Mức sáng mà phép làm sáng không đẩy quá (xem [`white_level`]).
@@ -247,7 +290,7 @@ fn white_level(engine: Engine, ev: f32) -> f32 {
 }
 
 impl<'a> LocalAdjust<'a> {
-    /// `None` khi recipe không có vùng nào làm đổi ảnh.
+    /// `None` khi recipe không có vùng nào làm đổi ảnh và không có viền.
     ///
     /// - `baseline_ev`: nền phơi sáng của ảnh (EV).
     /// - `person`: mask người; thiếu thì các vùng cần nó bị bỏ qua, nên bên gọi phải tự báo lỗi
@@ -267,8 +310,10 @@ impl<'a> LocalAdjust<'a> {
             .filter(|area| area.is_active())
             .filter_map(|area| ready(area, person, aspect, (width, height)))
             .collect();
-        (!areas.is_empty()).then(|| Self {
+        let vignette = Vignette::new(recipe.effects.vignette, recipe.crop, aspect);
+        (!areas.is_empty() || vignette.is_some()).then(|| Self {
             areas,
+            vignette,
             aspect,
             white: white_level(recipe.engine(), recipe.exposure_with_baseline(baseline_ev)),
         })
@@ -279,6 +324,9 @@ impl<'a> LocalAdjust<'a> {
     #[inline]
     pub fn apply(&self, px: &mut [f32; 3], uv: [f32; 2]) {
         let mut amount = [0.0f32; 4];
+        if let Some(vignette) = &self.vignette {
+            amount[0] = vignette.ev_at([uv[0] * self.aspect[0], uv[1] * self.aspect[1]]);
+        }
         for area in &self.areas {
             let w = area.weight(uv, self.aspect);
             for (sum, v) in amount.iter_mut().zip(area.amount) {
@@ -415,6 +463,36 @@ mod tests {
         let person = recipe(vec![area(LocalShape::Person, 1.0)]);
         assert!(person.needs_person_mask());
         assert!(LocalAdjust::new(&person, 1.2, None, SIZE).is_none());
+    }
+
+    /// Viền theo khung đã cắt và xoay: tâm khung giữ nguyên, bốn góc khung tối như nhau.
+    #[test]
+    fn vignette_follows_the_crop() {
+        let mut r = recipe(vec![]);
+        r.effects.vignette = -100.0;
+        let at = |r: &EditRecipe, uv| {
+            let mut px = [0.4f32; 3];
+            LocalAdjust::new(r, 1.2, None, SIZE)
+                .expect("có viền")
+                .apply(&mut px, uv);
+            px[0] / 0.4
+        };
+        assert_eq!(at(&r, [0.5, 0.5]), 1.0);
+        for uv in [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]] {
+            assert!((at(&r, uv) - 0.25).abs() < 1e-4);
+        }
+        // Khung nửa trái, xoay 90°: cạnh ngang của khung nằm dọc trên ảnh 600 × 400.
+        r.crop = Some(CropRect {
+            x: 0.1,
+            y: 0.2,
+            w: 0.4,
+            h: 0.6,
+            angle: 90.0,
+        });
+        assert_eq!(at(&r, [0.3, 0.5]), 1.0);
+        for (sx, sy) in [(1.0, 1.0), (-1.0, 1.0), (1.0, -1.0)] {
+            assert!((at(&r, [0.3 + sx * 120.0 / 600.0, 0.5 + sy * 120.0 / 400.0]) - 0.25).abs() < 1e-4);
+        }
     }
 
     #[test]

@@ -217,6 +217,18 @@ export interface PersonMaskData {
   data: Uint8Array;
 }
 
+/** Hiệu ứng cả ảnh (05-pipeline-spec §2.2); mọi số bằng 0 là tắt. */
+export interface Effects {
+  /** Độ trong (-100..100): làm rõ hoặc làm mềm chi tiết nhỏ. */
+  clarity: number;
+  /** Viền ảnh (-100..100): âm là tối dần ra bốn góc, dương là sáng dần. Theo khung đã cắt. */
+  vignette: number;
+  /** Hạt phim (0..100). */
+  grain: number;
+  /** Khử nhiễu (0..100); không nằm trong preset. */
+  denoise: number;
+}
+
 /** Tham chiếu LUT sáng tạo (`.cube`, bước 10). */
 export interface LutRef {
   /** Băm hoặc định danh LUT. */
@@ -261,6 +273,8 @@ export interface EditRecipe {
   hsl: HslAdjust;
   /** LUT sáng tạo nếu có. */
   lut_ref: LutRef | null;
+  /** Hiệu ứng cả ảnh; thiếu khi không có hiệu ứng nào (xem `effectsOf`). */
+  effects?: Effects;
   /** Làm mịn da và đều màu da; recipe lưu trước khi có công cụ này thì thiếu (xem `skinOf`). */
   skin?: SkinRetouch;
   /** Các lần xoá vật thể và bóp eo của riêng ảnh này; recipe lưu trước khi có công cụ này thì thiếu (xem `retouchOf`). */

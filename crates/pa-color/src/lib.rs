@@ -4,6 +4,7 @@
 //! - Bước 0 (phần màu): khôi phục vùng cháy sáng trên camera RGB đã nhân WB as-shot
 //! - Bước 1: Camera RGB → Rec.2020 tuyến tính (`camera_to_rec2020`)
 //! - Xoá vật thể: dán các miếng vá dựng sẵn ([`Patch`]) vào ảnh, trước mọi phép khác
+//! - Khử nhiễu ([`Denoise`])
 //! - Làm mịn da: nhân bản đồ da tính sẵn ([`SkinTone`]), trước cân bằng trắng
 //! - Bước 2–3: White Balance (Planck/Kim 2002 + Bradford CAT) + Exposure (`2^EV`, gồm nền phơi sáng của ảnh)
 //! - Bước 4: Highlights / Shadows cục bộ (guided filter), rồi chỉnh từng vùng ([`LocalAdjust`]), rồi Whites / Blacks theo từng kênh
@@ -11,6 +12,7 @@
 //! - Bước 7–10: Tone Curve (tham số + spline Fritsch–Carlson) + HSL 8 dải (OkLCh)
 //!   + Vibrance/Sat + Creative 3D LUT `.cube` — nướng thành LUT 3D 65³ tra nội suy tứ diện
 //! - Bước 12: Rec.709 gamma 2.4 → sRGB OETF từng đoạn
+//! - Hạt phim ([`Grain`])
 //!
 //! | Module | Nội dung |
 //! |---|---|
@@ -22,6 +24,7 @@
 //! | `patch` | [`Patch`]: miếng vá của công cụ Xoá vật thể, dán ở cỡ gốc hoặc cỡ ảnh làm việc |
 //! | `skin` | [`SkinMap`] (bản đồ da tính sẵn), [`SkinFace`], [`SkinTone`] (làm mịn da và đều màu da, chung hoặc riêng từng người) |
 //! | `local` | [`LocalAdjust`]: chỉnh từng vùng (người, nền, dải chuyển, vùng tròn, cọ), [`PersonMask`] |
+//! | `effects` | [`Denoise`] (khử nhiễu giữ biên), [`Grain`] (hạt phim) |
 //! | `curve` | [`ToneCurveLut`] 1024 mẫu (tham số + Fritsch–Carlson) |
 //! | `oklch` | Oklab/OkLCh, HSL 8 dải, Vibrance bảo vệ tông da |
 //! | `lut` | [`Lut3D`] đọc `.cube`, nội suy tứ diện, [`bake_display_lut`] 65³ |
@@ -32,6 +35,7 @@
 
 mod curve;
 mod delta_e;
+mod effects;
 mod error;
 mod highlight;
 mod local;
@@ -49,6 +53,7 @@ mod zones;
 
 pub use curve::{CURVE_SAMPLES, ToneCurveLut};
 pub use delta_e::{ciede2000, delta_e_srgb, linear_to_srgb, srgb_to_lab, srgb_to_linear};
+pub use effects::{Denoise, Denoised, Grain};
 pub use error::{ColorError, Result};
 pub use highlight::HighlightRecovery;
 pub use local::{LocalAdjust, MAX_LOCAL_AREAS, PersonMask};
@@ -62,7 +67,7 @@ pub use oklch::{HSL_CENTERS_DEG, apply_hsl_and_vibrance, linear_rec709_to_oklab,
 pub use patch::Patch;
 pub use pipeline::{ColorPipeline, PipelineCache};
 pub use recipe::{
-    BasicAdjust, BrushStroke, CropRect, ENGINE_VERSION, EditRecipe, HslAdjust, HslBand, InpaintOp, LocalArea,
+    BasicAdjust, BrushStroke, CropRect, ENGINE_VERSION, EditRecipe, Effects, HslAdjust, HslBand, InpaintOp, LocalArea,
     LocalShape, LocalStroke, LutRef, MAX_WAIST_SQUEEZE, NormalizeAdjust, ParametricCurve, RetouchOp, SCHEMA_VERSION,
     SkinLevel, SkinPerson, SkinRetouch, ToneCurve, WaistOp,
 };

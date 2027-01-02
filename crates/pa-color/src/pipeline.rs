@@ -2,7 +2,7 @@
 //!
 //! 1. Input: điểm ảnh Rec.2020 tuyến tính (`f32`).
 //! 2. Bước 2 + 3: nhân ma trận gộp WB (Bradford) × Exposure (`2^EV`, EV gồm nền phơi sáng của ảnh).
-//! 3. Bước 4: Highlights / Shadows cục bộ (nếu có, xem [`Self::local_tone`](ColorPipeline::local_tone)),
+//! 3. Bước 4: Highlights / Shadows cục bộ và Độ trong (nếu có, xem [`Self::local_tone`](ColorPipeline::local_tone)),
 //!    rồi chỉnh từng vùng (module `local`, cũng cần vị trí), rồi Whites / Blacks theo từng kênh (module `zones`).
 //! 4. Bước 5 + 6: Contrast và tone map theo engine của recipe (module `tone`) → Rec.2020→Rec.709
 //!    tuyến tính → cắt `[0, 1]` → gamma `1 / 2.4`.
@@ -20,6 +20,7 @@
 //! Bản tính trực tiếp vẫn giữ ở [`ColorPipeline::process_pixel_exact`] để kiểm chứng.
 
 use crate::delta_e::linear_to_srgb;
+use crate::effects::Grain;
 use crate::local::LocalAdjust;
 use crate::lut::{Lut3D, bake_display_lut};
 use crate::matrix::{Mat3, REC2020_TO_SRGB, mul_mat, mul_vec, wb_exposure_matrix};
@@ -129,8 +130,10 @@ pub(crate) fn output_exact(x: f32) -> f32 {
 pub struct ColorPipeline {
     /// Ma trận gộp bước 2 (WB Bradford) + bước 3 (Exposure) trên Rec.2020 tuyến tính.
     wb_exp_mat: Mat3,
-    /// Highlights, Shadows (−100..=100) và tổng EV, để dựng [`LocalTone`].
+    /// Highlights, Shadows, Độ trong (−100..=100), để dựng [`LocalTone`].
     local: [f32; 3],
+    /// Tổng EV của bước 3.
+    ev: f32,
     /// Whites / Blacks + Contrast + tone map theo từng kênh.
     pub(crate) tone: ChannelTone,
     /// LUT 3D 65³ nướng sẵn các bước 7–10 (ADR-03).
@@ -176,7 +179,8 @@ impl ColorPipeline {
         };
         Self {
             wb_exp_mat,
-            local: [recipe.basic.highlights, recipe.basic.shadows, ev],
+            local: [recipe.basic.highlights, recipe.basic.shadows, recipe.effects.clarity],
+            ev,
             tone,
             baked_lut,
             tone_lut: TransferLut::build(12, |x| tone.eval(x)),
@@ -197,15 +201,14 @@ impl ColorPipeline {
         mul_mat(&self.wb_exp_mat, input_to_rec2020)
     }
 
-    /// Phép Highlights / Shadows của recipe này, hoặc `None` nếu cả hai bằng 0 (khi đó không cần
+    /// Phép Highlights / Shadows và Độ trong của recipe này, hoặc `None` nếu cả ba bằng 0 (khi đó không cần
     /// dựng [`ToneMask`]).
     ///
     /// `input_to_rec2020`: ma trận từ không gian của điểm ảnh sẽ đưa vào [`LocalTone::apply`]
     /// (ví dụ camera RGB đã WB as-shot) sang Rec.2020 tuyến tính, cùng ma trận đưa cho
     /// [`Self::fused_input_matrix`].
     pub fn local_tone(&self, input_to_rec2020: &Mat3) -> Option<LocalTone> {
-        let [highlights, shadows, ev] = self.local;
-        LocalTone::new(highlights, shadows, ev, input_to_rec2020)
+        LocalTone::new(self.local, self.ev, input_to_rec2020)
     }
 
     /// LUT hiển thị 65³ đã nướng (bước 7–10).
@@ -259,11 +262,13 @@ impl ColorPipeline {
     }
 
     /// Xử lý song song cả một ảnh RGB Rec.2020 tuyến tính sang sRGB 8-bit, đủ mọi bước kể cả
-    /// Highlights / Shadows. Cho ra đúng ảnh mà preview GPU vẽ từ cùng ảnh làm việc và cùng `mask`.
+    /// Highlights / Shadows. Cho ra đúng ảnh mà preview GPU vẽ từ cùng ảnh làm việc và cùng `mask`. Khử nhiễu và chỉnh da
+    /// phải làm trên `src` trước.
     ///
     /// - `width`: số điểm mỗi hàng; `src` xếp theo hàng, 3 `f32` mỗi điểm.
     /// - `mask`: mask của chính ảnh này (chỉ được đọc khi recipe có Highlights / Shadows).
     /// - `areas`: các vùng chỉnh riêng của recipe trên ảnh này, `None` = không có.
+    /// - `grain`: hạt phim, `None` = không có.
     /// - `dst`: 3 byte mỗi điểm.
     ///
     /// # Panics
@@ -274,6 +279,7 @@ impl ColorPipeline {
         src: &[f32],
         mask: &ToneMask,
         areas: Option<&LocalAdjust<'_>>,
+        grain: Option<&Grain>,
         dst: &mut [u8],
     ) {
         assert_eq!(src.len(), dst.len());
@@ -301,6 +307,11 @@ impl ColorPipeline {
                 }
                 let fused = if areas.is_some() { &IDENTITY } else { &self.wb_exp_mat };
                 self.process_batch_with_matrix(fused, &mut px);
+                if let Some(grain) = grain {
+                    for (x, p) in px.iter_mut().enumerate() {
+                        grain.apply(p, [(x as f32 + 0.5) / width as f32, (y as f32 + 0.5) / height as f32]);
+                    }
+                }
                 for (d, p) in dst.iter_mut().zip(px.iter().flatten()) {
                     *d = (p.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
                 }
@@ -497,7 +508,7 @@ mod tests {
             recipe.basic.highlights = highlights;
             recipe.basic.shadows = shadows;
             let mut out = vec![0u8; src.len()];
-            ColorPipeline::build(&recipe, BASELINE, None).process_image_u8(w, &src, &mask, None, &mut out);
+            ColorPipeline::build(&recipe, BASELINE, None).process_image_u8(w, &src, &mask, None, None, &mut out);
             let at = |x: usize| i32::from(out[(50 * w + x) * 3]);
             (at(20), at(180))
         };
