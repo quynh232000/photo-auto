@@ -22,8 +22,9 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useKeyHints } from "@/core/hotkeys";
 import { deepEqual } from "@/core/lib/deep-equal";
 import { SliderRow } from "@/core/ui";
+import { toCreativeLut } from "@/modules/edited-photo";
 import { pickCubeLut } from "../api/develop.api";
-import { toActiveLut, useSeedLutCache } from "../hooks/use-creative-lut-sync";
+import { useSeedLutCache } from "../hooks/use-creative-lut-sync";
 import type { Size } from "../lib/crop-geometry";
 import type { Change, FollowMode } from "../lib/live-edit";
 import { DEVELOP_COMMANDS } from "../lib/shortcuts";
@@ -210,7 +211,7 @@ export function DevelopControls({
     try {
       const loaded = await pickCubeLut();
       if (!loaded) return;
-      const active = toActiveLut(loaded);
+      const active = toCreativeLut(loaded);
       seedLutCache(active);
       setCreativeLut(active);
       updateRecipe(

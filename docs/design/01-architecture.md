@@ -94,6 +94,7 @@ Moc Studio là một **ứng dụng desktop local-first**. Mọi việc nặng (
   | `culling` | cụm burst, màn so sánh 2–4 tấm, điểm nét/mắt, tự Pick, phím tắt P/X/1–5 |
   | `develop` | canvas, thanh trượt, tone curve, HSL, histogram, trước/sau, chỉnh cùng lúc một nhóm ảnh |
   | `batch-edit` | mang chỉnh sửa hoặc preset sang nhiều ảnh một lượt, chọn phần mang theo, hoàn tác cả lượt |
+  | `edited-photo` | một ảnh theo đúng chỉnh sửa của nó, cho lưới và ảnh xem lớn của Thư viện, màn Soát lỗi, dải ảnh; đọc recipe và LUT |
   | `presets` | thư viện preset (LUT + tham số), nhập `.cube`, preset của studio |
   | `normalize` | màn Cảnh: xem và duyệt cụm cảnh, chỉnh / khoá / tách / gộp cụm, mục tiêu chung và độ mạnh chuẩn hoá |
   | `retouch` *(sau MVP)* | cọ mask, xoá vật thể, da, hình thể |

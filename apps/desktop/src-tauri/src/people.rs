@@ -648,6 +648,7 @@ mod tests {
     use super::*;
     use crate::ai::AiConfig;
     use crate::import::start_runner;
+    use crate::recipe_rows;
     use pa_catalog::{FlagSource, NewPhoto};
     use pa_color::{EditRecipe, SkinPerson};
     use std::path::PathBuf;
@@ -743,9 +744,8 @@ mod tests {
             smooth: 80.0,
             even: 0.0,
         }];
-        let value = serde_json::to_value(&edited).expect("JSON");
-        let saved = catalog.save_recipe(ids[1], 1, &edited.engine_version, &value, "Tay");
-        saved.await.expect("ghi");
+        let new = recipe_rows::from_recipe(ids[1], &edited).expect("hàng");
+        catalog.save_recipe(&new, "Tay").await.expect("ghi");
 
         // Tâm mặt trên màn Chỉnh màu có thể lệch chút ít so với lúc nhận diện.
         let of = at(ids[0], 0.302);
@@ -779,9 +779,8 @@ mod tests {
 
         let mut changed = recipe(&catalog, ids[2]).await;
         changed.skin.people[0].smooth = 55.0;
-        let value = serde_json::to_value(&changed).expect("JSON");
-        let saved = catalog.save_recipe(ids[2], 1, &changed.engine_version, &value, "Tay");
-        saved.await.expect("ghi");
+        let new = recipe_rows::from_recipe(ids[2], &changed).expect("hàng");
+        catalog.save_recipe(&new, "Tay").await.expect("ghi");
         assert_eq!(skin_batch::undo(&catalog, &runner, report.batch_id).await, Ok(2));
         assert!(recipe(&catalog, ids[0]).await.skin.people.is_empty());
         assert_eq!(recipe(&catalog, ids[1]).await, edited);

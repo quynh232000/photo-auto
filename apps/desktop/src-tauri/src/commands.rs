@@ -27,6 +27,7 @@ use crate::photo_codes::{self, CodeReport};
 use crate::preset_upload;
 use crate::presets::{self, PresetItem, XmpImport};
 use crate::project_settings::{self, ProjectSettings, ProjectSettingsPatch};
+use crate::recipe_rows;
 use crate::retouch::{self, FramePatches, Region, Retouched};
 use crate::sidecar::{self, RestoreReport, SidecarCandidate};
 use crate::skin;
@@ -36,7 +37,7 @@ use pa_catalog::{
     CameraBody, CameraId, CatalogError, Collection, CollectionId, ColorLabel, Flag, FlagSource, HistoryEntry,
     JobCounts, JobGroupId, Page, Photo, PhotoFilter, PhotoId, Source, SourceId, StoredRecipe,
 };
-use pa_color::{EditPart, EditRecipe, Engine, Lut3D, RetouchOp, SCHEMA_VERSION, SkinLevel};
+use pa_color::{EditPart, EditRecipe, Engine, Lut3D, RetouchOp, SkinLevel};
 use pa_render::ExportProfile;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -703,7 +704,7 @@ pub async fn develop_retouch_prepare(
     Ok(())
 }
 
-/// Recipe đã lưu của các ảnh, theo đúng thứ tự của `photo_ids` (`None` với ảnh chưa chỉnh).
+/// Recipe đã lưu của các ảnh, theo đúng thứ tự của `photo_ids` (`None` với ảnh chưa có recipe).
 #[tauri::command]
 pub async fn develop_get_recipes(
     state: State<'_, AppState>,
@@ -727,14 +728,8 @@ pub async fn develop_save_recipe(
     label: String,
 ) -> Result<i64, String> {
     let catalog = state.catalog().await?;
-    // Recipe giữ engine của chính nó: ảnh của dự án cũ chỉnh tiếp vẫn vẽ bằng engine cũ.
-    let engine = EditRecipe::deserialize(&recipe)
-        .map_err(|e| e.to_string())?
-        .engine_version;
-    let seq = catalog
-        .save_recipe(photo_id, i64::from(SCHEMA_VERSION), &engine, &recipe, &label)
-        .await
-        .map_err(|e| e.to_string())?;
+    let new = recipe_rows::from_json(photo_id, recipe)?;
+    let seq = catalog.save_recipe(&new, &label).await.map_err(|e| e.to_string())?;
     sidecar::auto_write(&catalog, &[photo_id]).await;
     Ok(seq)
 }

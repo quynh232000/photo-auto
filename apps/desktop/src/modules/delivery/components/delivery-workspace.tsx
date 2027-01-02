@@ -7,6 +7,7 @@ import { type ReactNode, useState } from "react";
 import { useNavigate } from "react-router";
 import type { BackState } from "@/core/lib/back-target";
 import { Button, EmptyState, Segmented } from "@/core/ui";
+import { EditedPhotoProvider } from "@/modules/edited-photo";
 import { PhotoTileProvider } from "@/modules/normalize";
 import { addToCollection, removeFromCollection, setFlag } from "../api/delivery.api";
 import {
@@ -181,28 +182,30 @@ function ProjectDelivery({ root, onExport }: DeliveryWorkspaceProps & { root: st
             {report.error.message}
           </EmptyState>
         ) : (
-          <PhotoTileProvider>
-            <Results
-              report={report.data}
-              restoring={busy}
-              onRestore={() => restore.mutate()}
-              renderCard={(finding, key) => (
-                <FindingCard
-                  key={key}
-                  finding={finding}
-                  busy={busy}
-                  onOpen={(id) => void navigate(`/develop/${id}`, { state: BACK_HERE })}
-                  onIgnore={() => {
-                    setLast(null);
-                    ignore.mutate(finding);
-                  }}
-                  // Bộ "Có sao": bỏ ảnh nghĩa là xoá số sao, việc đó để người dùng tự làm ở Thư viện.
-                  onDrop={target.scope === "rated" ? undefined : drop}
-                  onAdd={target.scope === "pick" ? add : undefined}
-                />
-              )}
-            />
-          </PhotoTileProvider>
+          <EditedPhotoProvider>
+            <PhotoTileProvider>
+              <Results
+                report={report.data}
+                restoring={busy}
+                onRestore={() => restore.mutate()}
+                renderCard={(finding, key) => (
+                  <FindingCard
+                    key={key}
+                    finding={finding}
+                    busy={busy}
+                    onOpen={(id) => void navigate(`/develop/${id}`, { state: BACK_HERE })}
+                    onIgnore={() => {
+                      setLast(null);
+                      ignore.mutate(finding);
+                    }}
+                    // Bộ "Có sao": bỏ ảnh nghĩa là xoá số sao, việc đó để người dùng tự làm ở Thư viện.
+                    onDrop={target.scope === "rated" ? undefined : drop}
+                    onAdd={target.scope === "pick" ? add : undefined}
+                  />
+                )}
+              />
+            </PhotoTileProvider>
+          </EditedPhotoProvider>
         )}
       </div>
     </div>

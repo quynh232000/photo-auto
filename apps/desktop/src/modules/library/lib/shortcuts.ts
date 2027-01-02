@@ -1,6 +1,6 @@
 /**
  * @module modules/library/lib/shortcuts
- * Phím tắt của Thư viện. Xử lý phím nằm ở `hooks/use-library-shortcuts`.
+ * Phím tắt của Thư viện. Xử lý phím nằm ở `hooks/use-library-shortcuts` và `hooks/use-hold-original`.
  */
 import type { Command, ShortcutScreen } from "@/core/hotkeys";
 import { FLAG_COMMANDS } from "@/modules/culling";
@@ -34,6 +34,7 @@ export const LIBRARY_COMMANDS = {
   },
   burst: { id: "library.burst", label: "Duyệt nhóm chụp liên tiếp", keys: [["G"]] },
   develop: { id: "library.develop", label: "Mở ảnh để chỉnh màu", keys: [["D"]] },
+  original: { id: "library.original", label: "Giữ để xem ảnh gốc", keys: [["\\"]] },
 } satisfies Record<string, Command>;
 
 const R = RATING_COMMANDS;
@@ -59,6 +60,7 @@ export const LIBRARY_SHORTCUTS: ShortcutScreen = {
         LIBRARY_COMMANDS.loupe,
         LIBRARY_COMMANDS.burst,
         LIBRARY_COMMANDS.develop,
+        LIBRARY_COMMANDS.original,
         { keys: [["Esc"]], label: "Đóng ảnh lớn hoặc bỏ chọn" },
         { keys: [["Ctrl", "bấm chuột"]], label: "Chọn thêm từng ảnh" },
         { keys: [["Shift", "bấm chuột"]], label: "Chọn cả dải ảnh" },

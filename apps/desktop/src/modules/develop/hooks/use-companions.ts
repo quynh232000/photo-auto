@@ -6,7 +6,7 @@
 import { defaultRecipe } from "@photo-auto/gl-pipeline";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
-import { getRecipes } from "../api/develop.api";
+import { getRecipes } from "@/modules/edited-photo";
 import { developKeys } from "../api/develop.keys";
 import type { Recipes } from "../lib/live-edit";
 import { useDevelopStore } from "../store/develop.store";

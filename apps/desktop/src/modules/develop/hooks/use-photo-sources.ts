@@ -6,8 +6,7 @@
 import { type EditRecipe, ENGINE_VERSION, retouchOf } from "@photo-auto/gl-pipeline";
 import { useQueries } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { getRecipe } from "../api/develop.api";
-import { developKeys } from "../api/develop.keys";
+import { getRecipe, recipeKeys } from "@/modules/edited-photo";
 import { type PhotoSource, photoSource } from "../lib/photo-source";
 import { useDevelopStore } from "../store/develop.store";
 import type { DevelopPhoto } from "../types";
@@ -24,7 +23,7 @@ type Needs = Pick<EditRecipe, "engine_version" | "retouch_ops">;
 export function usePhotoSources(photos: readonly DevelopPhoto[]): readonly PhotoSource[] {
   const saved = useQueries({
     queries: photos.map(({ id }) => ({
-      queryKey: developKeys.recipe(id),
+      queryKey: recipeKeys.one(id),
       queryFn: () => getRecipe(id),
     })),
     combine: (results) =>

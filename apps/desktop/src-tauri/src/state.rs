@@ -162,6 +162,10 @@ impl AppState {
         let runner = import::start_runner(catalog.clone(), self.ai())
             .await
             .map_err(|e| e.to_string())?;
+        // Thiếu dấu "đã chỉnh" chỉ làm sai bộ lọc ở Thư viện, không đáng để chặn việc mở dự án.
+        if let Err(e) = crate::recipe_rows::mark_old(&catalog).await {
+            tracing::warn!("không tính được dấu đã chỉnh của recipe cũ: {e}");
+        }
         // Thiếu serial chỉ làm kém phần tách máy, không đáng để chặn việc mở dự án.
         if let Err(e) = crate::body_serial::enqueue_missing(&catalog, &runner).await {
             tracing::warn!("không xếp được việc đọc serial thân máy: {e}");

@@ -24,6 +24,8 @@ export interface DeliveryPhoto {
   sourcePath: string;
   /** Băm file, để lấy ảnh thu nhỏ. */
   fileHash: string;
+  /** Giải mã được file gốc hay chỉ có JPEG của máy. */
+  decodeSupport: "full" | "preview_only";
   /** Cờ hiện tại. */
   flag: DeliveryFlag;
 }

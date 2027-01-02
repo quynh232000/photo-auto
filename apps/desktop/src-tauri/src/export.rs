@@ -509,6 +509,7 @@ mod tests {
     use super::*;
     use crate::ai::AiConfig;
     use crate::import::start_runner;
+    use crate::recipe_rows;
     use pa_catalog::{Flag, FlagSource, NewPhoto};
     use std::sync::Arc;
 
@@ -755,10 +756,9 @@ mod tests {
         ] });
         for (name, recipe) in [("gốc", json!({})), ("vùng", edited)] {
             let recipe: EditRecipe = serde_json::from_value(recipe).expect("recipe");
-            let value = serde_json::to_value(&recipe).expect("json");
             for id in &ids {
-                let saved = catalog.save_recipe(*id, 1, &recipe.engine_version, &value, "thử").await;
-                saved.expect("lưu");
+                let new = recipe_rows::from_recipe(*id, &recipe).expect("hàng");
+                catalog.save_recipe(&new, "thử").await.expect("lưu");
             }
             let out = Path::new(&var("PA_LOCAL_OUT")).join(name);
             let dest = out.to_string_lossy().into_owned();

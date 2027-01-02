@@ -88,6 +88,8 @@ export interface Photo {
   decodeSupport: DecodeSupport;
   /** Thời điểm nhập (Unix ms). */
   importedAt: number;
+  /** Người dùng đã chỉnh ảnh này. Chỉ được cân theo cảnh thì chưa tính. */
+  edited: boolean;
 }
 
 /** Độ lệch giờ của một thân máy. */
@@ -126,6 +128,8 @@ export interface PhotoFilter {
   minScore?: number;
   /** Lọc theo bộ sưu tập. */
   collectionId?: number;
+  /** `true` chỉ lấy ảnh đã chỉnh, `false` chỉ lấy ảnh chưa chỉnh. */
+  edited?: boolean;
   /**
    * Thu gọn nhóm chụp liên tiếp: chỉ hiện ảnh tốt nhất và ảnh đã Pick (bỏ qua khi lọc theo cờ hoặc bộ
    * sưu tập).

@@ -5,6 +5,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { subscribe } from "@/core/ipc";
+import { recipesChanged } from "@/core/lib/recipe-sync";
 import { cullingKeys } from "@/modules/culling";
 import {
   closeProject,
@@ -68,6 +69,23 @@ export function useFlagCounts(filter: PhotoFilter) {
         total("none"),
       ]);
       return { all, pick, reject, none };
+    },
+    placeholderData: (prev) => prev,
+  });
+}
+
+/**
+ * Số ảnh đã chỉnh và chưa chỉnh khi các điều kiện lọc khác giữ nguyên.
+ * @param filter bộ lọc hiện tại; phần `edited` bị bỏ qua
+ */
+export function useEditedCounts(filter: PhotoFilter) {
+  const rest: PhotoFilter = { ...filter, edited: undefined };
+  return useQuery({
+    queryKey: libraryKeys.editedCounts(rest),
+    queryFn: async () => {
+      const total = async (edited: boolean) => (await listPhotos({ ...rest, edited }, 0, 1)).total;
+      const [edited, untouched] = await Promise.all([total(true), total(false)]);
+      return { edited, untouched };
     },
     placeholderData: (prev) => prev,
   });
@@ -164,12 +182,13 @@ export function useSidecarCandidates(enabled: boolean) {
   });
 }
 
-/** Khôi phục recipe từ sidecar cho các ảnh; xong thì làm mới danh sách ứng viên. */
+/** Khôi phục recipe từ sidecar cho các ảnh; xong thì mọi màn đọc lại recipe, và danh sách ứng viên được làm mới. */
 export function useRestoreSidecars() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (photoIds: number[]) => restoreSidecars(photoIds),
     onSuccess: () => {
+      recipesChanged(qc);
       void qc.invalidateQueries({ queryKey: libraryKeys.sidecarCandidates() });
     },
   });

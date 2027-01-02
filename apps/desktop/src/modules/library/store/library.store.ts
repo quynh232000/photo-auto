@@ -1,6 +1,6 @@
 /**
  * @module modules/library/store/library.store
- * State UI cục bộ của module Thư viện (Zustand): bộ lọc, vùng chọn ảnh, ảnh đang xem lớn,
+ * State UI cục bộ của module Thư viện (Zustand): bộ lọc, vùng chọn ảnh, ảnh đang xem lớn, đang giữ phím xem ảnh gốc,
  * kích thước ô lưới, tiến độ nhập nền và lời nhắc khôi phục sidecar `.pa.json`.
  */
 import { create } from "zustand";
@@ -21,6 +21,8 @@ export interface LibraryState extends Selection {
   loupePhotoId: number | null;
   /** Nhóm chụp liên tiếp đang mở màn duyệt, `null` nếu không mở. */
   burstReviewId: number | null;
+  /** Mọi ảnh đang hiện JPEG của máy thay vì bản đã chỉnh, để so. */
+  showOriginal: boolean;
   /** Chiều rộng mong muốn của mỗi ô ảnh trên lưới (px, 140–320). */
   tileSize: number;
   /** Tiến độ job nhập gần nhất (0..1), `null` khi không có job đang chạy. */
@@ -45,6 +47,8 @@ export interface LibraryState extends Selection {
   setMinScoreFilter: (minScore: number | undefined) => void;
   /** Đặt bộ lọc bộ sưu tập (`undefined` để bỏ lọc). */
   setCollectionFilter: (collectionId: number | undefined) => void;
+  /** Chỉ hiện ảnh đã chỉnh (`true`) hoặc chưa chỉnh (`false`); `undefined` để bỏ lọc. */
+  setEditedFilter: (edited: boolean | undefined) => void;
   /** Mở một bộ sưu tập: bỏ mọi bộ lọc khác để thấy đủ ảnh trong đó. */
   openCollection: (collectionId: number) => void;
   /** Bật/tắt thu gọn nhóm chụp liên tiếp. */
@@ -65,6 +69,8 @@ export interface LibraryState extends Selection {
   setLoupePhotoId: (id: number | null) => void;
   /** Mở/đóng màn duyệt một nhóm. */
   setBurstReviewId: (id: number | null) => void;
+  /** Xem ảnh gốc, hoặc về lại bản đã chỉnh. */
+  setShowOriginal: (on: boolean) => void;
   /** Đặt kích thước ô lưới (kẹp trong 140–320 px). */
   setTileSize: (size: number) => void;
   /** Cập nhật tiến độ nhập nền. */
@@ -82,6 +88,7 @@ const initialState = {
   filter: {} as PhotoFilter,
   loupePhotoId: null as number | null,
   burstReviewId: null as number | null,
+  showOriginal: false,
   tileSize: 200,
   importProgress: null as number | null,
   importsFinished: 0,
@@ -103,6 +110,7 @@ export const useLibraryStore = create<LibraryState>((set) => ({
     set((s) => ({ filter: { ...s.filter, minScore }, ...NO_SELECTION })),
   setCollectionFilter: (collectionId) =>
     set((s) => ({ filter: { ...s.filter, collectionId }, ...NO_SELECTION })),
+  setEditedFilter: (edited) => set((s) => ({ filter: { ...s.filter, edited }, ...NO_SELECTION })),
   openCollection: (collectionId) => set({ filter: { collectionId }, ...NO_SELECTION }),
   setCollapseBursts: (collapse) =>
     set((s) => ({
@@ -118,6 +126,7 @@ export const useLibraryStore = create<LibraryState>((set) => ({
 
   setLoupePhotoId: (loupePhotoId) => set({ loupePhotoId }),
   setBurstReviewId: (burstReviewId) => set({ burstReviewId }),
+  setShowOriginal: (showOriginal) => set({ showOriginal }),
   setTileSize: (size) => set({ tileSize: Math.max(140, Math.min(320, Math.round(size))) }),
   setImportProgress: (importProgress) => set({ importProgress }),
   markImportFinished: () =>

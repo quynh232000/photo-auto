@@ -23,6 +23,7 @@
 | **Cờ** (`Flag`) | `Pick` / `Reject` / `Unflagged`. Do người dùng đặt hoặc AI đề xuất (`source = ai \| user`). |
 | **Sao** (`Rating`) | 0–5, chỉ người dùng đặt. |
 | **Công thức chỉnh** (`EditRecipe`) | Danh sách tham số chỉnh có version, gắn với một Ảnh. Không phá huỷ ảnh gốc. |
+| **Đã chỉnh** (`edited`) | Ảnh có chỉnh sửa của người dùng đang làm đổi hình: thanh trượt, preset, khung cắt, da, vùng chỉnh, xoá vật, bóp eo. Mới chỉ có lớp chuẩn hoá thì là **chưa chỉnh**. Thư viện đánh dấu và lọc theo trạng thái này. |
 | **Lớp chuẩn hoá** (`NormalizeAdjust`) | Phần EditRecipe do Smart Normalize sinh ra (ΔEV, Temp, Tint). Tách riêng khỏi chỉnh tay. |
 | **Màu theo vùng** (`ColorGrade`) | Phần EditRecipe thêm màu và độ sáng riêng cho vùng tối, vùng giữa, vùng sáng và cả ảnh, như Color Grading của Lightroom ([05 §2.3](./05-pipeline-spec.md#23-màu-theo-vùng-sáng-tối)). |
 | **Preset** | Gói tham số màu tái sử dụng: thông số cơ bản + curve + HSL + màu theo vùng + LUT tuỳ chọn. Không chứa phơi sáng/WB tuyệt đối. |

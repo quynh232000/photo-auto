@@ -31,13 +31,12 @@ use crate::ai::KIND_EMBEDDING;
 use crate::baseline::{self, Baselines, Depth};
 use crate::develop::cache_name;
 use crate::frame_server::{FrameServer, ProxyLinks};
-use crate::measure;
-use crate::sidecar;
+use crate::{measure, recipe_rows, sidecar};
 use pa_ai::{IMAGE_EMBEDDING, from_f16_bytes};
 use pa_catalog::{Catalog, DecodeSupport, Flag, NewRecipe, Photo, PhotoFilter, PhotoId, Scene, ScenePhoto};
 use pa_color::{
-    EditRecipe, Engine, NEUTRAL_TEMP_RANGE, NOMINAL_BASELINE_EV, NormalizeAdjust, SCHEMA_VERSION, ToneMap,
-    engine_upgrade_offset, engine_upgrade_shift,
+    EditRecipe, Engine, NEUTRAL_TEMP_RANGE, NOMINAL_BASELINE_EV, NormalizeAdjust, ToneMap, engine_upgrade_offset,
+    engine_upgrade_shift,
 };
 use pa_normalize::{
     Issue, NormalizeTarget, Normalizer, PhotoInput, SOLVER_REF, SceneDetail, SceneSolution, SkinLook, ev100,
@@ -432,7 +431,7 @@ pub(crate) fn combine(scene: &Scene, photo: &ScenePhoto, strength: f32) -> Norma
     }
 }
 
-/// Recipe của mọi ảnh đã chỉnh, ghi nhớ ảnh nào thật sự đổi.
+/// Recipe của mọi ảnh đã có recipe, ghi nhớ ảnh nào thật sự đổi.
 pub(crate) struct Recipes {
     by_id: HashMap<PhotoId, EditRecipe>,
     changed: BTreeSet<PhotoId>,
@@ -588,23 +587,9 @@ impl Recipes {
 
     /// Các recipe đã đổi, theo thứ tự của [`Self::changed_ids`], sẵn sàng để ghi.
     fn rows(&self) -> Result<Vec<NewRecipe>, String> {
-        let row = |id: &PhotoId| {
-            Ok(NewRecipe {
-                photo_id: *id,
-                schema_version: i64::from(SCHEMA_VERSION),
-                engine_version: self.by_id[id].engine_version.clone(),
-                recipe: recipe_json(&self.by_id[id])?,
-            })
-        };
+        let row = |id: &PhotoId| recipe_rows::from_recipe(*id, &self.by_id[id]);
         self.changed.iter().map(row).collect()
     }
-}
-
-/// JSON của recipe với số thập phân gọn. Đi qua chuỗi vì `to_value` đổi f32 sang f64 trước, và 0,35
-/// sẽ thành 0,3499999940395355 trong catalog, trong sidecar và trên thanh trượt.
-fn recipe_json(recipe: &EditRecipe) -> Result<serde_json::Value, String> {
-    let text = serde_json::to_string(recipe).map_err(|e| e.to_string())?;
-    serde_json::from_str(&text).map_err(|e| e.to_string())
 }
 
 /// Thay các cảnh `old` bằng `new` và cập nhật recipe của mọi ảnh liên quan, trong một giao dịch.
@@ -1181,11 +1166,8 @@ pub(crate) mod testutil {
 
         /// Ghi recipe như màn Develop.
         pub async fn save(&self, i: usize, r: &EditRecipe) {
-            let value = recipe_json(r).expect("JSON");
-            let saved = self
-                .cat
-                .save_recipe(self.ids[i], 1, &r.engine_version, &value, "Chỉnh tay");
-            saved.await.expect("ghi");
+            let new = recipe_rows::from_recipe(self.ids[i], r).expect("hàng");
+            self.cat.save_recipe(&new, "Chỉnh tay").await.expect("ghi");
         }
 
         /// Cân dự án rồi đưa kết quả về đúng thứ mà bản app dùng engine màu 1 đã lưu cho cùng độ sáng da:

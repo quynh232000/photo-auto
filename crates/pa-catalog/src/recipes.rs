@@ -19,6 +19,8 @@ pub struct NewRecipe {
     pub engine_version: String,
     /// Nội dung recipe.
     pub recipe: serde_json::Value,
+    /// Người dùng đã chỉnh ảnh hay chưa ([`crate::Photo::edited`]). Nơi ghi tự tính, vì catalog không đọc nội dung recipe.
+    pub edited: bool,
 }
 
 /// Recipe của một ảnh tại một mục lịch sử, và ngay trước mục đó.
@@ -55,16 +57,17 @@ pub(crate) async fn write_recipe(
 ) -> Result<i64> {
     let json = serde_json::to_string(&new.recipe)?;
     sqlx::query(
-        "INSERT INTO edit_recipe (photo_id, schema_version, engine_version, recipe, updated_at)
-         VALUES (?, ?, ?, ?, ?)
+        "INSERT INTO edit_recipe (photo_id, schema_version, engine_version, recipe, edited, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT (photo_id) DO UPDATE SET schema_version = excluded.schema_version,
-            engine_version = excluded.engine_version, recipe = excluded.recipe,
+            engine_version = excluded.engine_version, recipe = excluded.recipe, edited = excluded.edited,
             updated_at = excluded.updated_at",
     )
     .bind(new.photo_id)
     .bind(new.schema_version)
     .bind(&new.engine_version)
     .bind(&json)
+    .bind(new.edited)
     .bind(now)
     .execute(&mut *conn)
     .await
@@ -138,22 +141,9 @@ impl Catalog {
     ///
     /// # Errors
     /// [`CatalogError::Missing`] nếu ảnh không tồn tại (vi phạm khoá ngoại); lỗi SQLite.
-    pub async fn save_recipe(
-        &self,
-        photo: PhotoId,
-        schema_version: i64,
-        engine_version: &str,
-        recipe: &serde_json::Value,
-        label: &str,
-    ) -> Result<i64> {
-        let new = NewRecipe {
-            photo_id: photo,
-            schema_version,
-            engine_version: engine_version.to_owned(),
-            recipe: recipe.clone(),
-        };
+    pub async fn save_recipe(&self, new: &NewRecipe, label: &str) -> Result<i64> {
         let mut tx = self.pool.begin().await?;
-        let seq = write_recipe(&mut tx, &new, label, now_ms(), None).await?;
+        let seq = write_recipe(&mut tx, new, label, now_ms(), None).await?;
         tx.commit().await?;
         Ok(seq)
     }
@@ -198,6 +188,38 @@ impl Catalog {
             .collect()
     }
 
+    /// Recipe chưa có dấu "đã chỉnh" vì lưu trước migration 0013, theo id ảnh tăng dần.
+    ///
+    /// # Errors
+    /// Lỗi SQLite hoặc JSON đã lưu hỏng.
+    pub async fn unmarked_recipes(&self) -> Result<Vec<(PhotoId, serde_json::Value)>> {
+        let rows: Vec<(PhotoId, String)> =
+            sqlx::query_as("SELECT photo_id, recipe FROM edit_recipe WHERE edited IS NULL ORDER BY photo_id")
+                .fetch_all(&self.pool)
+                .await?;
+        rows.into_iter()
+            .map(|(id, json)| Ok((id, serde_json::from_str(&json)?)))
+            .collect()
+    }
+
+    /// Ghi dấu "đã chỉnh" còn thiếu, trong một giao dịch. Ảnh đã có dấu giữ nguyên, vì dấu đó đi cùng một recipe mới
+    /// hơn.
+    ///
+    /// # Errors
+    /// Lỗi SQLite; khi đó không ảnh nào đổi.
+    pub async fn mark_recipes(&self, marks: &[(PhotoId, bool)]) -> Result<()> {
+        let mut tx = self.pool.begin().await?;
+        for (photo, edited) in marks {
+            sqlx::query("UPDATE edit_recipe SET edited = ? WHERE photo_id = ? AND edited IS NULL")
+                .bind(edited)
+                .bind(photo)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// Số ảnh theo từng `engine_version` của recipe, để biết dự án còn ảnh nào của engine màu cũ.
     ///
     /// # Errors
@@ -214,7 +236,7 @@ impl Catalog {
     ///
     /// Dùng để tìm ảnh có thể khôi phục từ sidecar `.pa.json` sau khi nhập (ADR-04: ảnh đã có
     /// recipe thì catalog thắng, không đề xuất khôi phục).
-    pub async fn unedited_photos(&self) -> Result<Vec<(PhotoId, String)>> {
+    pub async fn photos_without_recipe(&self) -> Result<Vec<(PhotoId, String)>> {
         Ok(sqlx::query_as(
             "SELECT p.id, p.source_path FROM photo p
              WHERE NOT EXISTS (SELECT 1 FROM edit_recipe r WHERE r.photo_id = p.id)

@@ -8,13 +8,13 @@ import { defaultRecipe } from "@photo-auto/gl-pipeline";
 import { type Query, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef } from "react";
 import { deepEqual } from "@/core/lib/deep-equal";
-import { onSaveEdits } from "@/core/lib/recipe-sync";
+import { editedMarksChanged, onSaveEdits } from "@/core/lib/recipe-sync";
+import { getRecipe, recipeKeys, type StoredRecipe } from "@/modules/edited-photo";
 import { engineKeys } from "@/modules/engine";
-import { getRecipe, saveFollowers, saveRecipe } from "../api/develop.api";
+import { saveFollowers, saveRecipe } from "../api/develop.api";
 import { developKeys } from "../api/develop.keys";
 import type { Recipes } from "../lib/live-edit";
 import { useDevelopStore } from "../store/develop.store";
-import type { StoredRecipe } from "../types";
 
 /** Ngừng chỉnh chừng này thì tự lưu (ms). */
 const AUTOSAVE_MS = 800;
@@ -58,7 +58,7 @@ export interface RecipeSync {
 export function useRecipeSync(photoId: number, onError: (message: string) => void): RecipeSync {
   const qc = useQueryClient();
   const { data, error, isSuccess } = useQuery({
-    queryKey: developKeys.recipe(photoId),
+    queryKey: recipeKeys.one(photoId),
     queryFn: () => getRecipe(photoId),
   });
 
@@ -69,10 +69,10 @@ export function useRecipeSync(photoId: number, onError: (message: string) => voi
     mutationFn: write,
     // Rời ảnh rồi quay lại ngay thì phải thấy bản vừa chỉnh, dù nó chưa ghi xong.
     onMutate: async ({ photos }) => {
-      await qc.cancelQueries({ queryKey: developKeys.recipes(), predicate: isOf(photos) });
+      await qc.cancelQueries({ queryKey: recipeKeys.all(), predicate: isOf(photos) });
       const updatedAt = Date.now();
       for (const [id, recipe] of photos) {
-        qc.setQueryData<StoredRecipe | null>(developKeys.recipe(id), {
+        qc.setQueryData<StoredRecipe | null>(recipeKeys.one(id), {
           schemaVersion: recipe.schema_version,
           engineVersion: recipe.engine_version,
           recipe,
@@ -86,11 +86,12 @@ export function useRecipeSync(photoId: number, onError: (message: string) => voi
     },
     onSettled: (_data, _error, { photos }) => {
       const predicate = isOf(photos);
-      void qc.invalidateQueries({ queryKey: developKeys.recipes(), predicate });
+      void qc.invalidateQueries({ queryKey: recipeKeys.all(), predicate });
       void qc.invalidateQueries({ queryKey: developKeys.histories(), predicate });
       // Lưới của màn Cảnh và số ảnh còn nền màu cũ cũng theo recipe.
       void qc.invalidateQueries({ queryKey: ["normalize", "results"] });
       void qc.invalidateQueries({ queryKey: engineKeys.all });
+      editedMarksChanged(qc);
     },
   });
 

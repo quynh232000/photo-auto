@@ -206,6 +206,8 @@ pub struct Photo {
     pub decode_support: DecodeSupport,
     /// Thời điểm nhập (Unix ms).
     pub imported_at: i64,
+    /// Người dùng đã chỉnh ảnh này; mới chỉ được cân tự động theo cảnh thì chưa tính.
+    pub edited: bool,
 }
 
 impl Photo {
@@ -241,6 +243,8 @@ pub struct PhotoFilter {
     pub color_label: Option<ColorLabel>,
     /// Chỉ ảnh thuộc thư mục nguồn này.
     pub source_id: Option<SourceId>,
+    /// Chỉ ảnh người dùng đã chỉnh (`true`) hoặc chưa chỉnh (`false`), theo [`Photo::edited`].
+    pub edited: Option<bool>,
     /// Chỉ ảnh đã chấm có điểm tổng ≥ giá trị này (0..1).
     pub min_score: Option<f64>,
     /// Chỉ ảnh thuộc bộ sưu tập này.

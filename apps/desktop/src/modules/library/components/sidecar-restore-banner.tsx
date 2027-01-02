@@ -1,6 +1,6 @@
 /**
  * @module modules/library/components/sidecar-restore-banner
- * Dải nhắc dưới thanh công cụ Thư viện sau khi nhập xong: có ảnh chưa chỉnh trong dự án nhưng
+ * Dải nhắc dưới thanh công cụ Thư viện sau khi nhập xong: có ảnh chưa có recipe trong dự án nhưng
  * cạnh file gốc có sidecar `.pa.json` (chỉnh ở máy khác hoặc trước khi mất catalog). Người dùng
  * chọn Khôi phục (chép recipe vào catalog) hoặc Bỏ qua (ẩn tới lần nhập sau). ADR-04: ảnh đã có
  * recipe không bao giờ bị sidecar ghi đè.

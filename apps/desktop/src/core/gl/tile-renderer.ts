@@ -1,7 +1,7 @@
 /**
  * @module core/gl/tile-renderer
- * Vẽ hàng chục ảnh nhỏ theo recipe của chúng và vẽ lại ngay khi recipe đổi: lưới của màn Cảnh, dải ảnh của màn Chỉnh
- * màu.
+ * Vẽ hàng chục ảnh theo recipe của chúng và vẽ lại ngay khi recipe đổi: lưới của Thư viện và màn Cảnh, dải ảnh của màn
+ * Chỉnh màu, ảnh xem lớn.
  *
  * Trình duyệt chỉ cho mở khoảng 16 ngữ cảnh WebGL, nên mọi ô dùng chung **một** canvas WebGL ẩn: vẽ
  * một ảnh vào góc canvas đó rồi chép ngay sang canvas 2D của ô. Mỗi ảnh chỉ tải một lần, giữ trên GPU theo LRU; kéo
@@ -22,10 +22,29 @@ import {
   needsToneMask,
 } from "@photo-auto/gl-pipeline";
 
-/** Cạnh của canvas WebGL ẩn (px) = cạnh dài nhất của ảnh đo (`MEASURE_EDGE` ở `pa-normalize`). */
+/** Cạnh của canvas WebGL ẩn (px) nếu chỗ dùng không nói gì = cạnh dài nhất của ảnh đo (`MEASURE_EDGE` ở `pa-normalize`). */
 const SURFACE_EDGE = 512;
 /** Số ảnh giữ trên GPU nếu chỗ dùng không nói gì: ~0,7 MB mỗi ảnh đo, thêm ~1,4 MB nếu có mask. */
 const MAX_IMAGES = 160;
+
+/** Giới hạn của một {@link TileRenderer}. */
+export interface TileRendererLimits {
+  /** Số ảnh giữ trên GPU, kể cả ảnh không còn ô nào hiện. */
+  maxImages?: number;
+  /**
+   * Cạnh dài nhất mà một ảnh được vẽ ra (px); ô lớn hơn thì hình được phóng lên. Mỗi lần chép sang ô tốn theo cỡ này,
+   * nên chỗ có nhiều ô nhỏ không nên đặt lớn.
+   */
+  maxEdge?: number;
+}
+
+/** Cỡ của một hình (px). */
+export interface PictureSize {
+  /** Bề rộng. */
+  width: number;
+  /** Chiều cao. */
+  height: number;
+}
 
 /** Tình trạng của một ô. */
 export type TileStatus =
@@ -87,7 +106,7 @@ interface Entry {
 interface Slot {
   canvas: HTMLCanvasElement;
   onStatus: (status: TileStatus) => void;
-  onPaint: (() => void) | undefined;
+  onPaint: ((picture: PictureSize) => void) | undefined;
   entry: Entry;
   recipe: EditRecipe | null;
   width: number;
@@ -128,6 +147,7 @@ async function fetchJpeg(url: string, signal: AbortSignal): Promise<ImageBitmap 
 export class TileRenderer {
   private readonly loadLut: (ref: LutRef) => Promise<Lut3DData | null>;
   private readonly maxImages: number;
+  private readonly maxEdge: number;
   private surface: HTMLCanvasElement | null = null;
   private pipeline: GlColorPipeline | null = null;
   /** Theo thứ tự dùng gần đây: ảnh lâu không dùng nhất đứng đầu. */
@@ -141,11 +161,15 @@ export class TileRenderer {
   /**
    * Không cấp phát gì trên GPU cho tới khi có ảnh đầu tiên.
    * @param loadLut đọc LUT sáng tạo mà recipe tham chiếu; không đọc được thì ảnh vẽ không có LUT
-   * @param maxImages số ảnh giữ trên GPU, kể cả ảnh không còn ô nào hiện
+   * @param limits số ảnh giữ lại và cỡ hình vẽ ra
    */
-  constructor(loadLut: (ref: LutRef) => Promise<Lut3DData | null>, maxImages = MAX_IMAGES) {
+  constructor(
+    loadLut: (ref: LutRef) => Promise<Lut3DData | null>,
+    { maxImages = MAX_IMAGES, maxEdge = SURFACE_EDGE }: TileRendererLimits = {},
+  ) {
     this.loadLut = loadLut;
     this.maxImages = maxImages;
+    this.maxEdge = maxEdge;
   }
 
   /**
@@ -153,13 +177,13 @@ export class TileRenderer {
    * @param canvas canvas của ô; renderer tự đặt kích thước điểm ảnh
    * @param source ảnh cần vẽ
    * @param onStatus gọi ngay một lần, và mỗi khi tình trạng ảnh đổi
-   * @param onPaint gọi sau mỗi lần ảnh lên canvas của ô
+   * @param onPaint gọi sau mỗi lần ảnh lên canvas của ô, kèm cỡ hình sau khi cắt, tính theo điểm ảnh của ảnh nguồn
    */
   attach(
     canvas: HTMLCanvasElement,
     source: TileSource,
     onStatus: (status: TileStatus) => void,
-    onPaint?: () => void,
+    onPaint?: (picture: PictureSize) => void,
   ): Tile {
     const entry = this.acquire(source);
     const slot: Slot = { canvas, onStatus, onPaint, entry, recipe: null, width: 0, height: 0 };
@@ -365,8 +389,8 @@ export class TileRenderer {
     const scale = Math.min(
       Math.max(fit, 0.5),
       1,
-      SURFACE_EDGE / full.width,
-      SURFACE_EDGE / full.height,
+      this.maxEdge / full.width,
+      this.maxEdge / full.height,
     );
     const w = Math.max(1, Math.round(full.width * scale));
     const h = Math.max(1, Math.round(full.height * scale));
@@ -382,8 +406,8 @@ export class TileRenderer {
     const shownH = Math.round(full.height * fit);
     const x = Math.round((width - shownW) / 2);
     const y = Math.round((height - shownH) / 2);
-    ctx.drawImage(this.surface, 0, SURFACE_EDGE - h, w, h, x, y, shownW, shownH);
-    onPaint?.();
+    ctx.drawImage(this.surface, 0, this.maxEdge - h, w, h, x, y, shownW, shownH);
+    onPaint?.(full);
   }
 
   /** Đưa LUT sáng tạo lên GPU nếu chưa phải là LUT đang có. */
@@ -400,8 +424,8 @@ export class TileRenderer {
   private open(): GlColorPipeline {
     if (this.pipeline) return this.pipeline;
     const surface = document.createElement("canvas");
-    surface.width = SURFACE_EDGE;
-    surface.height = SURFACE_EDGE;
+    surface.width = this.maxEdge;
+    surface.height = this.maxEdge;
     this.pipeline = new GlColorPipeline(surface);
     this.surface = surface;
     surface.addEventListener("webglcontextlost", this.recover);

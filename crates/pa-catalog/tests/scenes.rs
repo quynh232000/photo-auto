@@ -56,6 +56,16 @@ fn recipe(photo_id: PhotoId, ev: f64) -> NewRecipe {
         schema_version: 1,
         engine_version: "1.0.0".into(),
         recipe: json!({ "normalize": { "ev": ev } }),
+        edited: false,
+    }
+}
+
+/// Recipe chỉnh tay, phân biệt với nhau bằng `a`.
+fn by_hand(photo_id: PhotoId, a: i32) -> NewRecipe {
+    NewRecipe {
+        recipe: json!({ "a": a }),
+        edited: true,
+        ..recipe(photo_id, 0.0)
     }
 }
 
@@ -145,9 +155,7 @@ async fn scene_members_leave_rejected_photos_out() {
 #[tokio::test]
 async fn repeated_saves_share_one_history_entry() {
     let (_t, cat, ids) = setup(2).await;
-    cat.save_recipe(ids[0], 1, "1.0.0", &json!({ "a": 0 }), "Chỉnh tay")
-        .await
-        .unwrap();
+    cat.save_recipe(&by_hand(ids[0], 0), "Chỉnh tay").await.unwrap();
     for ev in [0.1, 0.2, 0.3] {
         cat.replace_scenes(&[], &[], &[recipe(ids[0], ev), recipe(ids[1], ev)], "Cân", MINUTE)
             .await
@@ -162,9 +170,7 @@ async fn repeated_saves_share_one_history_entry() {
     );
 
     // Chỉnh tay xen giữa: lần cân sau là một mục riêng.
-    cat.save_recipe(ids[0], 1, "1.0.0", &json!({ "a": 1 }), "Chỉnh tay")
-        .await
-        .unwrap();
+    cat.save_recipe(&by_hand(ids[0], 1), "Chỉnh tay").await.unwrap();
     cat.save_recipes(&[recipe(ids[0], 0.4)], "Cân", Some(MINUTE))
         .await
         .unwrap();

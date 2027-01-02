@@ -11,4 +11,4 @@ export {
   RETOUCH_SHORTCUTS,
   WAIST_SHORTCUTS,
 } from "./lib/shortcuts";
-export type { FrameDescriptor, HistoryEntry, LoadedCubeLut, StoredRecipe } from "./types";
+export type { FrameDescriptor, HistoryEntry } from "./types";

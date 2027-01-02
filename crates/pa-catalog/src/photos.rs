@@ -12,7 +12,8 @@ macro_rules! photo_columns {
     () => {
         "id, source_id, source_path, sidecar_jpeg_path, file_hash, file_size, \
          camera_make, camera_model, body_serial, lens, capture_time, clock_offset_s, iso, shutter_s, aperture, focal_mm, \
-         width, height, orientation, flag, flag_source, rating, color_label, decode_support, imported_at"
+         width, height, orientation, flag, flag_source, rating, color_label, decode_support, imported_at, \
+         EXISTS (SELECT 1 FROM edit_recipe r WHERE r.photo_id = photo.id AND r.edited = 1) AS edited"
     };
 }
 
@@ -38,6 +39,10 @@ pub(crate) fn push_filter(q: &mut QueryBuilder<Sqlite>, f: &PhotoFilter) {
     }
     if let Some(s) = f.source_id {
         q.push(" AND source_id = ").push_bind(s);
+    }
+    if let Some(edited) = f.edited {
+        q.push(if edited { " AND id IN " } else { " AND id NOT IN " })
+            .push("(SELECT photo_id FROM edit_recipe WHERE edited = 1)");
     }
     if let Some(s) = f.min_score {
         q.push(" AND id IN (SELECT photo_id FROM quality_score WHERE overall >= ")

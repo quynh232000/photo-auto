@@ -23,6 +23,9 @@ export const libraryKeys = {
   /** Số ảnh theo từng cờ, với các điều kiện lọc khác giữ nguyên. Nằm dưới `photosRoot` để cùng làm mới. */
   flagCounts: (filter: PhotoFilter) =>
     [...libraryKeys.photosRoot(), "flag-counts", filter] as const,
+  /** Số ảnh đã chỉnh và chưa chỉnh, với các điều kiện lọc khác giữ nguyên. */
+  editedCounts: (filter: PhotoFilter) =>
+    [...libraryKeys.photosRoot(), "edited-counts", filter] as const,
   /** Ảnh có thể khôi phục recipe từ sidecar `.pa.json`. */
   sidecarCandidates: () => [...libraryKeys.all, "sidecar-candidates"] as const,
   /** Gốc của mọi khoá phân tích AI. */

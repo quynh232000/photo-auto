@@ -1,13 +1,13 @@
 /**
  * @module modules/library/components/library-filters
- * Hàng lọc của Thư viện: cờ (kèm số ảnh), sao tối thiểu, nhãn màu, điểm AI, thu gọn nhóm, thư mục
+ * Hàng lọc của Thư viện: cờ (kèm số ảnh), sao tối thiểu, nhãn màu, đã chỉnh hay chưa, điểm AI, thu gọn nhóm, thư mục
  * nguồn, bộ sưu tập, danh sách khách gửi, giờ máy ảnh (khi có từ hai máy), và thanh chỉnh cỡ ô lưới.
  */
 import { useState } from "react";
 import { Button, Icon, IconButton, Segmented, TileSizeSlider } from "@/core/ui";
 import { useCameras } from "../hooks/use-cameras";
 import { useCollections, useDeleteCollection } from "../hooks/use-collections";
-import { useFlagCounts } from "../hooks/use-library";
+import { useEditedCounts, useFlagCounts } from "../hooks/use-library";
 import { COLOR_LABELS } from "../lib/format";
 import { hasActiveFilter, useLibraryStore } from "../store/library.store";
 import type { Flag, Source } from "../types";
@@ -29,6 +29,10 @@ const FLAG_OPTIONS: ReadonlyArray<{ value: Flag | "all"; label: string }> = [
   { value: "none", label: "Chưa chọn" },
 ];
 
+/** Số ảnh trong ngoặc; chưa đếm xong thì để trống. */
+const inBrackets = (n: number | undefined) =>
+  n === undefined ? "" : ` (${n.toLocaleString("vi-VN")})`;
+
 const SELECT =
   "h-8 rounded-md bg-well px-2 text-[13px] text-neutral-300 outline-none hover:text-neutral-100";
 
@@ -41,11 +45,13 @@ export function LibraryFilters({ sources, hasScores }: LibraryFiltersProps) {
   const setColorLabel = useLibraryStore((s) => s.setColorLabelFilter);
   const setSource = useLibraryStore((s) => s.setSourceFilter);
   const setMinScore = useLibraryStore((s) => s.setMinScoreFilter);
+  const setEdited = useLibraryStore((s) => s.setEditedFilter);
   const setCollapse = useLibraryStore((s) => s.setCollapseBursts);
   const clearFilters = useLibraryStore((s) => s.clearFilters);
   const setTileSize = useLibraryStore((s) => s.setTileSize);
   const setCollection = useLibraryStore((s) => s.setCollectionFilter);
   const counts = useFlagCounts(filter).data;
+  const editedCounts = useEditedCounts(filter).data;
   const collections = useCollections().data ?? [];
   const current = collections.find((c) => c.id === filter.collectionId);
   const deleteMut = useDeleteCollection();
@@ -112,6 +118,21 @@ export function LibraryFilters({ sources, hasScores }: LibraryFiltersProps) {
           );
         })}
       </div>
+
+      <select
+        aria-label="Đã chỉnh hay chưa"
+        title="Ảnh mới chỉ được cân theo cảnh thì tính là chưa chỉnh"
+        value={filter.edited === undefined ? "" : String(filter.edited)}
+        onChange={(e) => {
+          setEdited(e.target.value ? e.target.value === "true" : undefined);
+          e.currentTarget.blur();
+        }}
+        className={SELECT}
+      >
+        <option value="">Đã và chưa chỉnh</option>
+        <option value="true">Đã chỉnh{inBrackets(editedCounts?.edited)}</option>
+        <option value="false">Chưa chỉnh{inBrackets(editedCounts?.untouched)}</option>
+      </select>
 
       {hasScores ? (
         <>

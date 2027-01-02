@@ -33,6 +33,17 @@ fn photo(name: &str, t: Option<i64>) -> NewPhoto {
 
 const ALL: Page = Page { offset: 0, limit: 100 };
 
+/// Recipe chỉnh tay cho một ảnh, với engine màu `engine`.
+fn recipe(photo_id: PhotoId, engine: &str, recipe: serde_json::Value) -> NewRecipe {
+    NewRecipe {
+        photo_id,
+        schema_version: 1,
+        engine_version: engine.into(),
+        recipe,
+        edited: true,
+    }
+}
+
 #[tokio::test]
 async fn create_open_and_project() {
     let (_tmp, dir) = project_dir();
@@ -161,8 +172,9 @@ async fn recipes_and_history() {
     assert!(cat.recipe(id).await.unwrap().is_none());
     let r1 = json!({ "basic": { "exposure": 0.3 } });
     let r2 = json!({ "basic": { "exposure": 0.3, "contrast": 20 } });
-    assert_eq!(cat.save_recipe(id, 1, "0.1.0", &r1, "Phơi sáng +0,3").await.unwrap(), 1);
-    assert_eq!(cat.save_recipe(id, 1, "0.1.0", &r2, "Tương phản +20").await.unwrap(), 2);
+    let (first, second) = (recipe(id, "0.1.0", r1.clone()), recipe(id, "0.1.0", r2.clone()));
+    assert_eq!(cat.save_recipe(&first, "Phơi sáng +0,3").await.unwrap(), 1);
+    assert_eq!(cat.save_recipe(&second, "Tương phản +20").await.unwrap(), 2);
 
     let cur = cat.recipe(id).await.unwrap().unwrap();
     assert_eq!((cur.recipe, cur.schema_version), (r2, 1));
@@ -171,7 +183,7 @@ async fn recipes_and_history() {
     assert_eq!(cat.history_recipe(id, 1).await.unwrap(), r1);
 
     assert!(matches!(
-        cat.save_recipe(PhotoId(999), 1, "0.1.0", &r1, "x").await,
+        cat.save_recipe(&recipe(PhotoId(999), "0.1.0", r1), "x").await,
         Err(CatalogError::Missing("photo"))
     ));
     assert!(matches!(
@@ -188,25 +200,16 @@ async fn many_recipes_and_their_changes_are_read_at_once() {
     let src = cat.add_source(std::path::Path::new("E:/Ảnh")).await.unwrap();
     let photos = ["a", "b", "c"].map(|name| photo(name, Some(1)));
     let ids = cat.upsert_photos(src, &photos).await.unwrap();
-    cat.save_recipe(ids[0], 1, "2.0.0", &json!({ "v": 1 }), "Tay")
-        .await
-        .unwrap();
+    let row = |photo_id, v: i32| recipe(photo_id, "2.0.0", json!({ "v": v }));
+    cat.save_recipe(&row(ids[0], 1), "Tay").await.unwrap();
 
-    let row = |photo_id, v: i32| NewRecipe {
-        photo_id,
-        schema_version: 1,
-        engine_version: "2.0.0".into(),
-        recipe: json!({ "v": v }),
-    };
     let rows = [row(ids[1], 20), row(ids[0], 10)];
     let entries = cat.save_recipes(&rows, "Hàng loạt", None).await.unwrap();
     assert_eq!(entries, [1, 2]);
-    cat.save_recipe(ids[0], 1, "2.0.0", &json!({ "v": 99 }), "Tay")
-        .await
-        .unwrap();
+    cat.save_recipe(&row(ids[0], 99), "Tay").await.unwrap();
 
     let found = cat.recipes_of(&[ids[2], ids[1], ids[0], PhotoId(999)]).await.unwrap();
-    assert_eq!(found.len(), 2, "ảnh chưa chỉnh không có trong kết quả");
+    assert_eq!(found.len(), 2, "ảnh chưa có recipe không có trong kết quả");
     assert_eq!(found[&ids[0]].recipe, json!({ "v": 99 }));
     assert_eq!(found[&ids[1]].recipe, json!({ "v": 20 }));
 
@@ -233,17 +236,94 @@ async fn recipes_are_counted_by_engine() {
     let photos = ["a", "b", "c"].map(|name| photo(name, Some(1)));
     let ids = cat.upsert_photos(src, &photos).await.unwrap();
     for &id in &ids {
-        cat.save_recipe(id, 1, "1.0.0", &json!({}), "Cân").await.unwrap();
+        cat.save_recipe(&recipe(id, "1.0.0", json!({})), "Cân").await.unwrap();
     }
-    cat.save_recipe(ids[1], 1, "2.0.0", &json!({}), "Chuyển").await.unwrap();
+    let moved = recipe(ids[1], "2.0.0", json!({}));
+    cat.save_recipe(&moved, "Chuyển").await.unwrap();
     assert_eq!(
         cat.recipe_engines().await.unwrap(),
         [("1.0.0".to_string(), 2), ("2.0.0".to_string(), 1)]
     );
 }
 
+/// Dấu "đã chỉnh" theo recipe mới nhất của ảnh, lọc và đếm được cả hai phía; ảnh chưa có recipe là chưa chỉnh.
 #[tokio::test]
-async fn unedited_photos_and_settings() {
+async fn edited_photos_are_marked_and_filtered() {
+    let (_tmp, dir) = project_dir();
+    let cat = Catalog::create(&dir, "p").await.unwrap();
+    let src = cat.add_source(std::path::Path::new("E:/Ảnh")).await.unwrap();
+    let photos = ["a", "b", "c"].map(|name| photo(name, Some(1)));
+    let ids = cat.upsert_photos(src, &photos).await.unwrap();
+    let by_hand = |id| recipe(id, "2.0.0", json!({ "basic": { "exposure": 1 } }));
+    let balanced = |id| NewRecipe {
+        edited: false,
+        ..by_hand(id)
+    };
+    let of = async |edited: Option<bool>| {
+        let filter = PhotoFilter {
+            edited,
+            ..PhotoFilter::default()
+        };
+        let found = cat.list_photos(&filter, ALL).await.unwrap();
+        assert_eq!(cat.count_photos(&filter).await.unwrap(), found.len() as i64);
+        found.into_iter().map(|p| (p.id, p.edited)).collect::<Vec<_>>()
+    };
+
+    cat.save_recipes(&[by_hand(ids[0]), balanced(ids[1])], "Lô", None)
+        .await
+        .unwrap();
+    assert_eq!(of(None).await, [(ids[0], true), (ids[1], false), (ids[2], false)]);
+    assert_eq!(of(Some(true)).await, [(ids[0], true)]);
+    assert_eq!(of(Some(false)).await, [(ids[1], false), (ids[2], false)]);
+
+    // Dán chỉnh sửa vào ảnh này, đưa ảnh kia về chưa chỉnh.
+    cat.save_recipes(&[balanced(ids[0]), by_hand(ids[1])], "Lô", None)
+        .await
+        .unwrap();
+    assert_eq!(of(Some(true)).await, [(ids[1], true)]);
+    assert!(cat.photo(ids[1]).await.unwrap().edited);
+}
+
+/// Dự án có recipe lưu trước khi có dấu "đã chỉnh": liệt kê được để tính bổ sung, và không đè dấu của lần lưu mới hơn.
+#[tokio::test]
+async fn old_recipes_are_marked_once() {
+    let (_tmp, dir) = project_dir();
+    let cat = Catalog::create(&dir, "p").await.unwrap();
+    let src = cat.add_source(std::path::Path::new("E:/Ảnh")).await.unwrap();
+    let photos = ["a", "b"].map(|name| photo(name, Some(1)));
+    let ids = cat.upsert_photos(src, &photos).await.unwrap();
+    let new = |id| recipe(id, "2.0.0", json!({ "v": 1 }));
+    cat.save_recipes(&[new(ids[0]), new(ids[1])], "Lô", None).await.unwrap();
+    assert!(cat.unmarked_recipes().await.unwrap().is_empty());
+
+    let db = sqlx::SqlitePool::connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(&cat.paths().db))
+        .await
+        .unwrap();
+    sqlx::query("UPDATE edit_recipe SET edited = NULL")
+        .execute(&db)
+        .await
+        .unwrap();
+    db.close().await;
+    let old = cat.unmarked_recipes().await.unwrap();
+    assert_eq!(old, [(ids[0], json!({ "v": 1 })), (ids[1], json!({ "v": 1 }))]);
+    assert!(
+        !cat.photo(ids[0]).await.unwrap().edited,
+        "chưa tính thì coi như chưa chỉnh"
+    );
+
+    let reset = NewRecipe {
+        edited: false,
+        ..new(ids[1])
+    };
+    cat.save_recipe(&reset, "Đặt lại").await.unwrap();
+    cat.mark_recipes(&[(ids[0], true), (ids[1], true)]).await.unwrap();
+    assert!(cat.photo(ids[0]).await.unwrap().edited);
+    assert!(!cat.photo(ids[1]).await.unwrap().edited, "lần lưu sau đã có dấu riêng");
+    assert!(cat.unmarked_recipes().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn photos_without_recipe_and_settings() {
     let (_tmp, dir) = project_dir();
     let cat = Catalog::create(&dir, "p").await.unwrap();
     let src = cat.add_source(std::path::Path::new("E:/Ảnh")).await.unwrap();
@@ -251,9 +331,10 @@ async fn unedited_photos_and_settings() {
         .upsert_photos(src, &[photo("a", Some(1)), photo("b", Some(2))])
         .await
         .unwrap();
-    cat.save_recipe(ids[0], 1, "0.1.0", &json!({}), "x").await.unwrap();
+    let new = recipe(ids[0], "0.1.0", json!({}));
+    cat.save_recipe(&new, "x").await.unwrap();
     assert_eq!(
-        cat.unedited_photos().await.unwrap(),
+        cat.photos_without_recipe().await.unwrap(),
         [(ids[1], "E:/Ảnh/b.ARW".to_string())]
     );
 

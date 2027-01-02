@@ -7,7 +7,7 @@
 import { type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { SliderRow } from "@/core/ui";
-import { useLutLoader } from "../hooks/use-creative-lut-sync";
+import { useLutLoader } from "@/modules/edited-photo";
 import { type ThumbScene, usePresetThumb, useThumbScene } from "../hooks/use-preset-thumbs";
 import {
   applyPreset,

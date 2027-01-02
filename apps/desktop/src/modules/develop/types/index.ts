@@ -90,18 +90,6 @@ export interface RetouchReply {
   unclear: number[];
 }
 
-/** Recipe đã lưu trong `pa-catalog`. */
-export interface StoredRecipe {
-  /** Phiên bản schema. */
-  schemaVersion: number;
-  /** Phiên bản engine màu. */
-  engineVersion: string;
-  /** Nội dung `EditRecipe`. */
-  recipe: EditRecipe;
-  /** Thời điểm cập nhật (Unix ms). */
-  updatedAt: number;
-}
-
 /** Một mục trong lịch sử chỉnh sửa của ảnh. */
 export interface HistoryEntry {
   /** Thứ tự (từ 1). */
@@ -110,18 +98,6 @@ export interface HistoryEntry {
   label: string;
   /** Thời điểm lưu (Unix ms). */
   createdAt: number;
-}
-
-/** LUT 3D `.cube` đã đọc từ đĩa qua Rust. */
-export interface LoadedCubeLut {
-  /** Hash nội dung `sha256:<hex>` trong kho LUT của dự án (giá trị của `lut_ref.hash`). */
-  hash: string;
-  /** Tên hiển thị. */
-  name: string;
-  /** Kích thước mỗi cạnh (2..65). */
-  size: number;
-  /** Mảng float phẳng dài `size³ * 3`. */
-  data: number[];
 }
 
 /** Phần của preset Lightroom mà app chưa làm được (`pa_color::XmpGap`). */

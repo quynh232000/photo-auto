@@ -1,11 +1,11 @@
 /**
  * @module modules/library/components/photo-grid
  * Lưới ảnh ảo hoá (chỉ dựng các hàng đang nằm trong khung nhìn + vùng đệm) để duyệt mượt
- * hàng nghìn ảnh RAW ở 60 fps. Ảnh đã lọc tự động có thêm điểm AI và nút mở nhóm chụp liên tiếp.
+ * hàng nghìn ảnh RAW ở 60 fps. Mỗi ảnh hiện theo đúng chỉnh sửa của nó và mang dấu nếu đã chỉnh. Ảnh đã lọc tự động có
+ * thêm điểm AI và nút mở nhóm chụp liên tiếp.
  */
 import { useEffect, useMemo, useRef } from "react";
 import { useKeyHints } from "@/core/hotkeys";
-import { paAssetUrl } from "@/core/ipc";
 import { Icon, useVirtualGrid } from "@/core/ui";
 import {
   explainParts,
@@ -14,6 +14,7 @@ import {
   type PhotoScore,
   scorePoints,
 } from "@/modules/culling";
+import { EditedPhoto } from "@/modules/edited-photo";
 import { useSetFlag } from "../hooks/use-library";
 import { basename, colorLabelBarClass } from "../lib/format";
 import { LIBRARY_COMMANDS } from "../lib/shortcuts";
@@ -45,7 +46,8 @@ export interface PhotoGridProps {
 
 /** Lưới ảnh ảo hoá hỗ trợ chọn đơn, Ctrl/Cmd-click, Shift-click và nhấp đúp mở xem lớn. */
 export function PhotoGrid({ photos, scores, onColumnsChange }: PhotoGridProps) {
-  const { hint } = useKeyHints();
+  const { hint, keyOf } = useKeyHints();
+  const originalKey = keyOf(LIBRARY_COMMANDS.original);
   /** Ảnh đang trỏ vừa đổi do bấm chuột. */
   const pointerRef = useRef(false);
   const setFlag = useSetFlag();
@@ -53,6 +55,7 @@ export function PhotoGrid({ photos, scores, onColumnsChange }: PhotoGridProps) {
   const tileSize = useLibraryStore((s) => s.tileSize);
   const selectedIds = useLibraryStore((s) => s.selectedIds);
   const activeId = useLibraryStore((s) => s.activeId);
+  const showOriginal = useLibraryStore((s) => s.showOriginal);
   const selectSingle = useLibraryStore((s) => s.selectSingle);
   const toggleSelect = useLibraryStore((s) => s.toggleSelect);
   const selectRange = useLibraryStore((s) => s.selectRange);
@@ -146,20 +149,28 @@ export function PhotoGrid({ photos, scores, onColumnsChange }: PhotoGridProps) {
                 }`}
               >
                 <span
-                  className="bg-well relative flex w-full items-center justify-center overflow-hidden"
+                  className="bg-well relative block w-full overflow-hidden"
                   style={{ height: `${thumbHeight}px` }}
                 >
-                  <img
-                    src={paAssetUrl("thumbs", photo.fileHash)}
+                  <EditedPhoto
+                    photo={photo}
+                    original={showOriginal}
                     alt={basename(photo.sourcePath)}
-                    loading="lazy"
-                    decoding="async"
-                    draggable={false}
-                    className={`h-full w-full object-contain ${isRejected ? "opacity-35 grayscale" : ""}`}
+                    className={isRejected ? "opacity-35 grayscale" : ""}
                   />
                   <span className="absolute top-2 left-2">
                     <FlagBadge flag={photo.flag} byAi={byAi} />
                   </span>
+                  {photo.edited ? (
+                    <span
+                      role="img"
+                      aria-label="Đã chỉnh"
+                      title={`Đã chỉnh${originalKey ? `. Giữ phím ${originalKey} để xem ảnh gốc` : ""}`}
+                      className="absolute bottom-1.5 left-1.5 rounded-md bg-black/70 p-1 text-neutral-100"
+                    >
+                      <Icon name="sliders" className="h-3.5 w-3.5" />
+                    </span>
+                  ) : null}
                   {labelBar ? (
                     <span className={`absolute inset-x-0 bottom-0 h-1 ${labelBar}`} />
                   ) : null}

@@ -293,6 +293,22 @@ Một số phần được sửa lại cho hợp với ảnh nhận:
 - Đang kéo thì chỉ tính recipe của những ảnh đang hiện ở dải ảnh; kéo xong hoặc tới lúc lưu mới tính cho cả nhóm. Nhóm 1.000 ảnh kéo mượt như một ảnh: trung vị 16,5 ms một khung hình, P95 44 ms, bằng lúc chỉnh một ảnh (Chrome trên máy dev i5-10300H, dữ liệu giả).
 - Mỗi bước Hoàn tác nhớ recipe của mọi ảnh nó đã đổi, kể cả một lượt áp. Các lần tự lưu cách nhau dưới 10 phút của ảnh đi cùng chung một mục lịch sử.
 
+### 3.2 Ảnh đã chỉnh ở ngoài màn Chỉnh màu
+
+Lưới và ảnh xem lớn của Thư viện, màn Soát lỗi và dải ảnh vẽ từng ảnh theo recipe của nó (`modules/edited-photo` ở UI). Shader là shader của preview, nhưng nguồn là JPEG của máy, vì ảnh nào cũng có sẵn và nhẹ. Vì vậy màu chỉ gần đúng; hình đúng là ở màn Chỉnh màu và trong file xuất.
+
+| Phần của recipe | Ảnh nhỏ (320 px) | Ảnh xem lớn (2048 px) |
+| --- | --- | --- |
+| Cân theo cảnh, tông, màu, LUT, khung cắt, độ trong, viền ảnh | có | có |
+| Vùng tự vẽ | chỉ vùng chưa tô cọ | có |
+| Hạt phim | không, quá nhỏ để thấy | có |
+| Khử nhiễu | không, máy đã khử khi ghi JPEG | không |
+| Da, vật đã xoá, bóp eo, vùng Người và Nền | không | không; màn ghi rõ phần nào còn thiếu |
+
+Ảnh không có RAW mà recipe còn ở engine 1 thì hiện JPEG của máy, vì engine đó đọc ảnh nguồn JPEG theo cách khác.
+
+**Đã chỉnh** (`EditRecipe::is_edited`) là recipe có phần do người dùng chỉnh đang làm đổi ảnh. `normalize` không tính, vì cân một lần là mọi ảnh của dự án đều có. Mục còn nằm đó nhưng mọi mức bằng 0 (preset ở độ đậm 0, vùng chưa chỉnh gì, khung cắt cả ảnh) cũng không tính. Dấu này được tính lúc lưu recipe và nằm ở cột `edit_recipe.edited`, nên lưới và bộ lọc không phải đọc recipe của cả dự án.
+
 ## 4. AI Culling
 
 ### 4.1 Phân tích cho mỗi ảnh (trên preview 2048 px)
